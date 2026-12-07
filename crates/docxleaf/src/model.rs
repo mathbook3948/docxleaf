@@ -5,6 +5,15 @@ pub(crate) struct Document {
     pub(crate) blocks: Vec<Block>,
     /// The footnotes and endnotes that the body refers to, in the order of their first reference.
     pub(crate) notes: Vec<Note>,
+    /// The comments that the document shows, in the order of their first reference. A reply is
+    /// inside the comment it answers.
+    pub(crate) comments: Vec<Comment>,
+    /// The content of every header and footer part, each read once.
+    pub(crate) running: Vec<Vec<Block>>,
+    /// The sections in order, each with the headers and footers it uses.
+    pub(crate) sections: Vec<Section>,
+    /// Whether even-numbered pages use their own headers and footers.
+    pub(crate) even_and_odd_headers: bool,
 }
 
 impl Document {
@@ -24,6 +33,8 @@ pub(crate) enum Block {
     /// The start of a new page, where the file records one: a page or section break, or a page
     /// boundary that the program which last saved the file laid out.
     PageBreak,
+    /// The end of a section. The blocks after it belong to the next section.
+    SectionEnd,
 }
 
 /// A paragraph and the role its style or numbering gives it.
@@ -113,6 +124,12 @@ pub(crate) enum Inline {
     LineBreak,
     /// A reference to the note at this index of [`Document::notes`].
     NoteRef(usize),
+    /// A reference to the comment at this index of [`Document::comments`].
+    CommentRef(usize),
+    /// The number of the page this is on.
+    PageNumber,
+    /// The number of pages in the document.
+    PageCount,
     /// A picture, chart, or shape, by its alternative text.
     Image {
         /// The alternative text the author gave it, or its title when it has none, or empty.
@@ -150,4 +167,48 @@ pub(crate) enum NoteKind {
     Footnote,
     /// A note at the end of the document or section.
     Endnote,
+}
+
+/// A comment and the replies to it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Comment {
+    /// Who wrote it, or empty.
+    pub(crate) author: String,
+    /// Its content.
+    pub(crate) blocks: Vec<Block>,
+    /// Whether the thread is marked resolved.
+    pub(crate) resolved: bool,
+    /// The replies, in the order of the comments part.
+    pub(crate) replies: Vec<Reply>,
+}
+
+/// A reply to a comment.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Reply {
+    /// Who wrote it, or empty.
+    pub(crate) author: String,
+    /// Its content.
+    pub(crate) blocks: Vec<Block>,
+}
+
+/// The headers and footers that a section uses, as indices into [`Document::running`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Section {
+    /// Whether the first page of the section uses its `first` header and footer.
+    pub(crate) title_page: bool,
+    /// The headers, after inheritance from the section before.
+    pub(crate) headers: Slots,
+    /// The footers, after inheritance from the section before.
+    pub(crate) footers: Slots,
+}
+
+/// One part for each kind of page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Slots {
+    /// The part for pages that no other kind covers.
+    pub(crate) default: Option<usize>,
+    /// The part for the first page of a section.
+    pub(crate) first: Option<usize>,
+    /// The part for even-numbered pages.
+    pub(crate) even: Option<usize>,
 }

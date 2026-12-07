@@ -23,6 +23,8 @@ pub(crate) enum Ns {
     Vml,
     Office,
     Math,
+    W14,
+    W15,
     None,
     Other,
 }
@@ -44,6 +46,8 @@ impl Ns {
             "urn:schemas-microsoft-com:office:office" => Self::Office,
             "http://schemas.openxmlformats.org/officeDocument/2006/math"
             | "http://purl.oclc.org/ooxml/officeDocument/math" => Self::Math,
+            "http://schemas.microsoft.com/office/word/2010/wordml" => Self::W14,
+            "http://schemas.microsoft.com/office/word/2012/wordml" => Self::W15,
             _ => Self::Other,
         }
     }
@@ -238,7 +242,7 @@ fn start_element(
         attributes.push(Attribute {
             ns: Ns::resolved(&resolved),
             name: local.as_ref().to_string(),
-            value: value.into_owned(),
+            value: without_control_characters(&value).into_owned(),
         });
     }
     Ok(Element {
@@ -287,6 +291,8 @@ fn push_text(open: &mut [Open], chunk: &str, budget: &mut TreeBudget) -> Result<
     let Some(parent) = open.last_mut() else {
         return Ok(());
     };
+    let chunk = without_control_characters(chunk);
+    let chunk = chunk.as_ref();
     match parent.element.children.last_mut() {
         Some(Node::Text(text)) => {
             budget.charge(chunk.len())?;
@@ -298,6 +304,19 @@ fn push_text(open: &mut [Open], chunk: &str, budget: &mut TreeBudget) -> Result<
         }
     }
     Ok(())
+}
+
+fn without_control_characters(text: &str) -> Cow<'_, str> {
+    let forbidden = |character: char| character < ' ' && !matches!(character, '\t' | '\n' | '\r');
+    if text.contains(forbidden) {
+        Cow::Owned(
+            text.chars()
+                .filter(|character| !forbidden(*character))
+                .collect(),
+        )
+    } else {
+        Cow::Borrowed(text)
+    }
 }
 
 fn bad_xml(error: impl std::fmt::Display) -> Error {

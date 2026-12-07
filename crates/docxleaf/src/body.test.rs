@@ -89,7 +89,7 @@ fn run_emphasis_comes_from_direct_properties_and_character_styles() {
 
 #[test]
 fn skips_deleted_hidden_and_field_code_text() {
-    let body = r#"<w:p><w:del><w:r><w:delText>gone</w:delText></w:r></w:del><w:ins><w:r><w:t>kept</w:t></w:r></w:ins><w:r><w:rPr><w:vanish/></w:rPr><w:t>hidden</w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>7</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#;
+    let body = r#"<w:p><w:del><w:r><w:delText>gone</w:delText></w:r></w:del><w:ins><w:r><w:t>kept</w:t></w:r></w:ins><w:r><w:rPr><w:vanish/></w:rPr><w:t>hidden</w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> AUTHOR </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>7</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#;
 
     assert_eq!(markdown(body), "kept7\n");
 }
@@ -851,4 +851,454 @@ fn every_vml_picture_in_a_group_is_kept() {
         markdown_with(&body, &[("rels", &image_rels())]),
         "![One](word/media/image1.png)![Two](https://example.com/p.png)\n"
     );
+}
+
+fn header_reference(kind: &str, short: &str) -> String {
+    format!(r#"<w:headerReference w:type="{kind}" r:id="rId-{short}"/>"#)
+}
+
+fn footer_reference(kind: &str, short: &str) -> String {
+    format!(r#"<w:footerReference w:type="{kind}" r:id="rId-{short}"/>"#)
+}
+
+fn section_end(properties: &str) -> String {
+    format!(r#"<w:p><w:pPr><w:sectPr>{properties}</w:sectPr></w:pPr></w:p>"#)
+}
+
+fn final_section(properties: &str) -> String {
+    format!("<w:sectPr>{properties}</w:sectPr>")
+}
+
+fn running_text(document: &Document, index: usize) -> String {
+    document
+        .running
+        .get(index)
+        .map(|blocks| {
+            blocks
+                .iter()
+                .filter_map(|block| match block {
+                    Block::Paragraph(paragraph) => Some(
+                        paragraph
+                            .inlines
+                            .iter()
+                            .map(|inline| match inline {
+                                Inline::Text { text, .. } => text.clone(),
+                                Inline::PageNumber => "<PAGE>".to_string(),
+                                Inline::PageCount => "<NUMPAGES>".to_string(),
+                                _ => String::new(),
+                            })
+                            .collect::<String>(),
+                    ),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("|")
+        })
+        .unwrap_or_default()
+}
+
+fn header_part(text: &str) -> String {
+    p(text)
+}
+
+#[test]
+fn a_section_ends_at_a_paragraph_with_section_properties() {
+    let body = p("one") + &section_end("") + &p("two") + &final_section("");
+
+    let document = read_docx(&docx(&body));
+
+    assert_eq!(document.sections.len(), 2);
+    assert_eq!(
+        document
+            .blocks
+            .iter()
+            .filter(|block| matches!(block, Block::SectionEnd))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn sections_inherit_each_kind_of_header_and_footer_from_the_section_before() {
+    let first = header_reference("default", "header1")
+        + &header_reference("first", "header2")
+        + &footer_reference("default", "footer1");
+    let second = header_reference("default", "header3");
+    let body = p("a")
+        + &section_end(&first)
+        + &p("b")
+        + &section_end(&second)
+        + &p("c")
+        + &final_section("");
+    let parts = [
+        ("header1", "H1"),
+        ("header2", "H2"),
+        ("header3", "H3"),
+        ("footer1", "F1"),
+    ];
+    let parts: Vec<(&str, String)> = parts
+        .iter()
+        .map(|(name, text)| (*name, header_part(text)))
+        .collect();
+    let parts: Vec<(&str, &str)> = parts
+        .iter()
+        .map(|(name, xml)| (*name, xml.as_str()))
+        .collect();
+
+    let document = read_docx(&docx_with(&body, &parts));
+
+    assert_eq!(document.sections.len(), 3);
+    let texts: Vec<String> = (0..document.running.len())
+        .map(|index| running_text(&document, index))
+        .collect();
+    assert_eq!(texts, ["H1", "H2", "F1", "H3"]);
+    let by_section: Vec<_> = document
+        .sections
+        .iter()
+        .map(|section| {
+            (
+                section.headers.default,
+                section.headers.first,
+                section.headers.even,
+                section.footers.default,
+            )
+        })
+        .collect();
+    assert_eq!(
+        by_section,
+        [
+            (Some(0), Some(1), None, Some(2)),
+            (Some(3), Some(1), None, Some(2)),
+            (Some(3), Some(1), None, Some(2)),
+        ]
+    );
+}
+
+#[test]
+fn the_first_section_inherits_nothing() {
+    let body = p("a")
+        + &section_end("")
+        + &p("b")
+        + &final_section(&header_reference("default", "header1"));
+
+    let document = read_docx(&docx_with(&body, &[("header1", &header_part("H"))]));
+
+    assert_eq!(
+        document.sections.first().and_then(|s| s.headers.default),
+        None
+    );
+    assert_eq!(
+        document.sections.get(1).and_then(|s| s.headers.default),
+        Some(0)
+    );
+}
+
+#[test]
+fn a_missing_type_means_default() {
+    let body = p("a") + &final_section(r#"<w:headerReference r:id="rId-header1"/>"#);
+
+    let document = read_docx(&docx_with(&body, &[("header1", &header_part("H"))]));
+
+    assert_eq!(
+        document.sections.first().and_then(|s| s.headers.default),
+        Some(0)
+    );
+}
+
+#[test]
+fn title_page_is_a_toggle_of_the_section() {
+    let body = p("a")
+        + &section_end("<w:titlePg/>")
+        + &p("b")
+        + &section_end(r#"<w:titlePg w:val="0"/>"#)
+        + &p("c")
+        + &final_section("");
+
+    let document = read_docx(&docx(&body));
+
+    let flags: Vec<bool> = document.sections.iter().map(|s| s.title_page).collect();
+    assert_eq!(flags, [true, false, false]);
+}
+
+#[test]
+fn even_and_odd_headers_come_from_the_settings_part() {
+    let on = read_docx(&docx_with(
+        &p("a"),
+        &[("settings", "<w:evenAndOddHeaders/>")],
+    ));
+    let off = read_docx(&docx_with(
+        &p("a"),
+        &[("settings", r#"<w:evenAndOddHeaders w:val="false"/>"#)],
+    ));
+    let absent = read_docx(&docx(&p("a")));
+
+    assert_eq!(
+        [
+            on.even_and_odd_headers,
+            off.even_and_odd_headers,
+            absent.even_and_odd_headers
+        ],
+        [true, false, false]
+    );
+}
+
+#[test]
+fn a_part_that_two_sections_share_is_read_once() {
+    let references = header_reference("default", "header1");
+    let body = p("a") + &section_end(&references) + &p("b") + &final_section(&references);
+
+    let document = read_docx(&docx_with(&body, &[("header1", &header_part("Shared"))]));
+
+    assert_eq!(document.running.len(), 1);
+    assert_eq!(running_text(&document, 0), "Shared");
+}
+
+#[test]
+fn a_reference_to_a_missing_part_is_ignored() {
+    let body = p("a") + &final_section(&header_reference("default", "header1"));
+
+    let document = read_docx(&docx(&body));
+
+    assert!(document.running.is_empty());
+}
+
+#[test]
+fn header_relationships_resolve_against_the_header_part() {
+    let header =
+        r#"<w:p><w:hyperlink r:id="rIdLink"><w:r><w:t>site</w:t></w:r></w:hyperlink></w:p>"#;
+    let rels = r#"<Relationship Id="rIdLink" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://header.example" TargetMode="External"/>"#;
+    let body = p("body") + &final_section(&header_reference("default", "header1"));
+
+    let text = markdown_with(&body, &[("header1", header), ("header1-rels", rels)]);
+
+    assert_eq!(
+        text,
+        "<!-- header -->\n\n[site](https://header.example)\n\n<!-- /header -->\n\nbody\n"
+    );
+}
+
+#[test]
+fn page_fields_become_live_values_in_simple_and_complex_fields() {
+    let footer = r#"<w:p><w:r><w:t xml:space="preserve">Page </w:t></w:r><w:fldSimple w:instr=" PAGE \* MERGEFORMAT "><w:r><w:t>9</w:t></w:r></w:fldSimple><w:r><w:t xml:space="preserve"> of </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> numpages </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>88</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#;
+    let body = p("a") + &final_section(&footer_reference("default", "footer1"));
+
+    let document = read_docx(&docx_with(&body, &[("footer1", footer)]));
+
+    assert_eq!(running_text(&document, 0), "Page <PAGE> of <NUMPAGES>");
+}
+
+#[test]
+fn a_complex_page_field_drops_its_cached_result() {
+    let body = r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>PAGE</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>cached</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#;
+
+    assert_eq!(markdown(body), "1\n");
+}
+
+#[test]
+fn section_properties_inside_a_table_cell_end_no_section() {
+    let cell = format!(
+        "<w:tbl><w:tr><w:tc>{}</w:tc></w:tr></w:tbl>",
+        section_end("")
+    );
+
+    let document = read_docx(&docx(&(cell + &final_section(""))));
+
+    assert_eq!(document.sections.len(), 1);
+    assert!(
+        !document
+            .blocks
+            .iter()
+            .any(|block| matches!(block, Block::SectionEnd))
+    );
+}
+
+fn comment(id: u32, author: &str, para_id: &str, text: &str) -> String {
+    format!(
+        r#"<w:comment w:id="{id}" w:author="{author}"><w:p w14:paraId="{para_id}"><w:r><w:annotationRef/></w:r><w:r><w:t>{text}</w:t></w:r></w:p></w:comment>"#
+    )
+}
+
+fn commented(id: u32, text: &str) -> String {
+    format!(
+        r#"<w:p><w:commentRangeStart w:id="{id}"/><w:r><w:t>{text}</w:t></w:r><w:commentRangeEnd w:id="{id}"/><w:r><w:commentReference w:id="{id}"/></w:r></w:p>"#
+    )
+}
+
+#[test]
+fn comments_are_numbered_by_first_reference() {
+    let comments = comment(1, "Ann", "A1", "first") + &comment(2, "Bob", "B2", "second");
+    let body = commented(2, "late") + &commented(1, "early");
+
+    let text = markdown_with(&body, &[("comments", &comments)]);
+
+    assert_eq!(
+        text,
+        "late[^c1]\n\nearly[^c2]\n\n[^c1]: **Bob**: second\n[^c2]: **Ann**: first\n"
+    );
+}
+
+#[test]
+fn a_comment_referenced_twice_is_read_once() {
+    let comments = comment(1, "Ann", "A1", "note");
+    let body = commented(1, "one") + &commented(1, "two");
+
+    let document = read_docx(&docx_with(&body, &[("comments", &comments)]));
+
+    assert_eq!(document.comments.len(), 1);
+    assert_eq!(
+        markdown_with(&body, &[("comments", &comments)]),
+        "one[^c1]\n\ntwo[^c1]\n\n[^c1]: **Ann**: note\n"
+    );
+}
+
+#[test]
+fn an_unreferenced_comment_is_left_out() {
+    let comments = comment(1, "Ann", "A1", "kept") + &comment(2, "Bob", "B2", "dropped");
+
+    let text = markdown_with(&commented(1, "x"), &[("comments", &comments)]);
+
+    assert_eq!(text, "x[^c1]\n\n[^c1]: **Ann**: kept\n");
+}
+
+#[test]
+fn a_reference_to_an_unknown_comment_shows_nothing() {
+    assert_eq!(markdown(&commented(5, "x")), "x\n");
+}
+
+#[test]
+fn replies_fold_into_their_parent_in_comment_order() {
+    let comments = comment(1, "Ann", "A1", "question")
+        + &comment(3, "Cy", "C3", "second reply")
+        + &comment(2, "Bob", "B2", "first reply");
+    let extended = r#"<w15:commentEx w15:paraId="A1"/><w15:commentEx w15:paraId="C3" w15:paraIdParent="A1"/><w15:commentEx w15:paraId="B2" w15:paraIdParent="A1"/>"#;
+    let body = commented(1, "text") + &commented(2, "") + &commented(3, "");
+
+    let text = markdown_with(
+        &body,
+        &[("comments", &comments), ("commentsExtended", extended)],
+    );
+
+    assert_eq!(
+        text,
+        "text[^c1]\n\n[^c1]: **Ann**: question\n\n    **Cy**: second reply\n\n    **Bob**: first reply\n"
+    );
+}
+
+#[test]
+fn a_reply_whose_parent_is_never_referenced_is_its_own_comment() {
+    let comments = comment(1, "Ann", "A1", "parent") + &comment(2, "Bob", "B2", "reply");
+    let extended =
+        r#"<w15:commentEx w15:paraId="A1"/><w15:commentEx w15:paraId="B2" w15:paraIdParent="A1"/>"#;
+
+    let text = markdown_with(
+        &commented(2, "x"),
+        &[("comments", &comments), ("commentsExtended", extended)],
+    );
+
+    assert_eq!(text, "x[^c1]\n\n[^c1]: **Bob**: reply\n");
+}
+
+#[test]
+fn a_reply_may_come_before_its_parent_in_the_text() {
+    let comments = comment(1, "Ann", "A1", "parent") + &comment(2, "Bob", "B2", "reply");
+    let extended =
+        r#"<w15:commentEx w15:paraId="A1"/><w15:commentEx w15:paraId="B2" w15:paraIdParent="A1"/>"#;
+    let body = commented(2, "r") + &commented(1, "p");
+
+    let text = markdown_with(
+        &body,
+        &[("comments", &comments), ("commentsExtended", extended)],
+    );
+
+    assert_eq!(
+        text,
+        "r\n\np[^c1]\n\n[^c1]: **Ann**: parent\n\n    **Bob**: reply\n"
+    );
+}
+
+#[test]
+fn a_resolved_thread_marks_the_parent_author() {
+    let comments = comment(1, "Ann", "A1", "done?") + &comment(2, "Bob", "B2", "yes");
+    let extended = r#"<w15:commentEx w15:paraId="A1" w15:done="1"/><w15:commentEx w15:paraId="B2" w15:paraIdParent="A1" w15:done="1"/>"#;
+    let body = commented(1, "x") + &commented(2, "");
+
+    let text = markdown_with(
+        &body,
+        &[("comments", &comments), ("commentsExtended", extended)],
+    );
+
+    assert_eq!(
+        text,
+        "x[^c1]\n\n[^c1]: **Ann (resolved)**: done?\n\n    **Bob**: yes\n"
+    );
+}
+
+#[test]
+fn comment_paragraph_ids_come_from_the_last_paragraph() {
+    let comments = r#"<w:comment w:id="1" w:author="Ann"><w:p><w:r><w:t>one</w:t></w:r></w:p><w:p w14:paraId="A1"><w:r><w:t>two</w:t></w:r></w:p></w:comment><w:comment w:id="2" w:author="Bob"><w:p w14:paraId="B2"><w:r><w:t>re</w:t></w:r></w:p></w:comment>"#;
+    let extended = r#"<w15:commentEx w15:paraId="B2" w15:paraIdParent="A1"/>"#;
+    let body = commented(1, "x") + &commented(2, "");
+
+    let text = markdown_with(
+        &body,
+        &[("comments", comments), ("commentsExtended", extended)],
+    );
+
+    assert_eq!(
+        text,
+        "x[^c1]\n\n[^c1]: **Ann**: one\n\n    two\n\n    **Bob**: re\n"
+    );
+}
+
+#[test]
+fn comments_that_reply_in_a_cycle_do_not_loop() {
+    let comments = comment(1, "Ann", "A1", "a") + &comment(2, "Bob", "B2", "b");
+    let extended = r#"<w15:commentEx w15:paraId="A1" w15:paraIdParent="B2"/><w15:commentEx w15:paraId="B2" w15:paraIdParent="A1"/>"#;
+    let body = commented(1, "x") + &commented(2, "y");
+
+    let text = markdown_with(
+        &body,
+        &[("comments", &comments), ("commentsExtended", extended)],
+    );
+
+    assert!(text.contains("[^c1]: "));
+}
+
+#[test]
+fn a_comment_in_a_header_is_numbered_after_the_body_comments() {
+    let comments = comment(1, "Ann", "A1", "in header") + &comment(2, "Bob", "B2", "in body");
+    let header = commented(1, "head");
+    let body = commented(2, "text") + &final_section(&header_reference("default", "header1"));
+
+    let text = markdown_with(&body, &[("comments", &comments), ("header1", &header)]);
+
+    assert_eq!(
+        text,
+        "<!-- header -->\n\nhead[^c2]\n\n<!-- /header -->\n\ntext[^c1]\n\n[^c1]: **Bob**: in body\n[^c2]: **Ann**: in header\n"
+    );
+}
+
+#[test]
+fn a_large_header_on_many_tiny_pages_stays_linear() {
+    let header = format!(
+        "<w:p><w:r><w:t>{}</w:t></w:r></w:p>",
+        "h".repeat(100 * 1024)
+    );
+    let page = r#"<w:p><w:r><w:br w:type="page"/><w:t>x</w:t></w:r></w:p>"#;
+    let body = page.repeat(10_000) + &final_section(&header_reference("default", "header1"));
+    let footer_reference = footer_reference("default", "footer1");
+    let footer = header.clone();
+    let body = body.replace("</w:sectPr>", &format!("{footer_reference}</w:sectPr>"));
+    let xml_bytes = header.len() + footer.len() + body.len();
+
+    let text = markdown_with(&body, &[("header1", &header), ("footer1", &footer)]);
+
+    assert!(
+        text.len() <= xml_bytes * 3,
+        "{} > {}",
+        text.len(),
+        xml_bytes * 3
+    );
+    assert_eq!(text.matches("<!-- header -->").count(), 1);
+    assert_eq!(text.matches("<!-- page ").count(), 10_000);
 }

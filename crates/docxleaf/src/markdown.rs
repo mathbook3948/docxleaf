@@ -1,17 +1,24 @@
+use std::mem;
+
 use crate::model::Block;
 use crate::model::Cell;
+use crate::model::Comment;
 use crate::model::Document;
 use crate::model::Inline;
 use crate::model::Marker;
 use crate::model::Note;
 use crate::model::Paragraph;
 use crate::model::Role;
+use crate::model::Section;
+use crate::model::Slots;
 use crate::model::Table;
 use crate::model::TextStyle;
 
 const MAX_GRID_COLUMNS: usize = 1024;
 const MAX_COLUMNS: usize = 64;
 const MAX_LABEL_CHARS: usize = 64;
+const PAGE_SLOT: char = '\u{0}';
+const COUNT_SLOT: char = '\u{1}';
 const NOTE_INDENT: &str = "    ";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,46 +106,239 @@ impl Blocks {
 }
 
 pub(crate) fn render(document: &Document) -> String {
-    let mut out = Blocks::default();
     let mut lists = Layout::for_document(document);
-    let mut page = 1usize;
-    let mut break_pending = false;
-    let mut has_content = false;
-    for block in &document.blocks {
-        if matches!(block, Block::PageBreak) {
-            if has_content {
-                break_pending = true;
-                has_content = false;
+    let pages = body_pages(document, &mut lists);
+    let count = pages.len();
+    let heading_shift = lists.heading_shift;
+    let mut running = Running::new(&document.running, |blocks| {
+        render_running(blocks, heading_shift)
+    });
+    let mut out = Blocks::default();
+    let mut body_bytes = 0usize;
+    let mut previous_section = None;
+    for (index, page) in pages.iter().enumerate() {
+        let number = index.saturating_add(1);
+        body_bytes = body_bytes.saturating_add(page.text.len());
+        if count > 1 {
+            out.push(&format!("<!-- page {number} -->"), Kind::Other);
+        }
+        let section = document.sections.get(page.section);
+        let first_of_section = previous_section != Some(page.section);
+        previous_section = Some(page.section);
+        let choose = |slots: fn(&Section) -> Slots| {
+            let slots = section.map(slots)?;
+            if first_of_section && section.is_some_and(|section| section.title_page) {
+                slots.first
+            } else if document.even_and_odd_headers && number % 2 == 0 {
+                slots.even
+            } else {
+                slots.default
             }
-            continue;
-        }
-        let Some((text, kind)) = render_block(block, &mut lists) else {
-            continue;
         };
-        if break_pending {
-            lists.open.clear();
-            page = page.saturating_add(1);
-            out.push(&format!("<!-- page {page} -->"), Kind::Other);
-            break_pending = false;
+        let header = choose(|section| section.headers);
+        let footer = choose(|section| section.footers);
+        let pages_so_far = Showing {
+            number,
+            count,
+            body_bytes,
+        };
+        push_running(&mut out, &mut running, header, &pages_so_far, "header");
+        if !page.text.is_empty() {
+            out.push(&fill(&page.text, number, count), Kind::Other);
         }
-        out.push(&text, kind);
-        has_content = true;
+        push_running(&mut out, &mut running, footer, &pages_so_far, "footer");
     }
-    let mut result = if page > 1 {
-        format!("<!-- page 1 -->\n\n{}", out.text)
-    } else {
-        out.text
-    };
-    if !document.notes.is_empty() {
+    let mut result = out.text;
+    let definitions = render_definitions(document, heading_shift);
+    if !definitions.is_empty() {
         if !result.is_empty() {
             result.push_str("\n\n");
         }
-        result.push_str(&render_notes(&document.notes, lists.heading_shift));
+        result.push_str(&fill(&definitions, count, count));
     }
     if !result.is_empty() {
         result.push('\n');
     }
     result
+}
+
+struct Page {
+    section: usize,
+    text: String,
+}
+
+fn body_pages(document: &Document, lists: &mut Layout) -> Vec<Page> {
+    let mut pages = Vec::new();
+    let mut current = Blocks::default();
+    let mut section = 0usize;
+    let mut page_section = 0usize;
+    let mut break_pending = false;
+    let mut has_content = false;
+    let mut any_content = false;
+    for block in &document.blocks {
+        match block {
+            Block::SectionEnd => {
+                section = section.saturating_add(1);
+                continue;
+            }
+            Block::PageBreak => {
+                if has_content {
+                    break_pending = true;
+                    has_content = false;
+                }
+                continue;
+            }
+            Block::Paragraph(_) | Block::Table(_) => {}
+        }
+        let Some((text, kind)) = render_block(block, lists) else {
+            continue;
+        };
+        if break_pending {
+            lists.open.clear();
+            pages.push(Page {
+                section: page_section,
+                text: mem::take(&mut current.text),
+            });
+            current = Blocks::default();
+            break_pending = false;
+            page_section = section;
+        } else if !any_content {
+            page_section = section;
+        }
+        current.push(&text, kind);
+        has_content = true;
+        any_content = true;
+    }
+    pages.push(Page {
+        section: page_section,
+        text: current.text,
+    });
+    pages
+}
+
+struct Showing {
+    number: usize,
+    count: usize,
+    body_bytes: usize,
+}
+
+fn push_running(
+    out: &mut Blocks,
+    running: &mut Running,
+    index: Option<usize>,
+    showing: &Showing,
+    label: &str,
+) {
+    let Some(text) = index.and_then(|index| running.showing(index, showing)) else {
+        return;
+    };
+    out.push(&format!("<!-- {label} -->"), Kind::Other);
+    out.push(&text, Kind::Other);
+    out.push(&format!("<!-- /{label} -->"), Kind::Other);
+}
+
+struct RenderedPart {
+    text: String,
+    fixed_bytes: usize,
+    page_slots: usize,
+    count_slots: usize,
+    shown: bool,
+}
+
+impl RenderedPart {
+    fn new(text: String) -> Self {
+        let page_slots = text.chars().filter(|slot| *slot == PAGE_SLOT).count();
+        let count_slots = text.chars().filter(|slot| *slot == COUNT_SLOT).count();
+        Self {
+            fixed_bytes: text
+                .len()
+                .saturating_sub(page_slots)
+                .saturating_sub(count_slots),
+            text,
+            page_slots,
+            count_slots,
+            shown: false,
+        }
+    }
+
+    fn size(&self, number: usize, count: usize) -> usize {
+        self.fixed_bytes
+            .saturating_add(self.page_slots.saturating_mul(digits(number)))
+            .saturating_add(self.count_slots.saturating_mul(digits(count)))
+    }
+}
+
+struct Running {
+    parts: Vec<Option<RenderedPart>>,
+    repeated_bytes: usize,
+}
+
+impl Running {
+    fn new(blocks: &[Vec<Block>], mut render: impl FnMut(&[Block]) -> String) -> Self {
+        let parts = blocks
+            .iter()
+            .map(|blocks| {
+                let text = render(blocks);
+                (!text.trim().is_empty()).then(|| RenderedPart::new(text))
+            })
+            .collect();
+        Self {
+            parts,
+            repeated_bytes: 0,
+        }
+    }
+
+    fn showing(&mut self, index: usize, showing: &Showing) -> Option<String> {
+        let part = self.parts.get_mut(index)?.as_mut()?;
+        let size = part.size(showing.number, showing.count);
+        if part.shown {
+            let repeated = self.repeated_bytes.saturating_add(size);
+            if repeated > showing.body_bytes {
+                return None;
+            }
+            self.repeated_bytes = repeated;
+        } else {
+            part.shown = true;
+        }
+        Some(fill(&part.text, showing.number, showing.count))
+    }
+}
+
+fn render_running(blocks: &[Block], heading_shift: u8) -> String {
+    let mut lists = Layout {
+        open: Vec::new(),
+        heading_shift,
+    };
+    let mut out = Blocks::default();
+    for block in blocks {
+        if let Some((text, kind)) = render_block(block, &mut lists) {
+            out.push(&text, kind);
+        }
+    }
+    out.text
+}
+
+fn digits(number: usize) -> usize {
+    number.checked_ilog10().map_or(1, |log| {
+        usize::try_from(log).map_or(usize::MAX, |log| log.saturating_add(1))
+    })
+}
+
+fn fill(text: &str, number: usize, count: usize) -> String {
+    if !text.contains([PAGE_SLOT, COUNT_SLOT]) {
+        return text.to_string();
+    }
+    let number = number.to_string();
+    let count = count.to_string();
+    let mut out = String::with_capacity(text.len());
+    for character in text.chars() {
+        match character {
+            PAGE_SLOT => out.push_str(&number),
+            COUNT_SLOT => out.push_str(&count),
+            other => out.push(other),
+        }
+    }
+    out
 }
 
 fn render_block(block: &Block, lists: &mut Layout) -> Option<(String, Kind)> {
@@ -148,7 +348,7 @@ fn render_block(block: &Block, lists: &mut Layout) -> Option<(String, Kind)> {
             let text = render_table(table);
             (!text.is_empty()).then_some((text, Kind::Other))
         }
-        Block::PageBreak => None,
+        Block::PageBreak | Block::SectionEnd => None,
     };
     if rendered
         .as_ref()
@@ -417,7 +617,7 @@ fn cell_text(cell: &Cell) -> String {
                 }
             },
             Block::Table(table) => nested_table_text(table),
-            Block::PageBreak => continue,
+            Block::PageBreak | Block::SectionEnd => continue,
         };
         if !part.is_empty() {
             parts.push(part);
@@ -436,36 +636,87 @@ fn nested_table_text(table: &Table) -> String {
         .join("<br>")
 }
 
-fn render_notes(notes: &[Note], heading_shift: u8) -> String {
+fn render_definitions(document: &Document, heading_shift: u8) -> String {
+    let notes = document
+        .notes
+        .iter()
+        .enumerate()
+        .map(|(index, note)| render_note(index, note, heading_shift));
+    let comments = document
+        .comments
+        .iter()
+        .enumerate()
+        .map(|(index, comment)| render_comment(index, comment, heading_shift));
     let mut out = String::new();
-    let mut previous_spanned_blocks = false;
-    for (index, note) in notes.iter().enumerate() {
-        let (text, spanned_blocks) = render_note(index, note, heading_shift);
-        if index > 0 {
-            out.push_str(if previous_spanned_blocks {
-                "\n\n"
-            } else {
-                "\n"
-            });
+    let mut previous_spanned_blocks = None;
+    for (text, spanned_blocks) in notes.chain(comments) {
+        if let Some(previous) = previous_spanned_blocks {
+            out.push_str(if previous { "\n\n" } else { "\n" });
         }
         out.push_str(&text);
-        previous_spanned_blocks = spanned_blocks;
+        previous_spanned_blocks = Some(spanned_blocks);
     }
     out
 }
 
 fn render_note(index: usize, note: &Note, heading_shift: u8) -> (String, bool) {
     let label = format!("[^{}]:", index.saturating_add(1));
+    let rendered = render_blocks(&note.blocks, heading_shift);
+    definition(&label, rendered, Vec::new())
+}
+
+fn render_comment(index: usize, comment: &Comment, heading_shift: u8) -> (String, bool) {
+    let label = format!("[^c{}]:", index.saturating_add(1));
+    let author = if comment.resolved && !comment.author.is_empty() {
+        format!("{} (resolved)", escape(&comment.author, false, false))
+    } else {
+        escape(&comment.author, false, false)
+    };
+    let rendered = with_author(&author, render_blocks(&comment.blocks, heading_shift));
+    let replies = comment
+        .replies
+        .iter()
+        .filter_map(|reply| {
+            let author = escape(&reply.author, false, false);
+            let mut parts = Blocks::default();
+            for (text, kind) in with_author(&author, render_blocks(&reply.blocks, heading_shift)) {
+                parts.push(&text, kind);
+            }
+            (!parts.is_empty()).then_some(parts.text)
+        })
+        .collect();
+    definition(&label, rendered, replies)
+}
+
+fn render_blocks(blocks: &[Block], heading_shift: u8) -> Vec<(String, Kind)> {
     let mut lists = Layout {
         open: Vec::new(),
         heading_shift,
     };
-    let mut rendered: Vec<(String, Kind)> = note
-        .blocks
+    blocks
         .iter()
         .filter_map(|block| render_block(block, &mut lists))
-        .collect();
-    let spanned_blocks = rendered.len() > 1;
+        .collect()
+}
+
+fn with_author(author: &str, mut rendered: Vec<(String, Kind)>) -> Vec<(String, Kind)> {
+    if author.is_empty() {
+        return rendered;
+    }
+    let prefix = format!("**{author}**:");
+    match rendered.first_mut() {
+        Some((text, Kind::Body)) => *text = format!("{prefix} {text}"),
+        _ => rendered.insert(0, (prefix, Kind::Body)),
+    }
+    rendered
+}
+
+fn definition(
+    label: &str,
+    mut rendered: Vec<(String, Kind)>,
+    extra: Vec<String>,
+) -> (String, bool) {
+    let spanned_blocks = rendered.len() > 1 || !extra.is_empty();
     let first = match rendered.first() {
         Some((_, Kind::Body)) => Some(rendered.remove(0).0),
         _ => None,
@@ -474,6 +725,9 @@ fn render_note(index: usize, note: &Note, heading_shift: u8) -> (String, bool) {
     for (text, kind) in &rendered {
         rest.push(text, *kind);
     }
+    for text in &extra {
+        rest.push(text, Kind::Other);
+    }
     let text = match (first, rest.is_empty()) {
         (Some(first), true) => format!("{label} {}", indent_lines(&first, true)),
         (Some(first), false) => format!(
@@ -481,7 +735,7 @@ fn render_note(index: usize, note: &Note, heading_shift: u8) -> (String, bool) {
             indent_lines(&first, true),
             indent_lines(&rest.text, false)
         ),
-        (None, true) => label,
+        (None, true) => label.to_string(),
         (None, false) => format!("{label}\n{}", indent_lines(&rest.text, false)),
     };
     (text, spanned_blocks)
@@ -516,6 +770,11 @@ fn flatten(inlines: &[Inline], context: Context, in_link: bool, pieces: &mut Vec
             Inline::NoteRef(index) => {
                 pieces.push(Piece::Atom(format!("[^{}]", index.saturating_add(1))));
             }
+            Inline::CommentRef(index) => {
+                pieces.push(Piece::Atom(format!("[^c{}]", index.saturating_add(1))));
+            }
+            Inline::PageNumber => pieces.push(Piece::Atom(PAGE_SLOT.to_string())),
+            Inline::PageCount => pieces.push(Piece::Atom(COUNT_SLOT.to_string())),
             Inline::Image { alt, target } => {
                 pieces.push(Piece::Atom(image_atom(alt, target.as_deref(), context)));
             }

@@ -90,6 +90,7 @@ fn doc(blocks: Vec<Block>) -> Document {
     Document {
         blocks,
         notes: Vec::new(),
+        ..Document::default()
     }
 }
 
@@ -610,6 +611,7 @@ fn notes_follow_the_body() {
             Inline::NoteRef(1),
         ])],
         notes: vec![note(vec![body("first")]), note(vec![body("second")])],
+        ..Document::default()
     };
     assert_eq!(
         render(&document),
@@ -630,6 +632,7 @@ fn multi_block_note_indents_later_blocks() {
             ]),
             note(vec![body("next")]),
         ],
+        ..Document::default()
     };
     assert_eq!(
         render(&document),
@@ -646,6 +649,7 @@ fn note_line_break_is_indented() {
             Inline::LineBreak,
             plain("b"),
         ])])],
+        ..Document::default()
     };
     assert_eq!(render(&document), "[^1]: a\\\n    b\n");
 }
@@ -655,6 +659,7 @@ fn empty_note_has_no_trailing_space() {
     let document = Document {
         blocks: vec![body("x")],
         notes: vec![note(Vec::new()), note(vec![body(" ")])],
+        ..Document::default()
     };
     assert_eq!(render(&document), "x\n\n[^1]:\n[^2]:\n");
 }
@@ -664,6 +669,7 @@ fn note_starting_with_non_paragraph_goes_below_the_label() {
     let document = Document {
         blocks: Vec::new(),
         notes: vec![note(vec![item(0, Marker::Bullet, "a"), body("b")])],
+        ..Document::default()
     };
     assert_eq!(render(&document), "[^1]:\n    - a\n\n    b\n");
 }
@@ -676,6 +682,7 @@ fn page_break_in_note_and_cell_renders_nothing() {
             1,
         )])]))],
         notes: vec![note(vec![body("n"), Block::PageBreak, body("m")])],
+        ..Document::default()
     };
     assert_eq!(
         render(&document),
@@ -714,6 +721,7 @@ fn full_document_mixing_everything() {
             Block::PageBreak,
         ],
         notes: vec![note(vec![body("Note text"), body("more")])],
+        ..Document::default()
     };
     let expected = [
         "<!-- page 1 -->",
@@ -998,4 +1006,426 @@ fn a_merged_cell_renders_once_however_many_rows_it_covers() {
             .count(),
         2001
     );
+}
+
+fn with_running(
+    blocks: Vec<Block>,
+    running: Vec<Vec<Block>>,
+    sections: Vec<crate::model::Section>,
+) -> Document {
+    Document {
+        blocks,
+        running,
+        sections,
+        ..Document::default()
+    }
+}
+
+fn slots(default: Option<usize>, first: Option<usize>, even: Option<usize>) -> crate::model::Slots {
+    crate::model::Slots {
+        default,
+        first,
+        even,
+    }
+}
+
+fn section(
+    title_page: bool,
+    headers: crate::model::Slots,
+    footers: crate::model::Slots,
+) -> crate::model::Section {
+    crate::model::Section {
+        title_page,
+        headers,
+        footers,
+    }
+}
+
+fn pages(texts: &[&str]) -> Vec<Block> {
+    let mut blocks = Vec::new();
+    for (index, text) in texts.iter().enumerate() {
+        if index > 0 {
+            blocks.push(Block::PageBreak);
+        }
+        blocks.push(body(text));
+    }
+    blocks
+}
+
+#[test]
+fn header_and_footer_surround_a_one_page_document() {
+    let document = with_running(
+        vec![body("text")],
+        vec![vec![body("Head")], vec![body("Foot")]],
+        vec![section(
+            false,
+            slots(Some(0), None, None),
+            slots(Some(1), None, None),
+        )],
+    );
+
+    assert_eq!(
+        render(&document),
+        "<!-- header -->\n\nHead\n\n<!-- /header -->\n\ntext\n\n<!-- footer -->\n\nFoot\n\n<!-- /footer -->\n"
+    );
+}
+
+#[test]
+fn header_follows_the_page_marker_and_footer_precedes_the_next_one() {
+    let document = with_running(
+        pages(&["first page body", "second page body"]),
+        vec![vec![body("H")], vec![body("F")]],
+        vec![section(
+            false,
+            slots(Some(0), None, None),
+            slots(Some(1), None, None),
+        )],
+    );
+
+    assert_eq!(
+        render(&document),
+        "<!-- page 1 -->\n\n<!-- header -->\n\nH\n\n<!-- /header -->\n\nfirst page body\n\n<!-- footer -->\n\nF\n\n<!-- /footer -->\n\n<!-- page 2 -->\n\n<!-- header -->\n\nH\n\n<!-- /header -->\n\nsecond page body\n\n<!-- footer -->\n\nF\n\n<!-- /footer -->\n"
+    );
+}
+
+#[test]
+fn the_footer_comes_before_the_notes() {
+    let document = Document {
+        blocks: vec![body_of(vec![plain("x"), Inline::NoteRef(0)])],
+        notes: vec![note(vec![body("n")])],
+        running: vec![vec![body("F")]],
+        sections: vec![section(
+            false,
+            slots(None, None, None),
+            slots(Some(0), None, None),
+        )],
+        ..Document::default()
+    };
+
+    assert_eq!(
+        render(&document),
+        "x[^1]\n\n<!-- footer -->\n\nF\n\n<!-- /footer -->\n\n[^1]: n\n"
+    );
+}
+
+#[test]
+fn the_first_page_of_a_title_page_section_uses_the_first_header() {
+    let document = with_running(
+        pages(&["page one body", "page two body"]),
+        vec![vec![body("Default")], vec![body("First")]],
+        vec![section(
+            true,
+            slots(Some(0), Some(1), None),
+            slots(None, None, None),
+        )],
+    );
+
+    let text = render(&document);
+
+    assert_eq!(text.matches("First").count(), 1);
+    assert_eq!(text.matches("Default").count(), 1);
+    assert!(text.find("First") < text.find("Default"));
+}
+
+#[test]
+fn a_title_page_section_without_a_first_header_shows_none_on_its_first_page() {
+    let document = with_running(
+        pages(&["page one body", "page two body"]),
+        vec![vec![body("Default")]],
+        vec![section(
+            true,
+            slots(Some(0), None, None),
+            slots(None, None, None),
+        )],
+    );
+
+    assert_eq!(
+        render(&document),
+        "<!-- page 1 -->\n\npage one body\n\n<!-- page 2 -->\n\n<!-- header -->\n\nDefault\n\n<!-- /header -->\n\npage two body\n"
+    );
+}
+
+#[test]
+fn the_first_header_is_unused_without_a_title_page() {
+    let document = with_running(
+        pages(&["page one body"]),
+        vec![vec![body("Default")], vec![body("First")]],
+        vec![section(
+            false,
+            slots(Some(0), Some(1), None),
+            slots(None, None, None),
+        )],
+    );
+
+    let text = render(&document);
+
+    assert!(text.contains("Default"));
+    assert!(!text.contains("First"));
+}
+
+#[test]
+fn every_section_starts_its_own_first_page() {
+    let mut blocks = pages(&["one is long enough", "two is long enough"]);
+    blocks.push(Block::SectionEnd);
+    blocks.push(Block::PageBreak);
+    blocks.push(body("three is long enough"));
+    let document = with_running(
+        blocks,
+        vec![vec![body("First")], vec![body("Default")]],
+        vec![
+            section(true, slots(Some(1), Some(0), None), slots(None, None, None)),
+            section(true, slots(Some(1), Some(0), None), slots(None, None, None)),
+        ],
+    );
+
+    let text = render(&document);
+
+    assert_eq!(text.matches("First").count(), 2);
+    assert_eq!(text.matches("Default").count(), 1);
+}
+
+#[test]
+fn even_pages_use_the_even_header_when_even_and_odd_headers_are_on() {
+    let document = Document {
+        blocks: pages(&["page one body", "page two body", "page three body"]),
+        running: vec![vec![body("Odd")], vec![body("Even")]],
+        sections: vec![section(
+            false,
+            slots(Some(0), None, Some(1)),
+            slots(None, None, None),
+        )],
+        even_and_odd_headers: true,
+        ..Document::default()
+    };
+
+    let text = render(&document);
+
+    let headers: Vec<&str> = text
+        .lines()
+        .filter(|line| matches!(*line, "Odd" | "Even"))
+        .collect();
+    assert_eq!(headers, ["Odd", "Even", "Odd"]);
+}
+
+#[test]
+fn even_pages_without_an_even_header_show_none() {
+    let document = Document {
+        blocks: pages(&["page one body", "page two body"]),
+        running: vec![vec![body("Odd")]],
+        sections: vec![section(
+            false,
+            slots(Some(0), None, None),
+            slots(None, None, None),
+        )],
+        even_and_odd_headers: true,
+        ..Document::default()
+    };
+
+    assert_eq!(render(&document).matches("Odd").count(), 1);
+}
+
+#[test]
+fn page_numbers_and_the_page_count_are_filled_in() {
+    let footer = body_of(vec![
+        plain("Page "),
+        Inline::PageNumber,
+        plain(" of "),
+        Inline::PageCount,
+    ]);
+    let document = with_running(
+        pages(&[
+            "page one body text",
+            "page two body text",
+            "page three body text",
+        ]),
+        vec![vec![footer]],
+        vec![section(
+            false,
+            slots(None, None, None),
+            slots(Some(0), None, None),
+        )],
+    );
+
+    let text = render(&document);
+
+    for expected in ["Page 1 of 3", "Page 2 of 3", "Page 3 of 3"] {
+        assert!(text.contains(expected), "{expected} in {text}");
+    }
+}
+
+#[test]
+fn page_fields_in_the_body_are_filled_in_too() {
+    let document = Document {
+        blocks: vec![
+            body_of(vec![Inline::PageNumber, plain("/"), Inline::PageCount]),
+            Block::PageBreak,
+            body_of(vec![Inline::PageNumber, plain("/"), Inline::PageCount]),
+        ],
+        ..Document::default()
+    };
+
+    assert_eq!(
+        render(&document),
+        "<!-- page 1 -->\n\n1/2\n\n<!-- page 2 -->\n\n2/2\n"
+    );
+}
+
+#[test]
+fn a_header_that_renders_to_no_text_is_left_out_with_its_markers() {
+    let document = with_running(
+        vec![body("text")],
+        vec![vec![body("  ")], vec![]],
+        vec![section(
+            false,
+            slots(Some(0), None, None),
+            slots(Some(1), None, None),
+        )],
+    );
+
+    assert_eq!(render(&document), "text\n");
+}
+
+#[test]
+fn a_header_with_a_list_and_a_table_renders_like_the_body() {
+    let document = with_running(
+        vec![body("text")],
+        vec![vec![
+            item(0, Marker::Bullet, "a"),
+            item(0, Marker::Bullet, "b"),
+            body("tail"),
+        ]],
+        vec![section(
+            false,
+            slots(Some(0), None, None),
+            slots(None, None, None),
+        )],
+    );
+
+    assert_eq!(
+        render(&document),
+        "<!-- header -->\n\n- a\n- b\n\ntail\n\n<!-- /header -->\n\ntext\n"
+    );
+}
+
+#[test]
+fn a_document_with_only_a_header_still_shows_it() {
+    let document = with_running(
+        Vec::new(),
+        vec![vec![body("Head")]],
+        vec![section(
+            false,
+            slots(Some(0), None, None),
+            slots(None, None, None),
+        )],
+    );
+
+    assert_eq!(
+        render(&document),
+        "<!-- header -->\n\nHead\n\n<!-- /header -->\n"
+    );
+}
+
+#[test]
+fn repeated_showings_stay_within_the_body_rendered_so_far() {
+    let document = with_running(
+        pages(&["a", "b", "c", "d"]),
+        vec![vec![body("HH")]],
+        vec![section(
+            false,
+            slots(Some(0), None, None),
+            slots(None, None, None),
+        )],
+    );
+
+    let text = render(&document);
+
+    assert_eq!(text.matches("HH").count(), 3);
+}
+
+#[test]
+fn a_header_part_is_rendered_once_however_many_pages_show_it() {
+    let blocks = vec![vec![body("Head")]];
+    let mut renderings = 0usize;
+    let mut running = Running::new(&blocks, |blocks| {
+        renderings += 1;
+        render_running(blocks, 0)
+    });
+
+    for number in 1..=1000 {
+        let showing = Showing {
+            number,
+            count: 1000,
+            body_bytes: usize::MAX,
+        };
+        assert_eq!(running.showing(0, &showing).as_deref(), Some("Head"));
+    }
+
+    assert_eq!(renderings, 1);
+}
+
+fn comment_with(author: &str, text: &str) -> Comment {
+    Comment {
+        author: author.to_string(),
+        blocks: vec![body(text)],
+        ..Comment::default()
+    }
+}
+
+#[test]
+fn comment_definitions_follow_the_notes() {
+    let document = Document {
+        blocks: vec![body_of(vec![
+            plain("x"),
+            Inline::NoteRef(0),
+            Inline::CommentRef(0),
+            Inline::CommentRef(1),
+        ])],
+        notes: vec![note(vec![body("n")])],
+        comments: vec![comment_with("Ann", "first"), comment_with("", "second")],
+        ..Document::default()
+    };
+
+    assert_eq!(
+        render(&document),
+        "x[^1][^c1][^c2]\n\n[^1]: n\n[^c1]: **Ann**: first\n[^c2]: second\n"
+    );
+}
+
+#[test]
+fn replies_and_further_paragraphs_are_indented_under_the_comment() {
+    let document = Document {
+        blocks: vec![body_of(vec![plain("x"), Inline::CommentRef(0)])],
+        comments: vec![Comment {
+            author: "Ann".to_string(),
+            blocks: vec![body("one"), body("two")],
+            resolved: true,
+            replies: vec![
+                crate::model::Reply {
+                    author: "Bob".to_string(),
+                    blocks: vec![body("reply"), body("more")],
+                },
+                crate::model::Reply {
+                    author: String::new(),
+                    blocks: vec![body("anonymous")],
+                },
+            ],
+        }],
+        ..Document::default()
+    };
+
+    assert_eq!(
+        render(&document),
+        "x[^c1]\n\n[^c1]: **Ann (resolved)**: one\n\n    two\n\n    **Bob**: reply\n\n    more\n\n    anonymous\n"
+    );
+}
+
+#[test]
+fn comment_authors_are_escaped_as_text() {
+    let document = Document {
+        blocks: vec![body_of(vec![Inline::CommentRef(0)])],
+        comments: vec![comment_with("a*b", "t")],
+        ..Document::default()
+    };
+
+    assert_eq!(render(&document), "[^c1]\n\n[^c1]: **a\\*b**: t\n");
 }

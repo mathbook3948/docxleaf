@@ -81,23 +81,42 @@ impl<'a> Package<'a> {
             return Ok(None);
         };
         let name = resolve(directory(&self.main_part), &relationship.target);
-        let Some(bytes) = self.archive.read(&name)? else {
+        self.load(&name)
+    }
+
+    pub(crate) fn related_name(&self, from: &Part, id: &str, kind: PartKind) -> Option<String> {
+        from.target(id, kind.suffix())
+    }
+
+    pub(crate) fn part_named(&mut self, name: &str) -> Result<Option<Part>, Error> {
+        self.load(name)
+    }
+
+    fn load(&mut self, name: &str) -> Result<Option<Part>, Error> {
+        let Some(bytes) = self.archive.read(name)? else {
             return Ok(None);
         };
         let root = xml::parse_within(&bytes, &self.limits, &mut self.budget)?;
-        let relationships = match self.archive.read(&relationships_part(&name))? {
+        let relationships = match self.archive.read(&relationships_part(name))? {
             Some(rels) => parse_relationships(&rels, &self.limits, &mut self.budget)?,
             None => Vec::new(),
         };
         Ok(Some(Part {
             root,
-            folder: directory(&name).to_string(),
+            folder: directory(name).to_string(),
             relationships,
         }))
     }
 }
 
 impl Part {
+    fn target(&self, id: &str, suffix: &str) -> Option<String> {
+        let relationship = self.relationships.iter().find(|relationship| {
+            relationship.id == id && !relationship.external && relationship.is(suffix)
+        })?;
+        Some(resolve(&self.folder, &relationship.target))
+    }
+
     pub(crate) fn hyperlink(&self, id: &str) -> Option<&str> {
         self.relationships
             .iter()
@@ -124,6 +143,11 @@ pub(crate) enum PartKind {
     Numbering,
     Footnotes,
     Endnotes,
+    Comments,
+    CommentsExtended,
+    Settings,
+    Header,
+    Footer,
 }
 
 impl PartKind {
@@ -133,6 +157,11 @@ impl PartKind {
             Self::Numbering => "numbering",
             Self::Footnotes => "footnotes",
             Self::Endnotes => "endnotes",
+            Self::Comments => "comments",
+            Self::CommentsExtended => "commentsExtended",
+            Self::Settings => "settings",
+            Self::Header => "header",
+            Self::Footer => "footer",
         }
     }
 }
