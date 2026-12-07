@@ -10,7 +10,8 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ### Changed
 
-- `Cell` has a `rows` count and a vertical-merge continuation is no longer a cell of its row. In Markdown a cell that spans rows repeats a short one-line label in each row it covers, a table keeps only columns where a cell starts, and a body row ends at its last cell.
+- The public API is only `to_markdown`, `to_markdown_with`, `Limits`, `Error`, and `ErrorKind`. The document model is internal, and `read`, `read_with`, and the model types are removed.
+- In Markdown a table cell that spans rows repeats a short one-line label in each row it covers, a table keeps only columns where a cell starts, and a body row ends at its last cell.
 
 ### Fixed
 

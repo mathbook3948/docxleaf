@@ -1,8 +1,8 @@
 //! Reads DOCX files into structured, Markdown-like text.
 //!
-//! [`read`] parses a DOCX file into a [`Document`] of headings, paragraphs, list items, tables, and
-//! notes, and [`Document::to_markdown`] renders it as CommonMark with GitHub tables and footnotes.
-//! [`to_markdown`] does both.
+//! [`to_markdown`] reads a DOCX file and renders its headings, paragraphs, lists, tables, links,
+//! images, and notes as CommonMark with GitHub tables and footnotes. [`to_markdown_with`] does the
+//! same within the [`Limits`] it is given.
 //!
 //! ```no_run
 //! let bytes = std::fs::read("report.docx")?;
@@ -32,33 +32,17 @@ mod zip;
 pub use error::Error;
 pub use error::ErrorKind;
 pub use limits::Limits;
-pub use model::Block;
-pub use model::Cell;
-pub use model::Document;
-pub use model::Inline;
-pub use model::Marker;
-pub use model::Note;
-pub use model::NoteKind;
-pub use model::Paragraph;
-pub use model::Role;
-pub use model::Row;
-pub use model::Table;
-pub use model::TextStyle;
 
-/// Parses a DOCX file with the default [`Limits`].
-pub fn read(bytes: &[u8]) -> Result<Document, Error> {
-    read_with(bytes, &Limits::default())
-}
-
-/// Parses a DOCX file, failing with [`ErrorKind::LimitExceeded`] once it passes `limits`.
-pub fn read_with(bytes: &[u8], limits: &Limits) -> Result<Document, Error> {
-    let mut package = package::Package::open(bytes, limits)?;
-    body::read(&mut package)
-}
-
-/// Parses a DOCX file with the default [`Limits`] and renders it as Markdown.
+/// Reads a DOCX file with the default [`Limits`] and renders it as Markdown.
 pub fn to_markdown(bytes: &[u8]) -> Result<String, Error> {
-    Ok(read(bytes)?.to_markdown())
+    to_markdown_with(bytes, &Limits::default())
+}
+
+/// Reads a DOCX file and renders it as Markdown, failing with [`ErrorKind::LimitExceeded`] once it
+/// passes `limits`.
+pub fn to_markdown_with(bytes: &[u8], limits: &Limits) -> Result<String, Error> {
+    let mut package = package::Package::open(bytes, limits)?;
+    Ok(body::read(&mut package)?.to_markdown())
 }
 
 #[cfg(test)]

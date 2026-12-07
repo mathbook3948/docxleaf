@@ -3,7 +3,7 @@ use crate::fixture::docx;
 use crate::fixture::docx_with;
 
 fn read_docx(bytes: &[u8]) -> Document {
-    crate::read(bytes).unwrap()
+    crate::fixture::read(bytes).unwrap()
 }
 
 fn markdown(body: &str) -> String {
@@ -198,7 +198,7 @@ fn a_document_without_a_body_is_a_missing_part() {
     ]);
 
     assert_eq!(
-        crate::read(&bytes).unwrap_err().kind(),
+        crate::fixture::read(&bytes).unwrap_err().kind(),
         ErrorKind::MissingPart
     );
 }
@@ -211,7 +211,7 @@ fn deeply_nested_tables_stop_at_the_depth_limit_without_overflowing() {
         "<w:tbl><w:tr><w:tc>".repeat(depth),
         "</w:tc></w:tr></w:tbl>".repeat(depth)
     );
-    let error = crate::read(&docx(&body)).unwrap_err();
+    let error = crate::fixture::read(&docx(&body)).unwrap_err();
 
     assert_eq!(error.kind(), ErrorKind::LimitExceeded);
 }
@@ -225,7 +225,7 @@ fn nested_tables_within_the_limit_read() {
         "</w:tc></w:tr></w:tbl>".repeat(depth)
     );
 
-    assert!(crate::read(&docx(&body)).is_ok());
+    assert!(crate::fixture::read(&docx(&body)).is_ok());
 }
 
 #[test]

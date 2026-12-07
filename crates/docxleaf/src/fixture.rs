@@ -2,6 +2,8 @@ use miniz_oxide::deflate::compress_to_vec;
 
 use crate::error::Error;
 use crate::limits::Limits;
+use crate::model::Document;
+use crate::package::Package;
 use crate::xml::Element;
 use crate::xml::TreeBudget;
 use crate::xml::parse_within;
@@ -140,4 +142,9 @@ fn build(entries: &[(&str, &[u8])], deflate: bool) -> Vec<u8> {
 
 pub(crate) fn parse_xml(bytes: &[u8], limits: &Limits) -> Result<Element, Error> {
     parse_within(bytes, limits, &mut TreeBudget::new(limits))
+}
+
+pub(crate) fn read(bytes: &[u8]) -> Result<Document, Error> {
+    let mut package = Package::open(bytes, &Limits::default())?;
+    crate::body::read(&mut package)
 }
