@@ -4,6 +4,10 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ## Unreleased
 
+### Changed
+
+- A table cell that spans columns or rows repeats short one-line text in every grid slot it covers and shows longer text once, and `Cell` has a `rows` count, so a merged cell reads in each row it belongs to.
+
 ## 0.0.1
 
 ### Added

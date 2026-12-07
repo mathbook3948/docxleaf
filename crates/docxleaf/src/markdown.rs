@@ -10,6 +10,7 @@ use crate::model::Table;
 use crate::model::TextStyle;
 
 const MAX_COLUMNS: usize = 1024;
+const MAX_LABEL_CHARS: usize = 64;
 const NOTE_INDENT: &str = "    ";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -226,37 +227,106 @@ fn guard_closing_hashes(text: String) -> String {
     format!("{trimmed}\\{run}")
 }
 
+struct Grid {
+    texts: Vec<String>,
+    repeats: Vec<bool>,
+    rows: Vec<Vec<Option<Slot>>>,
+}
+
+#[derive(Clone, Copy)]
+struct Slot {
+    text: usize,
+    origin: bool,
+}
+
+impl Grid {
+    fn of(table: &Table) -> Self {
+        let mut texts = Vec::new();
+        let mut repeats = Vec::new();
+        let mut rows = Vec::new();
+        let mut covered: Vec<Option<(usize, usize)>> = Vec::new();
+        for row in &table.rows {
+            let mut slots: Vec<Option<Slot>> = Vec::new();
+            for cell in &row.cells {
+                Self::skip_covered(&mut covered, &mut slots);
+                if slots.len() >= MAX_COLUMNS {
+                    break;
+                }
+                let text = texts.len();
+                let content = cell_text(cell);
+                repeats.push(is_label(cell, &content));
+                texts.push(content);
+                let below = row_span(cell).saturating_sub(1);
+                for _ in 0..span(cell) {
+                    if slots.len() >= MAX_COLUMNS {
+                        break;
+                    }
+                    if covered.len() <= slots.len() {
+                        covered.resize(slots.len().saturating_add(1), None);
+                    }
+                    if let Some(slot) = covered.get_mut(slots.len()) {
+                        *slot = (below > 0).then_some((text, below));
+                    }
+                    let origin = slots
+                        .last()
+                        .is_none_or(|last| last.is_none_or(|last| last.text != text));
+                    slots.push(Some(Slot { text, origin }));
+                }
+            }
+            if let Some(last) = covered.iter().rposition(Option::is_some) {
+                while slots.len() <= last && slots.len() < MAX_COLUMNS {
+                    let before = slots.len();
+                    Self::skip_covered(&mut covered, &mut slots);
+                    if slots.len() == before {
+                        slots.push(None);
+                    }
+                }
+            }
+            rows.push(slots);
+        }
+        Self {
+            texts,
+            repeats,
+            rows,
+        }
+    }
+
+    fn skip_covered(covered: &mut [Option<(usize, usize)>], slots: &mut Vec<Option<Slot>>) {
+        while slots.len() < MAX_COLUMNS {
+            let Some(slot) = covered.get_mut(slots.len()) else {
+                break;
+            };
+            let Some((text, remaining)) = *slot else {
+                break;
+            };
+            *slot = remaining
+                .checked_sub(1)
+                .filter(|left| *left > 0)
+                .map(|left| (text, left));
+            slots.push(Some(Slot {
+                text,
+                origin: false,
+            }));
+        }
+    }
+
+    fn text(&self, slot: Option<Slot>) -> &str {
+        slot.filter(|slot| slot.origin || self.repeats.get(slot.text).copied().unwrap_or(false))
+            .and_then(|slot| self.texts.get(slot.text))
+            .map_or("", String::as_str)
+    }
+}
+
 fn render_table(table: &Table) -> String {
-    let columns = table
-        .rows
-        .iter()
-        .map(|row| {
-            row.cells
-                .iter()
-                .fold(0usize, |sum, cell| sum.saturating_add(span(cell)))
-        })
-        .max()
-        .unwrap_or(0)
-        .min(MAX_COLUMNS);
+    let grid = Grid::of(table);
+    let columns = grid.rows.iter().map(Vec::len).max().unwrap_or(0);
     if columns == 0 {
         return String::new();
     }
     let mut lines = Vec::new();
-    for (index, row) in table.rows.iter().enumerate() {
-        let mut cells: Vec<String> = Vec::new();
-        for cell in &row.cells {
-            if cells.len() >= columns {
-                break;
-            }
-            cells.push(cell_text(cell));
-            for _ in 1..span(cell) {
-                if cells.len() >= columns {
-                    break;
-                }
-                cells.push(String::new());
-            }
-        }
-        cells.resize(columns, String::new());
+    for (index, row) in grid.rows.iter().enumerate() {
+        let mut cells: Vec<&str> = row.iter().map(|slot| grid.text(*slot)).collect();
+        cells.resize(columns, "");
         lines.push(format!("| {} |", cells.join(" | ")));
         if index == 0 {
             lines.push(format!("| {} |", vec!["---"; columns].join(" | ")));
@@ -269,6 +339,19 @@ fn span(cell: &Cell) -> usize {
     usize::try_from(cell.columns)
         .unwrap_or(MAX_COLUMNS)
         .clamp(1, MAX_COLUMNS)
+}
+
+fn is_label(cell: &Cell, text: &str) -> bool {
+    !text.contains("<br>")
+        && text.chars().count() <= MAX_LABEL_CHARS
+        && !cell
+            .blocks
+            .iter()
+            .any(|block| matches!(block, Block::Table(_)))
+}
+
+fn row_span(cell: &Cell) -> usize {
+    usize::try_from(cell.rows).unwrap_or(usize::MAX).max(1)
 }
 
 fn cell_text(cell: &Cell) -> String {
@@ -302,13 +385,12 @@ fn cell_text(cell: &Cell) -> String {
 }
 
 fn nested_table_text(table: &Table) -> String {
-    table
-        .rows
+    let grid = Grid::of(table);
+    grid.rows
         .iter()
         .map(|row| {
-            row.cells
-                .iter()
-                .map(cell_text)
+            row.iter()
+                .map(|slot| grid.text(*slot))
                 .collect::<Vec<_>>()
                 .join(" / ")
         })
