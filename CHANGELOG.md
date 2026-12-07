@@ -4,9 +4,17 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ## Unreleased
 
+### Added
+
+- Pictures, charts, and shapes are read as images with their alternative text and, for a picture, its part name or URL, and render as Markdown images. Every picture in a group is kept, and decorative pictures are left out.
+
 ### Changed
 
 - `Cell` has a `rows` count and a vertical-merge continuation is no longer a cell of its row. In Markdown a cell that spans rows repeats a short one-line label in each row it covers, a table keeps only columns where a cell starts, and a body row ends at its last cell.
+
+### Fixed
+
+- Links in footnotes and endnotes resolve against the relationships of the note part instead of the main document's.
 
 ## 0.0.1
 

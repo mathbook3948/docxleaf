@@ -21,6 +21,7 @@ pub(crate) enum Ns {
     A,
     Wps,
     Vml,
+    Office,
     Math,
     None,
     Other,
@@ -40,6 +41,7 @@ impl Ns {
             | "http://purl.oclc.org/ooxml/drawingml/main" => Self::A,
             "http://schemas.microsoft.com/office/word/2010/wordprocessingShape" => Self::Wps,
             "urn:schemas-microsoft-com:vml" => Self::Vml,
+            "urn:schemas-microsoft-com:office:office" => Self::Office,
             "http://schemas.openxmlformats.org/officeDocument/2006/math"
             | "http://purl.oclc.org/ooxml/officeDocument/math" => Self::Math,
             _ => Self::Other,

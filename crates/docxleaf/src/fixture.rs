@@ -47,6 +47,14 @@ pub(crate) fn docx_with(document_body: &str, parts: &[(&str, &str)]) -> Vec<u8> 
             relationships.push_str(&format!(
                 r#"<Relationship Id="rId-{short}" Type="{RELATIONSHIP_TYPE}/{short}" Target="{short}.xml"/>"#
             ));
+            if let Some(inner) = part(&format!("{short}-rels")) {
+                files.push((
+                    format!("word/_rels/{short}.xml.rels"),
+                    format!(
+                        r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{inner}</Relationships>"#
+                    ),
+                ));
+            }
         }
     }
     relationships.push_str(part("rels").unwrap_or_default());

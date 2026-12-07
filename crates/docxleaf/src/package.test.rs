@@ -27,9 +27,10 @@ fn finds_the_main_document_through_the_relationships() {
 
     let document = package.main_document().unwrap();
 
-    assert!(document.is(Ns::W, "document"));
+    assert!(document.root.is(Ns::W, "document"));
     assert!(
         document
+            .root
             .child(Ns::W, "body")
             .unwrap()
             .child(Ns::W, "p")
@@ -48,7 +49,13 @@ fn accepts_the_strict_office_document_type() {
         ("word/document.xml", document.as_bytes()),
     ]);
 
-    assert!(open(&bytes).main_document().unwrap().is(Ns::W, "document"));
+    assert!(
+        open(&bytes)
+            .main_document()
+            .unwrap()
+            .root
+            .is(Ns::W, "document")
+    );
 }
 
 #[test]
@@ -134,7 +141,6 @@ fn a_missing_document_relationships_part_is_no_relationships() {
     let mut package = open(&bytes);
 
     assert!(package.related_part(PartKind::Styles).unwrap().is_none());
-    assert_eq!(package.hyperlink("rId1"), None);
 }
 
 #[test]
@@ -146,13 +152,14 @@ fn reads_a_related_part_when_present() {
     let mut package = open(&bytes);
 
     let styles = package.related_part(PartKind::Styles).unwrap().unwrap();
-    assert!(styles.is(Ns::W, "styles"));
-    assert!(styles.child(Ns::W, "style").is_some());
+    assert!(styles.root.is(Ns::W, "styles"));
+    assert!(styles.root.child(Ns::W, "style").is_some());
     assert!(
         package
             .related_part(PartKind::Footnotes)
             .unwrap()
             .unwrap()
+            .root
             .is(Ns::W, "footnotes")
     );
 }
@@ -218,9 +225,119 @@ fn looks_up_hyperlinks_by_id() {
         r#"<Relationship Id="rId5" Type="{RELS_TYPE}/hyperlink" Target="https://example.com/a?b=1" TargetMode="External"/><Relationship Id="rId6" Type="{RELS_TYPE}/image" Target="media/a.png"/>"#
     );
     let bytes = fixture::docx_with("<w:p/>", &[("rels", &rels)]);
-    let package = open(&bytes);
+    let part = open(&bytes).main_document().unwrap();
 
-    assert_eq!(package.hyperlink("rId5"), Some("https://example.com/a?b=1"));
-    assert_eq!(package.hyperlink("rId6"), None);
-    assert_eq!(package.hyperlink("rId7"), None);
+    assert_eq!(part.hyperlink("rId5"), Some("https://example.com/a?b=1"));
+    assert_eq!(part.hyperlink("rId6"), None);
+    assert_eq!(part.hyperlink("rId7"), None);
+}
+
+#[test]
+fn a_missing_document_relationships_part_leaves_no_hyperlinks_or_images() {
+    let document = format!(r#"<w:document xmlns:w="{}"/>"#, fixture::W);
+    let bytes = package_with("word/document.xml", &[("word/document.xml", &document)]);
+    let part = open(&bytes).main_document().unwrap();
+
+    assert_eq!(part.hyperlink("rId1"), None);
+    assert_eq!(part.image("rId1"), None);
+}
+
+#[test]
+fn looks_up_internal_and_external_images_by_id() {
+    let rels = format!(
+        r#"<Relationship Id="rId1" Type="{RELS_TYPE}/image" Target="media/image1.png"/><Relationship Id="rId2" Type="{RELS_TYPE}/image" Target="https://example.com/p.png" TargetMode="External"/><Relationship Id="rId3" Type="{RELS_TYPE}/hyperlink" Target="https://example.com/" TargetMode="External"/><Relationship Id="rId4" Type="{RELS_TYPE}/thumbnail" Target="media/t.png"/><Relationship Id="rId5" Type="{RELS_TYPE}/image" Target="../media/up.png"/>"#
+    );
+    let bytes = fixture::docx_with("<w:p/>", &[("rels", &rels)]);
+    let part = open(&bytes).main_document().unwrap();
+
+    assert_eq!(part.image("rId1").as_deref(), Some("word/media/image1.png"));
+    assert_eq!(
+        part.image("rId2").as_deref(),
+        Some("https://example.com/p.png")
+    );
+    assert_eq!(part.image("rId3"), None);
+    assert_eq!(part.image("rId4"), None);
+    assert_eq!(part.image("rId5").as_deref(), Some("media/up.png"));
+    assert_eq!(part.image("rId9"), None);
+}
+
+#[test]
+fn the_image_type_match_is_anchored_at_a_slash() {
+    let rels =
+        r#"<Relationship Id="rId1" Type="http://example.com/notimage" Target="media/a.png"/>"#;
+    let bytes = fixture::docx_with("<w:p/>", &[("rels", rels)]);
+
+    assert_eq!(open(&bytes).main_document().unwrap().image("rId1"), None);
+}
+
+#[test]
+fn a_related_part_has_the_relationships_of_its_own_rels_part() {
+    let document_rels = format!(
+        r#"<Relationship Id="rId1" Type="{RELS_TYPE}/hyperlink" Target="https://document.example/" TargetMode="External"/><Relationship Id="rId2" Type="{RELS_TYPE}/image" Target="media/doc.png"/>"#
+    );
+    let footnote_rels = format!(
+        r#"<Relationship Id="rId1" Type="{RELS_TYPE}/hyperlink" Target="https://footnote.example/" TargetMode="External"/><Relationship Id="rId2" Type="{RELS_TYPE}/image" Target="media/note.png"/>"#
+    );
+    let bytes = fixture::docx_with(
+        "<w:p/>",
+        &[
+            ("rels", &document_rels),
+            ("footnotes", ""),
+            ("footnotes-rels", &footnote_rels),
+            ("endnotes", ""),
+        ],
+    );
+    let mut package = open(&bytes);
+
+    let document = package.main_document().unwrap();
+    let footnotes = package.related_part(PartKind::Footnotes).unwrap().unwrap();
+    let endnotes = package.related_part(PartKind::Endnotes).unwrap().unwrap();
+
+    assert_eq!(
+        document.hyperlink("rId1"),
+        Some("https://document.example/")
+    );
+    assert_eq!(
+        footnotes.hyperlink("rId1"),
+        Some("https://footnote.example/")
+    );
+    assert_eq!(
+        document.image("rId2").as_deref(),
+        Some("word/media/doc.png")
+    );
+    assert_eq!(
+        footnotes.image("rId2").as_deref(),
+        Some("word/media/note.png")
+    );
+    assert_eq!(endnotes.hyperlink("rId1"), None);
+    assert_eq!(endnotes.image("rId2"), None);
+}
+
+#[test]
+fn a_related_part_resolves_targets_from_its_own_folder() {
+    let main_rels = format!(
+        r#"{RELS_OPEN}<Relationship Id="rId9" Type="{RELS_TYPE}/footnotes" Target="notes/footnotes.xml"/></Relationships>"#
+    );
+    let part_rels = format!(
+        r#"{RELS_OPEN}<Relationship Id="rId1" Type="{RELS_TYPE}/image" Target="../media/a.png"/><Relationship Id="rId2" Type="{RELS_TYPE}/image" Target="/shared/b.png"/></Relationships>"#
+    );
+    let document = format!(r#"<w:document xmlns:w="{}"/>"#, fixture::W);
+    let footnotes = format!(r#"<w:footnotes xmlns:w="{}"/>"#, fixture::W);
+    let bytes = package_with(
+        "word/document.xml",
+        &[
+            ("word/document.xml", &document),
+            ("word/_rels/document.xml.rels", &main_rels),
+            ("word/notes/footnotes.xml", &footnotes),
+            ("word/notes/_rels/footnotes.xml.rels", &part_rels),
+        ],
+    );
+
+    let part = open(&bytes)
+        .related_part(PartKind::Footnotes)
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(part.image("rId1").as_deref(), Some("word/media/a.png"));
+    assert_eq!(part.image("rId2").as_deref(), Some("shared/b.png"));
 }

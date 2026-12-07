@@ -505,6 +505,9 @@ fn flatten(inlines: &[Inline], context: Context, in_link: bool, pieces: &mut Vec
             Inline::NoteRef(index) => {
                 pieces.push(Piece::Atom(format!("[^{}]", index.saturating_add(1))));
             }
+            Inline::Image { alt, target } => {
+                pieces.push(Piece::Atom(image_atom(alt, target.as_deref(), context)));
+            }
             Inline::Link { target, inlines } => {
                 if in_link {
                     flatten(inlines, context, true, pieces);
@@ -666,6 +669,13 @@ fn link_atom(target: &str, inlines: &[Inline], context: Context) -> Option<Strin
         "[{label}]({})",
         destination(target, context.mode == Mode::Cell)
     ))
+}
+
+fn image_atom(alt: &str, target: Option<&str>, context: Context) -> String {
+    let in_table = context.mode == Mode::Cell;
+    let flat = alt.replace(['\r', '\n'], " ");
+    let destination = target.map_or_else(String::new, |target| destination(target, in_table));
+    format!("![{}]({destination})", escape(&flat, in_table, false))
 }
 
 fn destination(target: &str, in_table: bool) -> String {
