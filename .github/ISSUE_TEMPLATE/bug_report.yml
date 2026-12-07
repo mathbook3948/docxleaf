@@ -1,0 +1,39 @@
+name: Bug report
+description: docxleaf reads a document wrong, fails, or crashes.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not report a security problem here. Follow the [security policy](https://github.com/mathbook3948/docxleaf/security/policy) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you expected, and what docxleaf gave instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Attach the smallest DOCX file that shows the problem, and the code that reads it.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: docxleaf version
+      description: The release, or the commit if you depend on the Git repository.
+    validations:
+      required: true
+  - type: input
+    id: producer
+    attributes:
+      label: Program that wrote the file
+      description: For example Microsoft Word 365, LibreOffice 25.8, or Google Docs.
+  - type: textarea
+    id: output
+    attributes:
+      label: Error or panic output
+      render: text
