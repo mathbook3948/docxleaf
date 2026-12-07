@@ -852,3 +852,25 @@ fn every_vml_picture_in_a_group_is_kept() {
         "![One](word/media/image1.png)![Two](https://example.com/p.png)\n"
     );
 }
+
+#[test]
+fn a_large_merged_cell_is_read_once_however_many_rows_it_covers() {
+    let text = "t".repeat(200_000);
+    let time = |rows: usize| {
+        let body = table_of(
+            &std::iter::once(span_cell(1, r#"<w:vMerge w:val="restart"/>"#, &text))
+                .chain(std::iter::repeat_n(span_cell(1, "<w:vMerge/>", ""), rows))
+                .collect::<Vec<_>>(),
+        );
+        let start = std::time::Instant::now();
+        let output = markdown(&body);
+        (start.elapsed(), output.len())
+    };
+    let (few, few_bytes) = time(1);
+    let (many, many_bytes) = time(2000);
+    assert!(few_bytes > text.len() && many_bytes < few_bytes + 20_000);
+    assert!(
+        many < few.max(std::time::Duration::from_millis(5)) * 20,
+        "1 covered row took {few:?} and 2000 took {many:?}"
+    );
+}

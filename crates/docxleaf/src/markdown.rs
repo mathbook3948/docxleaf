@@ -228,28 +228,32 @@ fn guard_closing_hashes(text: String) -> String {
     format!("{trimmed}\\{run}")
 }
 
-struct Placement<'t> {
+struct Placement {
     row: usize,
     column: usize,
-    cell: &'t Cell,
+    content: usize,
     origin: bool,
 }
 
-fn placements(table: &Table) -> Vec<Placement<'_>> {
-    let mut placements: Vec<Placement<'_>> = Vec::new();
+struct Content {
+    text: String,
+    label: bool,
+}
+
+fn placements(table: &Table) -> (Vec<Placement>, Vec<Content>) {
+    let mut placements = Vec::new();
+    let mut contents = Vec::new();
     let mut below: Vec<Option<(usize, usize)>> = Vec::new();
     for (row, cells) in table.rows.iter().enumerate() {
         let occupied: Vec<bool> = below.iter().map(Option::is_some).collect();
         let mut previous = None;
         for (column, slot) in below.iter_mut().enumerate() {
             let owner = slot.map(|(owner, _)| owner);
-            if let Some(owner) = owner.filter(|owner| previous != Some(*owner))
-                && let Some(cell) = placements.get(owner).map(|origin| origin.cell)
-            {
+            if let Some(content) = owner.filter(|owner| previous != Some(*owner)) {
                 placements.push(Placement {
                     row,
                     column,
-                    cell,
+                    content,
                     origin: false,
                 });
             }
@@ -271,11 +275,16 @@ fn placements(table: &Table) -> Vec<Placement<'_>> {
             if column >= MAX_GRID_COLUMNS {
                 break;
             }
-            let owner = placements.len();
+            let owner = contents.len();
+            let text = cell_text(cell);
+            contents.push(Content {
+                label: is_label(cell, &text),
+                text,
+            });
             placements.push(Placement {
                 row,
                 column,
-                cell,
+                content: owner,
                 origin: true,
             });
             let end = column.saturating_add(span(cell)).min(MAX_GRID_COLUMNS);
@@ -294,7 +303,7 @@ fn placements(table: &Table) -> Vec<Placement<'_>> {
         }
     }
     placements.sort_by_key(|placement| (placement.row, placement.column));
-    placements
+    (placements, contents)
 }
 
 struct Grid {
@@ -304,7 +313,7 @@ struct Grid {
 
 impl Grid {
     fn of(table: &Table) -> Self {
-        let placements = placements(table);
+        let (placements, contents) = placements(table);
         let mut starts: Vec<usize> = placements
             .iter()
             .filter(|placement| placement.origin)
@@ -320,8 +329,10 @@ impl Grid {
         };
         let mut rows: Vec<Vec<String>> = vec![Vec::new(); table.rows.len()];
         for placement in &placements {
-            let text = cell_text(placement.cell);
-            if text.is_empty() || !(placement.origin || is_label(placement.cell, &text)) {
+            let Some(content) = contents.get(placement.content) else {
+                continue;
+            };
+            if content.text.is_empty() || !(placement.origin || content.label) {
                 continue;
             }
             let Some(slots) = rows.get_mut(placement.row) else {
@@ -335,7 +346,7 @@ impl Grid {
                 if !slot.is_empty() {
                     slot.push_str("<br>");
                 }
-                slot.push_str(&text);
+                slot.push_str(&content.text);
             }
         }
         Self {
