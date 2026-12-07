@@ -1,0 +1,729 @@
+use std::collections::HashMap;
+use std::mem;
+
+use crate::error::Error;
+use crate::error::ErrorKind;
+use crate::model::Block;
+use crate::model::Cell;
+use crate::model::Document;
+use crate::model::Inline;
+use crate::model::Note;
+use crate::model::NoteKind;
+use crate::model::Paragraph;
+use crate::model::Role;
+use crate::model::Row;
+use crate::model::Table;
+use crate::model::TextStyle;
+use crate::numbering::Counters;
+use crate::numbering::Numbering;
+use crate::numbering::left_indent;
+use crate::package::Package;
+use crate::package::PartKind;
+use crate::styles::NumberingRef;
+use crate::styles::Styles;
+use crate::styles::toggle_is_on;
+use crate::xml::Element;
+use crate::xml::Node;
+use crate::xml::Ns;
+
+const MAX_LIST_DEPTH: usize = 9;
+const DEFAULT_LEVEL_INDENT: i64 = 720;
+const PRIVATE_USE: std::ops::RangeInclusive<u32> = 0xE000..=0xF8FF;
+
+pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
+    let document = package.main_document()?;
+    let styles = package
+        .related_part(PartKind::Styles)?
+        .map(|root| Styles::parse(&root))
+        .unwrap_or_default();
+    let numbering = package
+        .related_part(PartKind::Numbering)?
+        .map(|root| Numbering::parse(&root, &styles))
+        .unwrap_or_default();
+    let footnotes = package.related_part(PartKind::Footnotes)?;
+    let endnotes = package.related_part(PartKind::Endnotes)?;
+    let body = document
+        .child(Ns::W, "body")
+        .ok_or_else(|| Error::new(ErrorKind::MissingPart, "the main document has no body"))?;
+
+    let mut reader = Reader {
+        package,
+        styles: &styles,
+        numbering: &numbering,
+        counters: Counters::default(),
+        note_sources: [
+            (
+                NoteKind::Footnote,
+                notes_by_id(footnotes.as_ref(), "footnote"),
+            ),
+            (NoteKind::Endnote, notes_by_id(endnotes.as_ref(), "endnote")),
+        ],
+        notes: Vec::new(),
+        note_index: HashMap::new(),
+        fields: Vec::new(),
+        list_indents: Vec::new(),
+    };
+    let blocks = reader.blocks(body);
+    Ok(Document {
+        blocks,
+        notes: reader.notes,
+    })
+}
+
+fn notes_by_id<'e>(root: Option<&'e Element>, name: &str) -> HashMap<&'e str, &'e Element> {
+    let mut notes = HashMap::new();
+    for note in root
+        .into_iter()
+        .flat_map(Element::elements)
+        .filter(|element| element.is(Ns::W, name))
+    {
+        if let Some(id) = note.attribute(Ns::W, "id") {
+            notes.entry(id.trim()).or_insert(note);
+        }
+    }
+    notes
+}
+
+struct Reader<'r, 'p, 'e> {
+    package: &'r Package<'p>,
+    styles: &'r Styles,
+    numbering: &'r Numbering,
+    counters: Counters,
+    note_sources: [(NoteKind, HashMap<&'e str, &'e Element>); 2],
+    notes: Vec<Note>,
+    note_index: HashMap<(NoteKind, String), usize>,
+    fields: Vec<Field>,
+    list_indents: Vec<i64>,
+}
+
+struct Field {
+    instruction: String,
+    in_result: bool,
+    pieces: Vec<Piece>,
+}
+
+enum Piece {
+    Inline(Inline),
+    PageBreak,
+}
+
+#[derive(Default)]
+struct Content {
+    pieces: Vec<Piece>,
+    floating: Vec<Block>,
+}
+
+impl Content {
+    fn push(&mut self, fields: &mut [Field], piece: Piece) {
+        match fields.last_mut() {
+            Some(field) if !field.in_result => {}
+            Some(field) => field.pieces.push(piece),
+            None => self.pieces.push(piece),
+        }
+    }
+
+    fn text(&mut self, fields: &mut [Field], text: &str, style: TextStyle) {
+        if !text.is_empty() {
+            self.push(
+                fields,
+                Piece::Inline(Inline::Text {
+                    text: text.to_string(),
+                    style,
+                }),
+            );
+        }
+    }
+}
+
+impl<'e> Reader<'_, '_, 'e> {
+    fn blocks(&mut self, container: &'e Element) -> Vec<Block> {
+        let mut blocks = Vec::new();
+        self.collect_blocks(container, &mut blocks);
+        blocks
+    }
+
+    fn collect_blocks(&mut self, container: &'e Element, blocks: &mut Vec<Block>) {
+        for element in container.elements() {
+            if element.ns != Ns::W {
+                continue;
+            }
+            match element.name.as_str() {
+                "p" => self.paragraph(element, blocks),
+                "tbl" => {
+                    self.list_indents.clear();
+                    blocks.push(Block::Table(self.table(element)));
+                }
+                "sdt" => {
+                    if let Some(content) = element.child(Ns::W, "sdtContent") {
+                        self.collect_blocks(content, blocks);
+                    }
+                }
+                "customXml" | "ins" | "moveTo" | "smartTag" => {
+                    self.collect_blocks(element, blocks);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn paragraph(&mut self, paragraph: &'e Element, blocks: &mut Vec<Block>) {
+        let properties = paragraph.child(Ns::W, "pPr");
+        let role = self.role(properties);
+        if properties
+            .and_then(|properties| properties.child(Ns::W, "pageBreakBefore"))
+            .is_some_and(toggle_is_on)
+        {
+            blocks.push(Block::PageBreak);
+        }
+
+        let mut content = Content::default();
+        self.inlines(paragraph, TextStyle::default(), &mut content);
+        self.flush_fields(&mut content);
+        split_at_page_breaks(role, content.pieces, blocks);
+        blocks.extend(content.floating);
+
+        if properties
+            .and_then(|properties| properties.child(Ns::W, "sectPr"))
+            .is_some_and(starts_a_new_page)
+        {
+            blocks.push(Block::PageBreak);
+        }
+    }
+
+    fn role(&mut self, properties: Option<&Element>) -> Role {
+        let style = properties
+            .and_then(|properties| properties.child(Ns::W, "pStyle"))
+            .and_then(|style| style.attribute(Ns::W, "val"))
+            .map(|id| self.styles.paragraph(id))
+            .unwrap_or_default();
+        let direct_heading = properties
+            .and_then(|properties| properties.child(Ns::W, "outlineLvl"))
+            .and_then(|level| level.attribute(Ns::W, "val"))
+            .and_then(|level| level.trim().parse::<u8>().ok())
+            .map(|level| (level < 9).then(|| Role::Heading(level.saturating_add(1).min(6))));
+        let heading = direct_heading.unwrap_or(style.heading);
+        let numbering = direct_numbering(properties, style.numbering);
+        let marker = numbering.and_then(|reference| {
+            self.counters
+                .next(self.numbering, &reference.num_id, reference.level)
+                .map(|marker| (reference, marker))
+        });
+        match (heading, marker) {
+            (None, Some((reference, marker))) => {
+                let indent = properties
+                    .and_then(|properties| properties.child(Ns::W, "ind"))
+                    .and_then(left_indent)
+                    .or_else(|| self.numbering.indent(&reference.num_id, reference.level))
+                    .unwrap_or_else(|| default_indent(reference.level));
+                Role::ListItem {
+                    depth: self.list_depth(indent),
+                    marker,
+                }
+            }
+            (heading, _) => {
+                self.list_indents.clear();
+                heading.unwrap_or(Role::Body)
+            }
+        }
+    }
+
+    fn list_depth(&mut self, indent: i64) -> u8 {
+        while self.list_indents.last().is_some_and(|open| *open > indent) {
+            self.list_indents.pop();
+        }
+        if self.list_indents.last() != Some(&indent) && self.list_indents.len() < MAX_LIST_DEPTH {
+            self.list_indents.push(indent);
+        }
+        u8::try_from(self.list_indents.len().saturating_sub(1)).unwrap_or(u8::MAX)
+    }
+
+    fn inlines(&mut self, parent: &'e Element, style: TextStyle, content: &mut Content) {
+        for element in parent.elements() {
+            match (element.ns, element.name.as_str()) {
+                (Ns::W, "r") => self.run(element, style, content),
+                (Ns::W, "hyperlink") => self.hyperlink(element, style, content),
+                (Ns::W, "fldSimple") => self.simple_field(element, style, content),
+                (Ns::W, "sdt") => {
+                    if let Some(inner) = element.child(Ns::W, "sdtContent") {
+                        self.inlines(inner, style, content);
+                    }
+                }
+                (Ns::W, "ins" | "moveTo" | "smartTag" | "customXml" | "dir" | "bdo") => {
+                    self.inlines(element, style, content);
+                }
+                (Ns::Math, "oMath" | "oMathPara") => {
+                    let text = math_text(element);
+                    content.text(&mut self.fields, &text, style);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn run(&mut self, run: &'e Element, inherited: TextStyle, content: &mut Content) {
+        let properties = run.child(Ns::W, "rPr");
+        if properties
+            .and_then(|properties| properties.child(Ns::W, "vanish"))
+            .is_some_and(toggle_is_on)
+        {
+            return;
+        }
+        let style = self.run_style(properties, inherited);
+        for element in run.elements() {
+            match (element.ns, element.name.as_str()) {
+                (Ns::W, "t") => content.text(&mut self.fields, &element.text(), style),
+                (Ns::W, "tab" | "ptab") => content.text(&mut self.fields, "\t", style),
+                (Ns::W, "noBreakHyphen") => content.text(&mut self.fields, "-", style),
+                (Ns::W, "sym") => {
+                    if let Some(symbol) = symbol(element) {
+                        content.text(&mut self.fields, &symbol.to_string(), style);
+                    }
+                }
+                (Ns::W, "br") => match element.attribute(Ns::W, "type") {
+                    Some("page") => content.push(&mut self.fields, Piece::PageBreak),
+                    Some("column") => content.text(&mut self.fields, " ", style),
+                    _ => content.push(&mut self.fields, Piece::Inline(Inline::LineBreak)),
+                },
+                (Ns::W, "cr") => content.push(&mut self.fields, Piece::Inline(Inline::LineBreak)),
+                (Ns::W, "lastRenderedPageBreak") => {
+                    content.push(&mut self.fields, Piece::PageBreak);
+                }
+                (Ns::W, "footnoteReference") => {
+                    self.note_reference(NoteKind::Footnote, element, content)
+                }
+                (Ns::W, "endnoteReference") => {
+                    self.note_reference(NoteKind::Endnote, element, content)
+                }
+                (Ns::W, "fldChar") => self.field_char(element, content),
+                (Ns::W, "instrText") => {
+                    if let Some(field) = self.fields.last_mut()
+                        && !field.in_result
+                    {
+                        field.instruction.push_str(&element.text());
+                    }
+                }
+                (Ns::W, "drawing" | "pict" | "object") => self.text_boxes(element, content),
+                (Ns::Math, "oMath" | "oMathPara") => {
+                    let text = math_text(element);
+                    content.text(&mut self.fields, &text, style);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn run_style(&self, properties: Option<&Element>, inherited: TextStyle) -> TextStyle {
+        let Some(properties) = properties else {
+            return inherited;
+        };
+        let mut style = properties
+            .child(Ns::W, "rStyle")
+            .and_then(|style| style.attribute(Ns::W, "val"))
+            .map_or(inherited, |id| merge(inherited, self.styles.run(id)));
+        let toggle = |name: &str| properties.child(Ns::W, name).map(toggle_is_on);
+        if let Some(bold) = toggle("b") {
+            style.bold = bold;
+        }
+        if let Some(italic) = toggle("i") {
+            style.italic = italic;
+        }
+        match (toggle("strike"), toggle("dstrike")) {
+            (None, None) => {}
+            (single, double) => style.strike = single == Some(true) || double == Some(true),
+        }
+        style
+    }
+
+    fn hyperlink(&mut self, link: &'e Element, style: TextStyle, content: &mut Content) {
+        let target = link
+            .attribute(Ns::R, "id")
+            .and_then(|id| self.package.hyperlink(id))
+            .map(str::to_string)
+            .or_else(|| {
+                link.attribute(Ns::W, "anchor")
+                    .map(|anchor| format!("#{anchor}"))
+            });
+        let mut inner = Content::default();
+        let outer_fields = mem::take(&mut self.fields);
+        self.inlines(link, style, &mut inner);
+        self.flush_fields(&mut inner);
+        self.fields = outer_fields;
+        content.floating.append(&mut inner.floating);
+        self.wrap_link(target, inner.pieces, content);
+    }
+
+    fn simple_field(&mut self, field: &'e Element, style: TextStyle, content: &mut Content) {
+        let target = field
+            .attribute(Ns::W, "instr")
+            .and_then(hyperlink_instruction);
+        let mut inner = Content::default();
+        let outer_fields = mem::take(&mut self.fields);
+        self.inlines(field, style, &mut inner);
+        self.flush_fields(&mut inner);
+        self.fields = outer_fields;
+        content.floating.append(&mut inner.floating);
+        self.wrap_link(target, inner.pieces, content);
+    }
+
+    fn wrap_link(&mut self, target: Option<String>, pieces: Vec<Piece>, content: &mut Content) {
+        let Some(target) = target.filter(|target| !target.is_empty()) else {
+            for piece in pieces {
+                content.push(&mut self.fields, piece);
+            }
+            return;
+        };
+        let mut inlines = Vec::new();
+        let mut breaks = 0usize;
+        for piece in pieces {
+            match piece {
+                Piece::Inline(inline) => inlines.push(inline),
+                Piece::PageBreak => breaks = breaks.saturating_add(1),
+            }
+        }
+        content.push(
+            &mut self.fields,
+            Piece::Inline(Inline::Link { target, inlines }),
+        );
+        for _ in 0..breaks {
+            content.push(&mut self.fields, Piece::PageBreak);
+        }
+    }
+
+    fn field_char(&mut self, element: &Element, content: &mut Content) {
+        match element.attribute(Ns::W, "fldCharType") {
+            Some("begin") => self.fields.push(Field {
+                instruction: String::new(),
+                in_result: false,
+                pieces: Vec::new(),
+            }),
+            Some("separate") => {
+                if let Some(field) = self.fields.last_mut() {
+                    field.in_result = true;
+                }
+            }
+            Some("end") => {
+                if let Some(field) = self.fields.pop() {
+                    let target = hyperlink_instruction(&field.instruction);
+                    self.wrap_link(target, field.pieces, content);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn flush_fields(&mut self, content: &mut Content) {
+        let mut pieces = Vec::new();
+        for field in &mut self.fields {
+            pieces.append(&mut field.pieces);
+        }
+        content.pieces.append(&mut pieces);
+    }
+
+    fn note_reference(&mut self, kind: NoteKind, reference: &Element, content: &mut Content) {
+        let Some(id) = reference.attribute(Ns::W, "id").map(str::trim) else {
+            return;
+        };
+        let key = (kind, id.to_string());
+        let index = match self.note_index.get(&key) {
+            Some(index) => *index,
+            None => {
+                let Some(note) = self
+                    .note_sources
+                    .iter()
+                    .find(|(source_kind, _)| *source_kind == kind)
+                    .and_then(|(_, notes)| notes.get(id).copied())
+                else {
+                    return;
+                };
+                let index = self.notes.len();
+                self.note_index.insert(key, index);
+                self.notes.push(Note {
+                    kind,
+                    blocks: Vec::new(),
+                });
+                let blocks = self.isolated_blocks(note);
+                if let Some(slot) = self.notes.get_mut(index) {
+                    slot.blocks = blocks;
+                }
+                index
+            }
+        };
+        content.push(&mut self.fields, Piece::Inline(Inline::NoteRef(index)));
+    }
+
+    fn text_boxes(&mut self, element: &'e Element, content: &mut Content) {
+        let mut found = Vec::new();
+        find_text_boxes(element, &mut found);
+        for text_box in found {
+            let mut blocks = self.isolated_blocks(text_box);
+            content.floating.append(&mut blocks);
+        }
+    }
+
+    fn isolated_blocks(&mut self, container: &'e Element) -> Vec<Block> {
+        let outer_fields = mem::take(&mut self.fields);
+        let outer_lists = mem::take(&mut self.list_indents);
+        let blocks = self.blocks(container);
+        self.fields = outer_fields;
+        self.list_indents = outer_lists;
+        blocks
+    }
+
+    fn table(&mut self, table: &'e Element) -> Table {
+        let mut rows = Vec::new();
+        for row in wrapped(table, "tr") {
+            let properties = row.child(Ns::W, "trPr");
+            if properties
+                .and_then(|properties| properties.child(Ns::W, "del"))
+                .is_some()
+            {
+                continue;
+            }
+            let grid = |name: &str| {
+                properties
+                    .and_then(|properties| properties.child(Ns::W, name))
+                    .and_then(|grid| grid.attribute(Ns::W, "val"))
+                    .and_then(|value| value.trim().parse::<u32>().ok())
+                    .filter(|columns| *columns > 0)
+            };
+            let mut cells = Vec::new();
+            if let Some(columns) = grid("gridBefore") {
+                cells.push(empty_cell(columns));
+            }
+            for cell in wrapped(row, "tc") {
+                if let Some(cell) = self.cell(cell) {
+                    cells.push(cell);
+                }
+            }
+            if let Some(columns) = grid("gridAfter") {
+                cells.push(empty_cell(columns));
+            }
+            rows.push(Row { cells });
+        }
+        Table { rows }
+    }
+
+    fn cell(&mut self, cell: &'e Element) -> Option<Cell> {
+        let properties = cell.child(Ns::W, "tcPr");
+        let property = |name: &str| properties.and_then(|properties| properties.child(Ns::W, name));
+        if property("hMerge").is_some_and(continues_merge) {
+            return None;
+        }
+        let columns = property("gridSpan")
+            .and_then(|span| span.attribute(Ns::W, "val"))
+            .and_then(|value| value.trim().parse::<u32>().ok())
+            .filter(|columns| *columns > 0)
+            .unwrap_or(1);
+        let blocks = if property("vMerge").is_some_and(continues_merge) {
+            Vec::new()
+        } else {
+            self.isolated_blocks(cell)
+        };
+        Some(Cell { blocks, columns })
+    }
+}
+
+fn split_at_page_breaks(role: Role, pieces: Vec<Piece>, blocks: &mut Vec<Block>) {
+    let mut role = Some(role);
+    let mut inlines = Vec::new();
+    for piece in pieces {
+        match piece {
+            Piece::Inline(inline) => inlines.push(inline),
+            Piece::PageBreak => {
+                if has_text(&inlines) {
+                    let role = role.take().unwrap_or(Role::Body);
+                    blocks.push(Block::Paragraph(Paragraph {
+                        role,
+                        inlines: mem::take(&mut inlines),
+                    }));
+                }
+                blocks.push(Block::PageBreak);
+            }
+        }
+    }
+    blocks.push(Block::Paragraph(Paragraph {
+        role: role.unwrap_or(Role::Body),
+        inlines,
+    }));
+}
+
+fn has_text(inlines: &[Inline]) -> bool {
+    inlines.iter().any(|inline| match inline {
+        Inline::Text { text, .. } => !text.trim().is_empty(),
+        Inline::Link { inlines, .. } => has_text(inlines),
+        Inline::NoteRef(_) => true,
+        _ => false,
+    })
+}
+
+fn direct_numbering(
+    properties: Option<&Element>,
+    inherited: Option<NumberingRef>,
+) -> Option<NumberingRef> {
+    let Some(direct) = properties.and_then(|properties| properties.child(Ns::W, "numPr")) else {
+        return inherited;
+    };
+    let value = |name: &str| {
+        direct
+            .child(Ns::W, name)
+            .and_then(|element| element.attribute(Ns::W, "val"))
+            .map(str::trim)
+    };
+    let level = value("ilvl").and_then(|level| level.parse::<u8>().ok());
+    match value("numId") {
+        Some("0") => None,
+        Some(num_id) => Some(NumberingRef {
+            num_id: num_id.to_string(),
+            level: level.unwrap_or(0),
+        }),
+        None => inherited.map(|reference| NumberingRef {
+            level: level.unwrap_or(reference.level),
+            ..reference
+        }),
+    }
+}
+
+fn default_indent(level: u8) -> i64 {
+    DEFAULT_LEVEL_INDENT.saturating_mul(i64::from(level).saturating_add(1))
+}
+
+fn starts_a_new_page(section: &Element) -> bool {
+    !matches!(
+        section
+            .child(Ns::W, "type")
+            .and_then(|kind| kind.attribute(Ns::W, "val")),
+        Some("continuous" | "nextColumn")
+    )
+}
+
+fn continues_merge(merge: &Element) -> bool {
+    !matches!(merge.attribute(Ns::W, "val"), Some("restart"))
+}
+
+fn empty_cell(columns: u32) -> Cell {
+    Cell {
+        blocks: Vec::new(),
+        columns,
+    }
+}
+
+fn wrapped<'e>(parent: &'e Element, name: &'e str) -> Vec<&'e Element> {
+    let mut found = Vec::new();
+    for element in parent.elements() {
+        if element.is(Ns::W, name) {
+            found.push(element);
+        } else if element.is(Ns::W, "sdt") {
+            if let Some(content) = element.child(Ns::W, "sdtContent") {
+                found.extend(wrapped(content, name));
+            }
+        } else if element.is(Ns::W, "customXml") || element.is(Ns::W, "ins") {
+            found.extend(wrapped(element, name));
+        }
+    }
+    found
+}
+
+fn find_text_boxes<'e>(element: &'e Element, found: &mut Vec<&'e Element>) {
+    for child in element.elements() {
+        if child.is(Ns::W, "txbxContent") {
+            found.push(child);
+        } else {
+            find_text_boxes(child, found);
+        }
+    }
+}
+
+fn math_text(element: &Element) -> String {
+    let mut text = String::new();
+    for node in &element.children {
+        if let Node::Element(child) = node {
+            if child.is(Ns::Math, "t") {
+                text.push_str(&child.text());
+            } else {
+                text.push_str(&math_text(child));
+            }
+        }
+    }
+    text
+}
+
+fn symbol(element: &Element) -> Option<char> {
+    let code = element.attribute(Ns::W, "char")?;
+    let code = u32::from_str_radix(code.trim(), 16).ok()?;
+    if PRIVATE_USE.contains(&code) {
+        return None;
+    }
+    char::from_u32(code)
+}
+
+fn hyperlink_instruction(instruction: &str) -> Option<String> {
+    let mut words = instruction.split_whitespace();
+    if !words.next()?.eq_ignore_ascii_case("HYPERLINK") {
+        return None;
+    }
+    let rest = instruction.trim_start();
+    let rest = rest.get("HYPERLINK".len()..)?;
+    let mut target = None;
+    let mut anchor = None;
+    let mut tokens = tokenize(rest).into_iter();
+    while let Some(token) = tokens.next() {
+        match token.as_str() {
+            "\\l" => anchor = tokens.next(),
+            "\\o" | "\\t" => {
+                tokens.next();
+            }
+            switch if switch.starts_with('\\') => {}
+            _ if target.is_none() => target = Some(token),
+            _ => {}
+        }
+    }
+    match (target, anchor) {
+        (Some(target), Some(anchor)) => Some(format!("{target}#{anchor}")),
+        (Some(target), None) => Some(target),
+        (None, Some(anchor)) => Some(format!("#{anchor}")),
+        (None, None) => None,
+    }
+}
+
+fn tokenize(text: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut characters = text.chars().peekable();
+    while let Some(&next) = characters.peek() {
+        if next.is_whitespace() {
+            characters.next();
+        } else if next == '"' {
+            characters.next();
+            let mut token = String::new();
+            for character in characters.by_ref() {
+                if character == '"' {
+                    break;
+                }
+                token.push(character);
+            }
+            tokens.push(token);
+        } else {
+            let mut token = String::new();
+            while let Some(&character) = characters.peek() {
+                if character.is_whitespace() {
+                    break;
+                }
+                token.push(character);
+                characters.next();
+            }
+            tokens.push(token);
+        }
+    }
+    tokens
+}
+
+fn merge(inherited: TextStyle, run_style: TextStyle) -> TextStyle {
+    TextStyle {
+        bold: inherited.bold || run_style.bold,
+        italic: inherited.italic || run_style.italic,
+        strike: inherited.strike || run_style.strike,
+    }
+}
+
+#[cfg(test)]
+#[path = "body.test.rs"]
+mod tests;

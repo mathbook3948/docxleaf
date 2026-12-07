@@ -1,0 +1,760 @@
+use super::*;
+use crate::model::NoteKind;
+use crate::model::Row;
+
+fn style(bold: bool, italic: bool, strike: bool) -> TextStyle {
+    TextStyle {
+        bold,
+        italic,
+        strike,
+    }
+}
+
+fn plain(text: &str) -> Inline {
+    Inline::Text {
+        text: text.to_string(),
+        style: TextStyle::default(),
+    }
+}
+
+fn styled(text: &str, style: TextStyle) -> Inline {
+    Inline::Text {
+        text: text.to_string(),
+        style,
+    }
+}
+
+fn link(target: &str, inlines: Vec<Inline>) -> Inline {
+    Inline::Link {
+        target: target.to_string(),
+        inlines,
+    }
+}
+
+fn paragraph(role: Role, inlines: Vec<Inline>) -> Block {
+    Block::Paragraph(Paragraph { role, inlines })
+}
+
+fn body(text: &str) -> Block {
+    paragraph(Role::Body, vec![plain(text)])
+}
+
+fn body_of(inlines: Vec<Inline>) -> Block {
+    paragraph(Role::Body, inlines)
+}
+
+fn heading(level: u8, text: &str) -> Block {
+    paragraph(Role::Heading(level), vec![plain(text)])
+}
+
+fn item(depth: u8, marker: Marker, text: &str) -> Block {
+    paragraph(Role::ListItem { depth, marker }, vec![plain(text)])
+}
+
+fn cell(blocks: Vec<Block>, columns: u32) -> Cell {
+    Cell { blocks, columns }
+}
+
+fn text_cell(text: &str) -> Cell {
+    cell(vec![body(text)], 1)
+}
+
+fn row(cells: Vec<Cell>) -> Row {
+    Row { cells }
+}
+
+fn table(rows: Vec<Row>) -> Table {
+    Table { rows }
+}
+
+fn note(blocks: Vec<Block>) -> Note {
+    Note {
+        kind: NoteKind::Footnote,
+        blocks,
+    }
+}
+
+fn doc(blocks: Vec<Block>) -> Document {
+    Document {
+        blocks,
+        notes: Vec::new(),
+    }
+}
+
+fn render_blocks(blocks: Vec<Block>) -> String {
+    render(&doc(blocks))
+}
+
+fn render_inlines(inlines: Vec<Inline>) -> String {
+    render_blocks(vec![body_of(inlines)])
+}
+
+#[test]
+fn empty_document_renders_empty_string() {
+    assert_eq!(render(&Document::default()), "");
+}
+
+#[test]
+fn body_paragraphs_are_separated_by_blank_line_and_end_with_newline() {
+    assert_eq!(render_blocks(vec![body("a"), body("b")]), "a\n\nb\n");
+}
+
+#[test]
+fn body_paragraph_is_trimmed() {
+    assert_eq!(render_blocks(vec![body("  \t hello \u{a0} ")]), "hello\n");
+}
+
+#[test]
+fn headings_one_to_six() {
+    let blocks = (1..=6).map(|n| heading(n, "T")).collect();
+    assert_eq!(
+        render_blocks(blocks),
+        "# T\n\n## T\n\n### T\n\n#### T\n\n##### T\n\n###### T\n"
+    );
+}
+
+#[test]
+fn heading_level_is_clamped() {
+    assert_eq!(
+        render_blocks(vec![heading(0, "a"), heading(9, "b")]),
+        "# a\n\n###### b\n"
+    );
+}
+
+#[test]
+fn empty_paragraph_and_heading_render_nothing() {
+    let blocks = vec![
+        body("a"),
+        body("  \t "),
+        paragraph(Role::Body, Vec::new()),
+        heading(2, " "),
+        paragraph(
+            Role::ListItem {
+                depth: 0,
+                marker: Marker::Bullet,
+            },
+            Vec::new(),
+        ),
+        body("b"),
+    ];
+    assert_eq!(render_blocks(blocks), "a\n\nb\n");
+}
+
+#[test]
+fn only_empty_blocks_render_empty_string() {
+    assert_eq!(render_blocks(vec![body(" "), heading(1, "")]), "");
+}
+
+#[test]
+fn tight_list_with_depths_numbers_and_labels() {
+    let blocks = vec![
+        body("intro"),
+        item(0, Marker::Bullet, "one"),
+        item(1, Marker::Number(1), "nested"),
+        item(2, Marker::Label("(a)".to_string()), "deep"),
+        item(0, Marker::Number(12), "twelve"),
+        body("outro"),
+    ];
+    assert_eq!(
+        render_blocks(blocks),
+        "intro\n\n- one\n  1. nested\n     - (a) deep\n12. twelve\n\noutro\n"
+    );
+}
+
+#[test]
+fn label_marker_is_escaped_as_text() {
+    let blocks = vec![
+        item(0, Marker::Label("1.2.".to_string()), "x"),
+        item(0, Marker::Label("1)".to_string()), "y"),
+        item(0, Marker::Label("*".to_string()), "z"),
+    ];
+    assert_eq!(render_blocks(blocks), "- 1.2. x\n- 1\\) y\n- \\* z\n");
+}
+
+#[test]
+fn line_break_in_body_is_backslash_newline() {
+    let inlines = vec![plain("a"), Inline::LineBreak, plain("b")];
+    assert_eq!(render_inlines(inlines), "a\\\nb\n");
+}
+
+#[test]
+fn line_break_in_list_item_indents_to_content_column() {
+    let inlines = vec![plain("a"), Inline::LineBreak, plain("b")];
+    let blocks = vec![paragraph(
+        Role::ListItem {
+            depth: 1,
+            marker: Marker::Number(3),
+        },
+        inlines,
+    )];
+    assert_eq!(render_blocks(blocks), "3. a\\\n   b\n");
+}
+
+#[test]
+fn line_break_in_heading_becomes_space() {
+    let inlines = vec![plain("a"), Inline::LineBreak, plain("b")];
+    assert_eq!(
+        render_blocks(vec![paragraph(Role::Heading(2), inlines)]),
+        "## a b\n"
+    );
+}
+
+#[test]
+fn literal_newlines_in_text_are_line_breaks() {
+    assert_eq!(
+        render_inlines(vec![plain("a\r\nb\rc\nd")]),
+        "a\\\nb\\\nc\\\nd\n"
+    );
+}
+
+#[test]
+fn leading_and_trailing_line_breaks_are_dropped() {
+    let inlines = vec![
+        Inline::LineBreak,
+        plain(" "),
+        plain("a"),
+        Inline::LineBreak,
+        plain(" "),
+    ];
+    assert_eq!(render_inlines(inlines), "a\n");
+}
+
+#[test]
+fn leading_whitespace_after_break_is_trimmed() {
+    let inlines = vec![plain("a"), Inline::LineBreak, plain("    code")];
+    assert_eq!(render_inlines(inlines), "a\\\ncode\n");
+}
+
+#[test]
+fn page_breaks_number_pages_that_hold_content() {
+    let blocks = vec![
+        Block::PageBreak,
+        body("a"),
+        Block::PageBreak,
+        Block::PageBreak,
+        body("b"),
+        Block::PageBreak,
+        body(" "),
+        Block::PageBreak,
+        body("c"),
+        Block::PageBreak,
+    ];
+    assert_eq!(
+        render_blocks(blocks),
+        "<!-- page 1 -->\n\na\n\n<!-- page 2 -->\n\nb\n\n<!-- page 3 -->\n\nc\n"
+    );
+}
+
+#[test]
+fn page_marker_separates_list_items() {
+    let blocks = vec![
+        item(0, Marker::Bullet, "a"),
+        Block::PageBreak,
+        item(0, Marker::Bullet, "b"),
+    ];
+    assert_eq!(
+        render_blocks(blocks),
+        "<!-- page 1 -->\n\n- a\n\n<!-- page 2 -->\n\n- b\n"
+    );
+}
+
+#[test]
+fn only_page_breaks_render_nothing() {
+    assert_eq!(render_blocks(vec![Block::PageBreak, Block::PageBreak]), "");
+}
+
+#[test]
+fn bold_italic_strike_delimiters() {
+    assert_eq!(
+        render_inlines(vec![styled("x", style(true, false, false))]),
+        "**x**\n"
+    );
+    assert_eq!(
+        render_inlines(vec![styled("x", style(false, true, false))]),
+        "*x*\n"
+    );
+    assert_eq!(
+        render_inlines(vec![styled("x", style(true, true, false))]),
+        "***x***\n"
+    );
+    assert_eq!(
+        render_inlines(vec![styled("x", style(false, false, true))]),
+        "~~x~~\n"
+    );
+    assert_eq!(
+        render_inlines(vec![styled("x", style(true, true, true))]),
+        "~~***x***~~\n"
+    );
+}
+
+#[test]
+fn whitespace_moves_outside_delimiters() {
+    let bold = style(true, false, false);
+    assert_eq!(
+        render_inlines(vec![plain("a"), styled(" b ", bold), plain("c")]),
+        "a **b** c\n"
+    );
+}
+
+#[test]
+fn whitespace_only_run_gets_no_delimiters() {
+    let bold = style(true, false, false);
+    assert_eq!(
+        render_inlines(vec![
+            styled("a", bold),
+            styled(" ", style(false, true, false)),
+            styled("b", bold)
+        ]),
+        "**a** **b**\n"
+    );
+}
+
+#[test]
+fn adjacent_equal_styles_are_merged() {
+    let bold = style(true, false, false);
+    assert_eq!(
+        render_inlines(vec![styled("a", bold), styled("b", bold), plain("c")]),
+        "**ab**c\n"
+    );
+}
+
+#[test]
+fn adjacent_different_styles_close_before_opening() {
+    assert_eq!(
+        render_inlines(vec![
+            styled("a", style(true, false, false)),
+            styled("b", style(false, true, false)),
+        ]),
+        "**a***b*\n"
+    );
+}
+
+#[test]
+fn text_special_characters_are_escaped() {
+    assert_eq!(
+        render_inlines(vec![plain("a\\b`c*d_e[f]g<h>i~j")]),
+        "a\\\\b\\`c\\*d\\_e\\[f\\]g\\<h\\>i\\~j\n"
+    );
+}
+
+#[test]
+fn pipe_is_escaped_only_inside_tables() {
+    assert_eq!(render_inlines(vec![plain("a|b")]), "a|b\n");
+    let blocks = vec![Block::Table(table(vec![row(vec![text_cell("a|b")])]))];
+    assert_eq!(render_blocks(blocks), "| a\\|b |\n| --- |\n");
+}
+
+#[test]
+fn bang_before_bracket_is_escaped() {
+    assert_eq!(render_inlines(vec![plain("hi! ![x]")]), "hi! \\!\\[x\\]\n");
+    assert_eq!(render_inlines(vec![plain("wow!")]), "wow!\n");
+}
+
+#[test]
+fn bang_before_link_is_escaped() {
+    assert_eq!(
+        render_inlines(vec![plain("a!"), link("u", vec![plain("t")])]),
+        "a\\![t](u)\n"
+    );
+}
+
+#[test]
+fn ampersand_is_escaped_only_when_entity_like() {
+    assert_eq!(
+        render_inlines(vec![plain("&amp; &#35; &#x41; & &x R&D a&b; &1;")]),
+        "\\&amp; \\&#35; \\&#x41; & &x R&D a\\&b; &1;\n"
+    );
+}
+
+#[test]
+fn line_start_patterns_are_escaped() {
+    let cases = [
+        ("# x", "\\# x\n"),
+        ("+ x", "\\+ x\n"),
+        ("- x", "\\- x\n"),
+        ("= x", "\\= x\n"),
+        ("> x", "\\> x\n"),
+        ("1. x", "1\\. x\n"),
+        ("23) x", "23\\) x\n"),
+        ("1.5 x", "1.5 x\n"),
+        ("a - b # c 1. d", "a - b # c 1. d\n"),
+        ("1x. y", "1x. y\n"),
+    ];
+    for (input, expected) in cases {
+        assert_eq!(render_inlines(vec![plain(input)]), expected, "{input}");
+    }
+}
+
+#[test]
+fn line_start_is_escaped_after_a_line_break_and_a_list_marker() {
+    let inlines = vec![plain("a"), Inline::LineBreak, plain("- b")];
+    assert_eq!(render_inlines(inlines), "a\\\n\\- b\n");
+    let blocks = vec![
+        item(0, Marker::Bullet, "- x"),
+        item(0, Marker::Number(1), "1. y"),
+    ];
+    assert_eq!(render_blocks(blocks), "- \\- x\n1. 1\\. y\n");
+}
+
+#[test]
+fn line_start_inside_emphasis_is_not_escaped() {
+    assert_eq!(
+        render_inlines(vec![styled("- x", style(true, false, false))]),
+        "**- x**\n"
+    );
+}
+
+#[test]
+fn heading_text_starting_with_marker_is_not_escaped() {
+    assert_eq!(render_blocks(vec![heading(1, "- x")]), "# - x\n");
+}
+
+#[test]
+fn heading_closing_hashes_are_guarded() {
+    assert_eq!(render_blocks(vec![heading(1, "a #")]), "# a \\#\n");
+    assert_eq!(render_blocks(vec![heading(1, "C#")]), "# C#\n");
+}
+
+#[test]
+fn tabs_and_nbsp_are_kept_inside_lines() {
+    assert_eq!(render_inlines(vec![plain("a\tb\u{a0}c")]), "a\tb\u{a0}c\n");
+}
+
+#[test]
+fn note_reference_renders_footnote_marker() {
+    assert_eq!(
+        render_inlines(vec![plain("x"), Inline::NoteRef(0), Inline::NoteRef(11)]),
+        "x[^1][^12]\n"
+    );
+}
+
+#[test]
+fn link_renders_text_and_destination() {
+    assert_eq!(
+        render_inlines(vec![link("https://a.b/c", vec![plain("site")])]),
+        "[site](https://a.b/c)\n"
+    );
+}
+
+#[test]
+fn link_destination_is_wrapped_for_spaces_parentheses_and_angles() {
+    assert_eq!(
+        render_inlines(vec![link("a b", vec![plain("t")])]),
+        "[t](<a b>)\n"
+    );
+    assert_eq!(
+        render_inlines(vec![link("a(b)", vec![plain("t")])]),
+        "[t](<a(b)>)\n"
+    );
+    assert_eq!(
+        render_inlines(vec![link("a<b>c", vec![plain("t")])]),
+        "[t](<a%3Cb%3Ec>)\n"
+    );
+}
+
+#[test]
+fn link_with_empty_text_uses_target() {
+    assert_eq!(
+        render_inlines(vec![link("http://x_y", vec![plain(" ")])]),
+        "[http://x\\_y](http://x_y)\n"
+    );
+    assert_eq!(render_inlines(vec![link("", Vec::new())]), "");
+}
+
+#[test]
+fn links_do_not_nest() {
+    let inner = link("inner", vec![styled("b", style(true, false, false))]);
+    assert_eq!(
+        render_inlines(vec![link("outer", vec![plain("a "), inner, plain(" c")])]),
+        "[a **b** c](outer)\n"
+    );
+}
+
+#[test]
+fn link_text_keeps_line_break_and_emphasis() {
+    let inlines = vec![link(
+        "u",
+        vec![
+            styled("a", style(false, true, false)),
+            Inline::LineBreak,
+            plain("b"),
+        ],
+    )];
+    assert_eq!(render_inlines(inlines), "[*a*\\\nb](u)\n");
+}
+
+#[test]
+fn table_with_header_separator_and_padding() {
+    let blocks = vec![Block::Table(table(vec![
+        row(vec![text_cell("a"), text_cell("b"), text_cell("c")]),
+        row(vec![text_cell("d")]),
+        row(Vec::new()),
+    ]))];
+    assert_eq!(
+        render_blocks(blocks),
+        "| a | b | c |\n| --- | --- | --- |\n| d |  |  |\n|  |  |  |\n"
+    );
+}
+
+#[test]
+fn table_spans_add_empty_cells_and_zero_counts_as_one() {
+    let blocks = vec![Block::Table(table(vec![
+        row(vec![cell(vec![body("wide")], 2), text_cell("x")]),
+        row(vec![
+            cell(vec![body("z")], 0),
+            text_cell("y"),
+            text_cell("w"),
+        ]),
+    ]))];
+    assert_eq!(
+        render_blocks(blocks),
+        "| wide |  | x |\n| --- | --- | --- |\n| z | y | w |\n"
+    );
+}
+
+#[test]
+fn table_without_rows_or_columns_renders_nothing() {
+    let blocks = vec![
+        body("a"),
+        Block::Table(Table::default()),
+        Block::Table(table(vec![row(Vec::new())])),
+        body("b"),
+    ];
+    assert_eq!(render_blocks(blocks), "a\n\nb\n");
+}
+
+#[test]
+fn huge_span_is_capped() {
+    let blocks = vec![Block::Table(table(vec![row(vec![cell(
+        vec![body("a")],
+        u32::MAX,
+    )])]))];
+    let output = render_blocks(blocks);
+    assert_eq!(
+        output.lines().next().map(|l| l.matches('|').count()),
+        Some(MAX_COLUMNS + 1)
+    );
+}
+
+#[test]
+fn table_cell_joins_paragraphs_list_items_and_breaks() {
+    let cell_blocks = vec![
+        body("one"),
+        body(" "),
+        paragraph(
+            Role::ListItem {
+                depth: 2,
+                marker: Marker::Bullet,
+            },
+            vec![plain("item")],
+        ),
+        item(0, Marker::Number(2), "second"),
+        body_of(vec![plain("x"), Inline::LineBreak, plain("y")]),
+        Block::PageBreak,
+        heading(2, "head"),
+    ];
+    let blocks = vec![Block::Table(table(vec![row(vec![cell(cell_blocks, 1)])]))];
+    assert_eq!(
+        render_blocks(blocks),
+        "| one<br>- item<br>2. second<br>x<br>y<br>head |\n| --- |\n"
+    );
+}
+
+#[test]
+fn table_cell_does_not_escape_line_start_patterns() {
+    let blocks = vec![Block::Table(table(vec![row(vec![text_cell("- a")])]))];
+    assert_eq!(render_blocks(blocks), "| - a |\n| --- |\n");
+}
+
+#[test]
+fn nested_table_renders_rows_joined_by_br() {
+    let inner = table(vec![
+        row(vec![text_cell("a"), text_cell("b")]),
+        row(vec![text_cell("c"), text_cell("d")]),
+    ]);
+    let blocks = vec![Block::Table(table(vec![row(vec![
+        cell(vec![body("top"), Block::Table(inner)], 1),
+        text_cell("side"),
+    ])]))];
+    assert_eq!(
+        render_blocks(blocks),
+        "| top<br>a / b<br>c / d | side |\n| --- | --- |\n"
+    );
+}
+
+#[test]
+fn notes_follow_the_body() {
+    let document = Document {
+        blocks: vec![body_of(vec![
+            plain("x"),
+            Inline::NoteRef(0),
+            Inline::NoteRef(1),
+        ])],
+        notes: vec![note(vec![body("first")]), note(vec![body("second")])],
+    };
+    assert_eq!(
+        render(&document),
+        "x[^1][^2]\n\n[^1]: first\n[^2]: second\n"
+    );
+}
+
+#[test]
+fn multi_block_note_indents_later_blocks() {
+    let document = Document {
+        blocks: vec![body("x")],
+        notes: vec![
+            note(vec![
+                body("first"),
+                body("second"),
+                item(0, Marker::Bullet, "a"),
+                item(0, Marker::Bullet, "b"),
+            ]),
+            note(vec![body("next")]),
+        ],
+    };
+    assert_eq!(
+        render(&document),
+        "x\n\n[^1]: first\n\n    second\n\n    - a\n    - b\n\n[^2]: next\n"
+    );
+}
+
+#[test]
+fn note_line_break_is_indented() {
+    let document = Document {
+        blocks: Vec::new(),
+        notes: vec![note(vec![body_of(vec![
+            plain("a"),
+            Inline::LineBreak,
+            plain("b"),
+        ])])],
+    };
+    assert_eq!(render(&document), "[^1]: a\\\n    b\n");
+}
+
+#[test]
+fn empty_note_has_no_trailing_space() {
+    let document = Document {
+        blocks: vec![body("x")],
+        notes: vec![note(Vec::new()), note(vec![body(" ")])],
+    };
+    assert_eq!(render(&document), "x\n\n[^1]:\n[^2]:\n");
+}
+
+#[test]
+fn note_starting_with_non_paragraph_goes_below_the_label() {
+    let document = Document {
+        blocks: Vec::new(),
+        notes: vec![note(vec![item(0, Marker::Bullet, "a"), body("b")])],
+    };
+    assert_eq!(render(&document), "[^1]:\n    - a\n\n    b\n");
+}
+
+#[test]
+fn page_break_in_note_and_cell_renders_nothing() {
+    let document = Document {
+        blocks: vec![Block::Table(table(vec![row(vec![cell(
+            vec![body("a"), Block::PageBreak, body("b")],
+            1,
+        )])]))],
+        notes: vec![note(vec![body("n"), Block::PageBreak, body("m")])],
+    };
+    assert_eq!(
+        render(&document),
+        "| a<br>b |\n| --- |\n\n[^1]: n\n\n    m\n"
+    );
+}
+
+#[test]
+fn full_document_mixing_everything() {
+    let bold = style(true, false, false);
+    let italic = style(false, true, false);
+    let document = Document {
+        blocks: vec![
+            paragraph(Role::Title, vec![plain("Title")]),
+            body_of(vec![
+                plain("Some "),
+                styled("bold", bold),
+                plain(" and "),
+                styled("italic ", italic),
+                plain("text"),
+                Inline::NoteRef(0),
+                plain(" see "),
+                link("https://x.y/a b", vec![plain("here")]),
+                Inline::LineBreak,
+                plain("1. next"),
+            ]),
+            item(0, Marker::Bullet, "alpha"),
+            item(1, Marker::Number(1), "beta"),
+            body(""),
+            Block::PageBreak,
+            heading(2, "Second"),
+            Block::Table(table(vec![
+                row(vec![text_cell("h1"), text_cell("h2")]),
+                row(vec![cell(vec![body("a|b"), body("c")], 2)]),
+            ])),
+            Block::PageBreak,
+        ],
+        notes: vec![note(vec![body("Note text"), body("more")])],
+    };
+    let expected = [
+        "<!-- page 1 -->",
+        "",
+        "# Title",
+        "",
+        "Some **bold** and *italic* text[^1] see [here](<https://x.y/a b>)\\",
+        "1\\. next",
+        "",
+        "- alpha",
+        "  1. beta",
+        "",
+        "<!-- page 2 -->",
+        "",
+        "### Second",
+        "",
+        "| h1 | h2 |",
+        "| --- | --- |",
+        "| a\\|b<br>c |  |",
+        "",
+        "[^1]: Note text",
+        "",
+        "    more",
+        "",
+    ]
+    .join("\n");
+    assert_eq!(render(&document), expected);
+}
+
+#[test]
+fn a_skipped_depth_nests_under_the_parent_content_column() {
+    let blocks = vec![
+        item(0, Marker::Number(10), "ten"),
+        item(2, Marker::Bullet, "deep"),
+        item(1, Marker::Bullet, "mid"),
+    ];
+    assert_eq!(render_blocks(blocks), "10. ten\n    - deep\n    - mid\n");
+}
+
+#[test]
+fn a_title_is_the_top_heading_and_moves_headings_down_one_level() {
+    let blocks = vec![
+        paragraph(Role::Title, vec![plain("Report")]),
+        heading(1, "Part"),
+        heading(6, "Leaf"),
+    ];
+    assert_eq!(
+        render_blocks(blocks),
+        "# Report\n\n## Part\n\n###### Leaf\n"
+    );
+}
+
+#[test]
+fn headings_keep_their_level_without_a_title() {
+    let blocks = vec![heading(1, "Part"), heading(2, "Section")];
+    assert_eq!(render_blocks(blocks), "# Part\n\n## Section\n");
+}
+
+#[test]
+fn a_document_without_page_boundaries_has_no_page_markers() {
+    let blocks = vec![body("a"), Block::PageBreak];
+    assert_eq!(render_blocks(blocks), "a\n");
+}

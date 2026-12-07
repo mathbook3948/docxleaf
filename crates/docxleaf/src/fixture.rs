@@ -1,0 +1,135 @@
+use miniz_oxide::deflate::compress_to_vec;
+
+use crate::error::Error;
+use crate::limits::Limits;
+use crate::xml::Element;
+use crate::xml::TreeBudget;
+use crate::xml::parse_within;
+use crate::zip::crc32;
+
+pub(crate) const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const RELATIONSHIP_TYPE: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+
+pub(crate) fn zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    build(entries, false)
+}
+
+pub(crate) fn zip_deflated(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    build(entries, true)
+}
+
+pub(crate) fn docx(document_body: &str) -> Vec<u8> {
+    docx_with(document_body, &[])
+}
+
+pub(crate) fn docx_with(document_body: &str, parts: &[(&str, &str)]) -> Vec<u8> {
+    let part = |short: &str| {
+        parts
+            .iter()
+            .find(|(name, _)| *name == short)
+            .map(|(_, xml)| *xml)
+    };
+    let mut files: Vec<(String, String)> = Vec::new();
+    let mut relationships = String::new();
+    for (short, root) in [
+        ("styles", "styles"),
+        ("numbering", "numbering"),
+        ("footnotes", "footnotes"),
+        ("endnotes", "endnotes"),
+    ] {
+        if let Some(inner) = part(short) {
+            files.push((
+                format!("word/{short}.xml"),
+                format!(r#"<w:{root} xmlns:w="{W}" xmlns:r="{R}">{inner}</w:{root}>"#),
+            ));
+            relationships.push_str(&format!(
+                r#"<Relationship Id="rId-{short}" Type="{RELATIONSHIP_TYPE}/{short}" Target="{short}.xml"/>"#
+            ));
+        }
+    }
+    relationships.push_str(part("rels").unwrap_or_default());
+    let content_types = r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/></Types>"#;
+    let package_rels = format!(
+        r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{RELATIONSHIP_TYPE}/officeDocument" Target="word/document.xml"/></Relationships>"#
+    );
+    let document = format!(
+        r#"<w:document xmlns:w="{W}" xmlns:r="{R}"><w:body>{document_body}</w:body></w:document>"#
+    );
+    let document_rels = format!(
+        r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{relationships}</Relationships>"#
+    );
+    let mut entries: Vec<(&str, &[u8])> = vec![
+        ("[Content_Types].xml", content_types.as_bytes()),
+        ("_rels/.rels", package_rels.as_bytes()),
+        ("word/document.xml", document.as_bytes()),
+        ("word/_rels/document.xml.rels", document_rels.as_bytes()),
+    ];
+    for (name, xml) in &files {
+        entries.push((name, xml.as_bytes()));
+    }
+    zip_deflated(&entries)
+}
+
+fn build(entries: &[(&str, &[u8])], deflate: bool) -> Vec<u8> {
+    let mut archive = Vec::new();
+    let mut central = Vec::new();
+    for (name, data) in entries {
+        let (method, stored) = if deflate {
+            (8u16, compress_to_vec(data, 6))
+        } else {
+            (0u16, data.to_vec())
+        };
+        let crc = crc32(data);
+        let offset = u32::try_from(archive.len()).unwrap();
+        let name_length = u16::try_from(name.len()).unwrap();
+        let compressed = u32::try_from(stored.len()).unwrap();
+        let uncompressed = u32::try_from(data.len()).unwrap();
+
+        archive.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+        archive.extend_from_slice(&20u16.to_le_bytes());
+        archive.extend_from_slice(&0u16.to_le_bytes());
+        archive.extend_from_slice(&method.to_le_bytes());
+        archive.extend_from_slice(&0u16.to_le_bytes());
+        archive.extend_from_slice(&0x21u16.to_le_bytes());
+        archive.extend_from_slice(&crc.to_le_bytes());
+        archive.extend_from_slice(&compressed.to_le_bytes());
+        archive.extend_from_slice(&uncompressed.to_le_bytes());
+        archive.extend_from_slice(&name_length.to_le_bytes());
+        archive.extend_from_slice(&0u16.to_le_bytes());
+        archive.extend_from_slice(name.as_bytes());
+        archive.extend_from_slice(&stored);
+
+        central.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+        central.extend_from_slice(&20u16.to_le_bytes());
+        central.extend_from_slice(&20u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&method.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0x21u16.to_le_bytes());
+        central.extend_from_slice(&crc.to_le_bytes());
+        central.extend_from_slice(&compressed.to_le_bytes());
+        central.extend_from_slice(&uncompressed.to_le_bytes());
+        central.extend_from_slice(&name_length.to_le_bytes());
+        central.extend_from_slice(&[0; 12]);
+        central.extend_from_slice(&offset.to_le_bytes());
+        central.extend_from_slice(name.as_bytes());
+    }
+    let central_offset = u32::try_from(archive.len()).unwrap();
+    let central_size = u32::try_from(central.len()).unwrap();
+    let count = u16::try_from(entries.len()).unwrap();
+    archive.extend_from_slice(&central);
+    archive.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+    archive.extend_from_slice(&[0; 4]);
+    archive.extend_from_slice(&count.to_le_bytes());
+    archive.extend_from_slice(&count.to_le_bytes());
+    archive.extend_from_slice(&central_size.to_le_bytes());
+    archive.extend_from_slice(&central_offset.to_le_bytes());
+    archive.extend_from_slice(&0u16.to_le_bytes());
+    archive
+}
+
+pub(crate) fn parse_xml(bytes: &[u8], limits: &Limits) -> Result<Element, Error> {
+    parse_within(bytes, limits, &mut TreeBudget::new(limits))
+}
