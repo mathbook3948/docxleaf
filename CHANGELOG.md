@@ -4,6 +4,8 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ## Unreleased
 
+## 0.0.1
+
 ### Added
 
 - `read`, `read_with`, and `to_markdown` read a DOCX file into a `Document` and render it as CommonMark with GitHub tables and footnotes.
