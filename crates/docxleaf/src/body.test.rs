@@ -1504,3 +1504,10 @@ fn a_shape_with_a_text_path_and_an_image_shows_both() {
     assert!(text.contains("![logo]"), "{text}");
     assert!(text.contains("\n\nSAMPLE\n"), "{text}");
 }
+
+#[test]
+fn a_symbol_for_a_control_character_shows_nothing() {
+    let body = r#"<w:p><w:r><w:t>a</w:t><w:sym w:char="000E"/><w:sym w:char="0013"/><w:sym w:char="001F"/><w:sym w:char="0009"/><w:t>b</w:t></w:r></w:p>"#;
+
+    assert_eq!(markdown(body), "a\tb\n");
+}

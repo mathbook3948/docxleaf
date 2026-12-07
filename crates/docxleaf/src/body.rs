@@ -34,6 +34,7 @@ use crate::styles::toggle_is_on;
 use crate::xml::Element;
 use crate::xml::Node;
 use crate::xml::Ns;
+use crate::xml::is_document_char;
 
 const MAX_LIST_DEPTH: usize = 9;
 const MAX_GRID_COLUMNS: usize = 1024;
@@ -1300,7 +1301,7 @@ fn symbol(element: &Element) -> Option<char> {
     if PRIVATE_USE.contains(&code) {
         return None;
     }
-    char::from_u32(code)
+    char::from_u32(code).filter(|character| is_document_char(*character))
 }
 
 fn page_field(instruction: &str) -> Option<Inline> {
