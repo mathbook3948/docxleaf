@@ -983,3 +983,19 @@ fn an_image_inside_a_link_renders_in_the_link_text() {
         "[![logo](l.png)](https://example.com/)\n"
     );
 }
+
+#[test]
+fn a_merged_cell_renders_once_however_many_rows_it_covers() {
+    let mut rows = vec![row(vec![spanning("North", 1, 2001), text_cell("a")])];
+    rows.extend((0..2000).map(|_| row(vec![text_cell("b")])));
+    let (placements, contents) = placements(&table(rows));
+    assert_eq!(contents.len(), 2002);
+    assert_eq!(placements.len(), 4002);
+    assert_eq!(
+        placements
+            .iter()
+            .filter(|placement| placement.content == 0)
+            .count(),
+        2001
+    );
+}
