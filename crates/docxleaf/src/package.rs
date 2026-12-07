@@ -19,6 +19,13 @@ pub(crate) struct Package<'a> {
 }
 
 #[derive(Debug)]
+pub(crate) struct Part {
+    pub(crate) root: Element,
+    folder: String,
+    relationships: Vec<Relationship>,
+}
+
+#[derive(Clone, Debug)]
 struct Relationship {
     id: String,
     kind: String,
@@ -52,15 +59,20 @@ impl<'a> Package<'a> {
         })
     }
 
-    pub(crate) fn main_document(&mut self) -> Result<Element, Error> {
+    pub(crate) fn main_document(&mut self) -> Result<Part, Error> {
         let bytes = self
             .archive
             .read(&self.main_part)?
             .ok_or_else(|| missing(format!("the package has no {} part", self.main_part)))?;
-        xml::parse_within(&bytes, &self.limits, &mut self.budget)
+        let root = xml::parse_within(&bytes, &self.limits, &mut self.budget)?;
+        Ok(Part {
+            root,
+            folder: directory(&self.main_part).to_string(),
+            relationships: self.relationships.clone(),
+        })
     }
 
-    pub(crate) fn related_part(&mut self, kind: PartKind) -> Result<Option<Element>, Error> {
+    pub(crate) fn related_part(&mut self, kind: PartKind) -> Result<Option<Part>, Error> {
         let Some(relationship) = self
             .relationships
             .iter()
@@ -69,17 +81,40 @@ impl<'a> Package<'a> {
             return Ok(None);
         };
         let name = resolve(directory(&self.main_part), &relationship.target);
-        match self.archive.read(&name)? {
-            Some(bytes) => xml::parse_within(&bytes, &self.limits, &mut self.budget).map(Some),
-            None => Ok(None),
-        }
+        let Some(bytes) = self.archive.read(&name)? else {
+            return Ok(None);
+        };
+        let root = xml::parse_within(&bytes, &self.limits, &mut self.budget)?;
+        let relationships = match self.archive.read(&relationships_part(&name))? {
+            Some(rels) => parse_relationships(&rels, &self.limits, &mut self.budget)?,
+            None => Vec::new(),
+        };
+        Ok(Some(Part {
+            root,
+            folder: directory(&name).to_string(),
+            relationships,
+        }))
     }
+}
 
+impl Part {
     pub(crate) fn hyperlink(&self, id: &str) -> Option<&str> {
         self.relationships
             .iter()
             .find(|relationship| relationship.id == id && relationship.is("hyperlink"))
             .map(|relationship| relationship.target.as_str())
+    }
+
+    pub(crate) fn image(&self, id: &str) -> Option<String> {
+        let relationship = self
+            .relationships
+            .iter()
+            .find(|relationship| relationship.id == id && relationship.is("image"))?;
+        Some(if relationship.external {
+            relationship.target.clone()
+        } else {
+            resolve(&self.folder, &relationship.target)
+        })
     }
 }
 

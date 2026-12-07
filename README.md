@@ -7,7 +7,7 @@
 
 Reads DOCX files into Markdown, in pure Rust.
 
-docxleaf turns a Word document into CommonMark with GitHub tables and footnotes, keeping the structure that a search index or a language model needs: headings, paragraphs, numbered and bulleted lists with the numbers Word shows, tables, links, emphasis, footnotes and endnotes, and a marker where the file records a new page.
+docxleaf turns a Word document into CommonMark with GitHub tables and footnotes, keeping the structure that a search index or a language model needs: headings, paragraphs, numbered and bulleted lists with the numbers Word shows, tables, links, images by their alternative text, emphasis, footnotes and endnotes, and a marker where the file records a new page.
 
 ```rust
 fn main() -> Result<(), Box<dyn std::error::Error>> {
