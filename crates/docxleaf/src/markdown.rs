@@ -9,7 +9,8 @@ use crate::model::Role;
 use crate::model::Table;
 use crate::model::TextStyle;
 
-const MAX_COLUMNS: usize = 1024;
+const MAX_GRID_COLUMNS: usize = 1024;
+const MAX_COLUMNS: usize = 64;
 const MAX_LABEL_CHARS: usize = 64;
 const NOTE_INDENT: &str = "    ";
 
@@ -227,109 +228,139 @@ fn guard_closing_hashes(text: String) -> String {
     format!("{trimmed}\\{run}")
 }
 
-struct Grid {
-    texts: Vec<String>,
-    repeats: Vec<bool>,
-    rows: Vec<Vec<Option<Slot>>>,
+struct Placement<'t> {
+    row: usize,
+    column: usize,
+    cell: &'t Cell,
+    origin: bool,
 }
 
-#[derive(Clone, Copy)]
-struct Slot {
-    text: usize,
-    origin: bool,
+fn placements(table: &Table) -> Vec<Placement<'_>> {
+    let mut placements: Vec<Placement<'_>> = Vec::new();
+    let mut below: Vec<Option<(usize, usize)>> = Vec::new();
+    for (row, cells) in table.rows.iter().enumerate() {
+        let occupied: Vec<bool> = below.iter().map(Option::is_some).collect();
+        let mut previous = None;
+        for (column, slot) in below.iter_mut().enumerate() {
+            let owner = slot.map(|(owner, _)| owner);
+            if let Some(owner) = owner.filter(|owner| previous != Some(*owner))
+                && let Some(cell) = placements.get(owner).map(|origin| origin.cell)
+            {
+                placements.push(Placement {
+                    row,
+                    column,
+                    cell,
+                    origin: false,
+                });
+            }
+            previous = owner;
+            *slot = slot.and_then(|(owner, left)| {
+                left.checked_sub(1)
+                    .filter(|left| *left > 0)
+                    .map(|left| (owner, left))
+            });
+        }
+        while below.last().is_some_and(Option::is_none) {
+            below.pop();
+        }
+        let mut column = 0usize;
+        for cell in &cells.cells {
+            while occupied.get(column).copied().unwrap_or(false) {
+                column = column.saturating_add(1);
+            }
+            if column >= MAX_GRID_COLUMNS {
+                break;
+            }
+            let owner = placements.len();
+            placements.push(Placement {
+                row,
+                column,
+                cell,
+                origin: true,
+            });
+            let end = column.saturating_add(span(cell)).min(MAX_GRID_COLUMNS);
+            let left = row_span(cell).saturating_sub(1);
+            if left > 0 {
+                if below.len() < end {
+                    below.resize(end, None);
+                }
+                for slot in below.iter_mut().take(end).skip(column) {
+                    if slot.is_none() {
+                        *slot = Some((owner, left));
+                    }
+                }
+            }
+            column = end;
+        }
+    }
+    placements.sort_by_key(|placement| (placement.row, placement.column));
+    placements
+}
+
+struct Grid {
+    rows: Vec<Vec<String>>,
+    columns: usize,
 }
 
 impl Grid {
     fn of(table: &Table) -> Self {
-        let mut texts = Vec::new();
-        let mut repeats = Vec::new();
-        let mut rows = Vec::new();
-        let mut covered: Vec<Option<(usize, usize)>> = Vec::new();
-        for row in &table.rows {
-            let mut slots: Vec<Option<Slot>> = Vec::new();
-            for cell in &row.cells {
-                Self::skip_covered(&mut covered, &mut slots);
-                if slots.len() >= MAX_COLUMNS {
-                    break;
-                }
-                let text = texts.len();
-                let content = cell_text(cell);
-                repeats.push(is_label(cell, &content));
-                texts.push(content);
-                let below = row_span(cell).saturating_sub(1);
-                for _ in 0..span(cell) {
-                    if slots.len() >= MAX_COLUMNS {
-                        break;
-                    }
-                    if covered.len() <= slots.len() {
-                        covered.resize(slots.len().saturating_add(1), None);
-                    }
-                    if let Some(slot) = covered.get_mut(slots.len()) {
-                        *slot = (below > 0).then_some((text, below));
-                    }
-                    let origin = slots
-                        .last()
-                        .is_none_or(|last| last.is_none_or(|last| last.text != text));
-                    slots.push(Some(Slot { text, origin }));
-                }
+        let placements = placements(table);
+        let mut starts: Vec<usize> = placements
+            .iter()
+            .filter(|placement| placement.origin)
+            .map(|placement| placement.column)
+            .collect();
+        starts.sort_unstable();
+        starts.dedup();
+        let compact = |column: usize| {
+            starts
+                .partition_point(|start| *start <= column)
+                .saturating_sub(1)
+                .min(MAX_COLUMNS - 1)
+        };
+        let mut rows: Vec<Vec<String>> = vec![Vec::new(); table.rows.len()];
+        for placement in &placements {
+            let text = cell_text(placement.cell);
+            if text.is_empty() || !(placement.origin || is_label(placement.cell, &text)) {
+                continue;
             }
-            if let Some(last) = covered.iter().rposition(Option::is_some) {
-                while slots.len() <= last && slots.len() < MAX_COLUMNS {
-                    let before = slots.len();
-                    Self::skip_covered(&mut covered, &mut slots);
-                    if slots.len() == before {
-                        slots.push(None);
-                    }
-                }
+            let Some(slots) = rows.get_mut(placement.row) else {
+                continue;
+            };
+            let index = compact(placement.column);
+            if slots.len() <= index {
+                slots.resize(index + 1, String::new());
             }
-            rows.push(slots);
+            if let Some(slot) = slots.get_mut(index) {
+                if !slot.is_empty() {
+                    slot.push_str("<br>");
+                }
+                slot.push_str(&text);
+            }
         }
         Self {
-            texts,
-            repeats,
             rows,
+            columns: starts.len().min(MAX_COLUMNS),
         }
-    }
-
-    fn skip_covered(covered: &mut [Option<(usize, usize)>], slots: &mut Vec<Option<Slot>>) {
-        while slots.len() < MAX_COLUMNS {
-            let Some(slot) = covered.get_mut(slots.len()) else {
-                break;
-            };
-            let Some((text, remaining)) = *slot else {
-                break;
-            };
-            *slot = remaining
-                .checked_sub(1)
-                .filter(|left| *left > 0)
-                .map(|left| (text, left));
-            slots.push(Some(Slot {
-                text,
-                origin: false,
-            }));
-        }
-    }
-
-    fn text(&self, slot: Option<Slot>) -> &str {
-        slot.filter(|slot| slot.origin || self.repeats.get(slot.text).copied().unwrap_or(false))
-            .and_then(|slot| self.texts.get(slot.text))
-            .map_or("", String::as_str)
     }
 }
 
 fn render_table(table: &Table) -> String {
     let grid = Grid::of(table);
-    let columns = grid.rows.iter().map(Vec::len).max().unwrap_or(0);
-    if columns == 0 {
+    if grid.columns == 0 {
         return String::new();
     }
     let mut lines = Vec::new();
     for (index, row) in grid.rows.iter().enumerate() {
-        let mut cells: Vec<&str> = row.iter().map(|slot| grid.text(*slot)).collect();
-        cells.resize(columns, "");
+        let mut cells: Vec<&str> = row.iter().map(String::as_str).collect();
+        if index == 0 {
+            cells.resize(grid.columns, "");
+        } else if cells.is_empty() {
+            cells.push("");
+        }
         lines.push(format!("| {} |", cells.join(" | ")));
         if index == 0 {
-            lines.push(format!("| {} |", vec!["---"; columns].join(" | ")));
+            lines.push(format!("| {} |", vec!["---"; grid.columns].join(" | ")));
         }
     }
     lines.join("\n")
@@ -337,8 +368,8 @@ fn render_table(table: &Table) -> String {
 
 fn span(cell: &Cell) -> usize {
     usize::try_from(cell.columns)
-        .unwrap_or(MAX_COLUMNS)
-        .clamp(1, MAX_COLUMNS)
+        .unwrap_or(MAX_GRID_COLUMNS)
+        .clamp(1, MAX_GRID_COLUMNS)
 }
 
 fn is_label(cell: &Cell, text: &str) -> bool {
@@ -385,16 +416,11 @@ fn cell_text(cell: &Cell) -> String {
 }
 
 fn nested_table_text(table: &Table) -> String {
-    let grid = Grid::of(table);
-    grid.rows
+    Grid::of(table)
+        .rows
         .iter()
-        .map(|row| {
-            row.iter()
-                .map(|slot| grid.text(*slot))
-                .collect::<Vec<_>>()
-                .join(" / ")
-        })
         .filter(|row| !row.is_empty())
+        .map(|row| row.join(" / "))
         .collect::<Vec<_>>()
         .join("<br>")
 }

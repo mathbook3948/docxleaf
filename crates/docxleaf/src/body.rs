@@ -498,7 +498,7 @@ impl<'e> Reader<'_, '_, 'e> {
                 let Some((cell, continues)) = self.cell(cell) else {
                     continue;
                 };
-                if continues && owners.continue_from(&mut rows, column) {
+                if continues && owners.continue_from(&mut rows, row_index, column) {
                     column = column.saturating_add(columns_of(&cell));
                 } else {
                     owners.start(&mut cells, row_index, &mut column, cell);
@@ -563,13 +563,19 @@ impl MergeOwners {
         cells.push(cell);
     }
 
-    fn continue_from(&self, rows: &mut [Row], column: usize) -> bool {
+    fn continue_from(&self, rows: &mut [Row], current: usize, column: usize) -> bool {
         let Some(Some((row, index))) = self.columns.get(column) else {
             return false;
         };
         let Some(origin) = rows.get_mut(*row).and_then(|row| row.cells.get_mut(*index)) else {
             return false;
         };
+        let reach = usize::try_from(origin.rows)
+            .ok()
+            .and_then(|rows| row.checked_add(rows));
+        if reach != Some(current) {
+            return false;
+        }
         origin.rows = origin.rows.saturating_add(1);
         true
     }

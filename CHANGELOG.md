@@ -6,7 +6,7 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ### Changed
 
-- A table cell that spans columns or rows repeats short one-line text in every grid slot it covers and shows longer text once, and `Cell` has a `rows` count, so a merged cell reads in each row it belongs to.
+- `Cell` has a `rows` count and a vertical-merge continuation is no longer a cell of its row. In Markdown a cell that spans rows repeats a short one-line label in each row it covers, a table keeps only columns where a cell starts, and a body row ends at its last cell.
 
 ## 0.0.1
 

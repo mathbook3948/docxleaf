@@ -148,7 +148,7 @@ fn tables_keep_spans_and_vertical_merges() {
 
     assert_eq!(
         markdown(body),
-        "| A | B | C |\n| --- | --- | --- |\n| wide | wide | x<br>y |\n| wide | wide | z |\n"
+        "| A | B | C |\n| --- | --- | --- |\n| wide |  | x<br>y |\n| wide |  | z |\n"
     );
 }
 
@@ -323,7 +323,7 @@ fn grid_span_and_vertical_merge_combine() {
     );
     assert_eq!(
         markdown(&body),
-        "| wide | wide | x |\n| --- | --- | --- |\n| wide | wide | y |\n"
+        "| wide | x |\n| --- | --- |\n| wide | y |\n"
     );
 }
 
@@ -403,6 +403,77 @@ fn merged_region_reads_as_repeated_values() {
     );
     assert_eq!(
         markdown(&body),
-        "| Region | Q1 | Q2 |\n| --- | --- | --- |\n| North | 1 | 2 |\n| North | 3 | 3 |\n| South | 4 | 5 |\n"
+        "| Region | Q1 | Q2 |\n| --- | --- | --- |\n| North | 1 | 2 |\n| North | 3 |\n| South | 4 | 5 |\n"
     );
+}
+
+fn span_cell(columns: usize, merge: &str, text: &str) -> String {
+    format!(
+        r#"<w:tc><w:tcPr><w:gridSpan w:val="{columns}"/>{merge}</w:tcPr><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:tc>"#
+    )
+}
+
+fn table_of(rows: &[String]) -> String {
+    let rows: String = rows
+        .iter()
+        .map(|row| format!("<w:tr>{row}</w:tr>"))
+        .collect();
+    format!("<w:tbl>{rows}</w:tbl>")
+}
+
+#[test]
+fn table_output_stays_within_a_fixed_ratio_of_its_xml() {
+    let label = "L".repeat(64);
+    let wide_header: String = (0..1024).map(|_| span_cell(1, "", "h")).collect();
+    let many = 2000;
+    let shapes = [
+        (
+            "vertical merge",
+            std::iter::once(span_cell(1024, r#"<w:vMerge w:val="restart"/>"#, &label))
+                .chain(std::iter::repeat_n(
+                    span_cell(1024, "<w:vMerge/>", ""),
+                    many,
+                ))
+                .collect::<Vec<_>>(),
+        ),
+        ("column span", vec![span_cell(1024, "", &label); many]),
+        (
+            "padding",
+            std::iter::once(span_cell(1024, "", ""))
+                .chain(std::iter::repeat_n(span_cell(1, "", ""), many))
+                .collect(),
+        ),
+        (
+            "spans across a wide header",
+            std::iter::once(wide_header.clone())
+                .chain(std::iter::repeat_n(
+                    format!("{}{}", span_cell(1023, "", ""), span_cell(1, "", "x")),
+                    many,
+                ))
+                .collect(),
+        ),
+        (
+            "labels merged under a wide header",
+            std::iter::once(
+                (0..1024)
+                    .map(|_| span_cell(1, r#"<w:vMerge w:val="restart"/>"#, &label))
+                    .collect(),
+            )
+            .chain(std::iter::repeat_n(
+                std::iter::repeat_n(span_cell(1, "<w:vMerge/>", ""), 1024).collect(),
+                20,
+            ))
+            .collect(),
+        ),
+    ];
+    for (name, rows) in shapes {
+        let body = table_of(&rows);
+        let output = markdown(&body);
+        assert!(
+            output.len() <= body.len(),
+            "{name}: {} bytes of XML gave {} bytes",
+            body.len(),
+            output.len()
+        );
+    }
 }

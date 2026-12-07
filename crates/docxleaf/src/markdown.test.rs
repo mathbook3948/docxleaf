@@ -496,7 +496,7 @@ fn link_text_keeps_line_break_and_emphasis() {
 }
 
 #[test]
-fn table_with_header_separator_and_padding() {
+fn table_body_rows_end_at_their_last_cell() {
     let blocks = vec![Block::Table(table(vec![
         row(vec![text_cell("a"), text_cell("b"), text_cell("c")]),
         row(vec![text_cell("d")]),
@@ -504,12 +504,12 @@ fn table_with_header_separator_and_padding() {
     ]))];
     assert_eq!(
         render_blocks(blocks),
-        "| a | b | c |\n| --- | --- | --- |\n| d |  |  |\n|  |  |  |\n"
+        "| a | b | c |\n| --- | --- | --- |\n| d |\n|  |\n"
     );
 }
 
 #[test]
-fn table_spans_repeat_text_and_zero_counts_as_one() {
+fn a_column_span_shows_once_and_zero_counts_as_one() {
     let blocks = vec![Block::Table(table(vec![
         row(vec![cell(vec![body("wide")], 2), text_cell("x")]),
         row(vec![
@@ -520,7 +520,7 @@ fn table_spans_repeat_text_and_zero_counts_as_one() {
     ]))];
     assert_eq!(
         render_blocks(blocks),
-        "| wide | wide | x |\n| --- | --- | --- |\n| z | y | w |\n"
+        "| wide |  | x |\n| --- | --- | --- |\n| z | y | w |\n"
     );
 }
 
@@ -536,16 +536,23 @@ fn table_without_rows_or_columns_renders_nothing() {
 }
 
 #[test]
-fn huge_span_is_capped() {
+fn huge_span_is_one_column() {
     let blocks = vec![Block::Table(table(vec![row(vec![cell(
         vec![body("a")],
         u32::MAX,
     )])]))];
-    let output = render_blocks(blocks);
-    assert_eq!(
-        output.lines().next().map(|l| l.matches('|').count()),
-        Some(MAX_COLUMNS + 1)
-    );
+    assert_eq!(render_blocks(blocks), "| a |\n| --- |\n");
+}
+
+#[test]
+fn columns_past_the_cap_fold_into_the_last() {
+    let cells = (0..MAX_COLUMNS + 2)
+        .map(|index| text_cell(&index.to_string()))
+        .collect();
+    let output = render_blocks(vec![Block::Table(table(vec![row(cells)]))]);
+    let header = output.lines().next().unwrap_or_default();
+    assert_eq!(header.matches(" | ").count(), MAX_COLUMNS - 1);
+    assert!(header.ends_with(" | 63<br>64<br>65 |"));
 }
 
 #[test]
@@ -725,7 +732,7 @@ fn full_document_mixing_everything() {
         "",
         "| h1 | h2 |",
         "| --- | --- |",
-        "| a\\|b<br>c |  |",
+        "| a\\|b<br>c |",
         "",
         "[^1]: Note text",
         "",
@@ -786,7 +793,7 @@ fn row_span_repeats_in_every_covered_row() {
 }
 
 #[test]
-fn row_and_column_spans_repeat_together() {
+fn a_row_and_column_span_repeats_once_per_row() {
     let blocks = vec![Block::Table(table(vec![
         row(vec![spanning("big", 2, 2), text_cell("r")]),
         row(vec![text_cell("s")]),
@@ -794,7 +801,7 @@ fn row_and_column_spans_repeat_together() {
     ]))];
     assert_eq!(
         render_blocks(blocks),
-        "| big | big | r |\n| --- | --- | --- |\n| big | big | s |\n| a | b | c |\n"
+        "| big |  | r |\n| --- | --- | --- |\n| big |  | s |\n| a | b | c |\n"
     );
 }
 
@@ -807,7 +814,7 @@ fn row_covered_from_above_is_filled_without_cells() {
     ]))];
     assert_eq!(
         render_blocks(blocks),
-        "| x | y |\n| --- | --- |\n| x | y |\n| z |  |\n"
+        "| x | y |\n| --- | --- |\n| x | y |\n| z |\n"
     );
 }
 
@@ -824,15 +831,12 @@ fn covered_slot_in_the_middle_pushes_cells_right() {
 }
 
 #[test]
-fn short_rows_are_padded_after_spans() {
+fn columns_no_cell_starts_in_are_dropped() {
     let blocks = vec![Block::Table(table(vec![
         row(vec![spanning("w", 3, 1)]),
         row(vec![text_cell("a")]),
     ]))];
-    assert_eq!(
-        render_blocks(blocks),
-        "| w | w | w |\n| --- | --- | --- |\n| a |  |  |\n"
-    );
+    assert_eq!(render_blocks(blocks), "| w |\n| --- |\n| a |\n");
 }
 
 #[test]
@@ -846,7 +850,7 @@ fn rows_span_beyond_the_table_is_harmless() {
 }
 
 #[test]
-fn nested_table_repeats_spans() {
+fn nested_table_repeats_row_spans() {
     let inner = table(vec![
         row(vec![spanning("w", 2, 1)]),
         row(vec![spanning("t", 1, 2), text_cell("u")]),
@@ -856,10 +860,7 @@ fn nested_table_repeats_spans() {
         vec![Block::Table(inner)],
         1,
     )])]))];
-    assert_eq!(
-        render_blocks(blocks),
-        "| w / w<br>t / u<br>t / v |\n| --- |\n"
-    );
+    assert_eq!(render_blocks(blocks), "| w<br>t / u<br>t / v |\n| --- |\n");
 }
 
 #[test]
@@ -872,7 +873,7 @@ fn a_span_longer_than_a_label_shows_once() {
     ]))];
     assert_eq!(
         render_blocks(blocks),
-        format!("| {long} |  | {label} |\n| --- | --- | --- |\n|  |  | {label} |\n")
+        format!("| {long} | {label} |\n| --- | --- |\n|  | {label} |\n")
     );
 }
 
@@ -894,7 +895,7 @@ fn a_span_with_several_lines_or_a_table_shows_once() {
     ]))];
     assert_eq!(
         render_blocks(blocks),
-        "| a<br>b |  | t |\n| --- | --- | --- |\n| c | d |  |\n"
+        "| a<br>b |  | t |\n| --- | --- | --- |\n| c | d |\n"
     );
 }
 

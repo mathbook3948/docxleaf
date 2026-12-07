@@ -26,12 +26,11 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - An explicit page break, a page break before a paragraph, a section that starts a new page, and Word's last rendered page break each start a page, and breaks with no content between them count once.
 - A table's first row is the Markdown header row.
 - The model keeps a table as a grid of cells with spans, like HTML `rowspan` and `colspan`, and a cell that continues a vertical merge is not a cell of its row.
-- Markdown repeats a spanning cell's text in every grid slot it covers when the text is a label of one line, at most 64 characters, and no nested table, so each row reads on its own.
-- Longer spanning text appears once in the cell's first slot and its other slots stay empty, which keeps the output linear in the input.
+- Markdown shows a cell once in its first column, leaves the other columns it spans empty, and repeats it in the first column of each further row it spans only when it is a label of one line, at most 64 characters, and no nested table.
+- Markdown keeps only grid columns where some cell starts, folds cells past 64 columns into the last column, and ends each body row at its last cell, so every byte of a table's output traces back to a cell in its XML.
 - Every part is fully decompressed and parsed into a tree before it is read, and `Limits` bounds the decompressed bytes and the memory of all the trees together, counted per element, attribute, and text node.
 
 ## Open
 
 - Headers, footers, and comments.
 - Images and their alternative text.
-- A wide table pads every row to its widest row, so a document of many nearly empty rows still renders far larger than it reads.
