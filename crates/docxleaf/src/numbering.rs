@@ -326,7 +326,7 @@ fn expand(text: &str, level_text: impl Fn(usize) -> Option<String>) -> String {
     expanded
 }
 
-fn format_number(format: &str, number: u32) -> String {
+pub(crate) fn format_number(format: &str, number: u32) -> String {
     let decimal = || number.to_string();
     match format {
         "decimalZero" if number < 10 => format!("0{number}"),
@@ -342,6 +342,7 @@ fn format_number(format: &str, number: u32) -> String {
             .map_or_else(decimal, String::from),
         "ganada" => cycle(&GANADA, number).map_or_else(decimal, String::from),
         "chosung" => cycle(&CHOSUNG, number).map_or_else(decimal, String::from),
+        "numberInDash" => format!("- {number} -"),
         "none" => String::new(),
         _ => decimal(),
     }

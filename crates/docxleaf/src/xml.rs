@@ -306,8 +306,12 @@ fn push_text(open: &mut [Open], chunk: &str, budget: &mut TreeBudget) -> Result<
     Ok(())
 }
 
+pub(crate) fn is_document_char(character: char) -> bool {
+    character >= ' ' || matches!(character, '\t' | '\n' | '\r')
+}
+
 fn without_control_characters(text: &str) -> Cow<'_, str> {
-    let forbidden = |character: char| character < ' ' && !matches!(character, '\t' | '\n' | '\r');
+    let forbidden = |character: char| !is_document_char(character);
     if text.contains(forbidden) {
         Cow::Owned(
             text.chars()

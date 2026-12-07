@@ -883,8 +883,14 @@ fn running_text(document: &Document, index: usize) -> String {
                             .iter()
                             .map(|inline| match inline {
                                 Inline::Text { text, .. } => text.clone(),
-                                Inline::PageNumber => "<PAGE>".to_string(),
-                                Inline::PageCount => "<NUMPAGES>".to_string(),
+                                Inline::Page(PageField {
+                                    value: PageValue::Page,
+                                    ..
+                                }) => "<PAGE>".to_string(),
+                                Inline::Page(PageField {
+                                    value: PageValue::Count,
+                                    ..
+                                }) => "<NUMPAGES>".to_string(),
                                 _ => String::new(),
                             })
                             .collect::<String>(),
@@ -1330,4 +1336,178 @@ fn relationship_lookups_stay_one_per_reference_however_many_relationships_there_
 
     assert_eq!(document.running.len(), 1);
     assert_eq!(lookups, many + 1);
+}
+
+const VML: &str = r#"xmlns:v="urn:schemas-microsoft-com:vml""#;
+
+fn watermark(text: &str) -> String {
+    format!(
+        r#"<w:r><w:pict><v:shapetype {VML} id="t"/><v:shape {VML} id="w" type="t"><v:textpath {VML} style="font-family:Calibri" string="{text}"/></v:shape></w:pict></w:r>"#
+    )
+}
+
+#[test]
+fn page_number_properties_are_read_with_and_without_format_and_start() {
+    let body = p("a")
+        + &section_end(r#"<w:pgNumType w:fmt="lowerRoman" w:start="3"/>"#)
+        + &p("b")
+        + &section_end(r#"<w:pgNumType w:start="1"/>"#)
+        + &p("c")
+        + &section_end(r#"<w:pgNumType w:fmt="upperLetter"/>"#)
+        + &p("d")
+        + &final_section("");
+
+    let document = read_docx(&docx(&body));
+
+    let numbering: Vec<(Option<&str>, Option<u32>)> = document
+        .sections
+        .iter()
+        .map(|section| (section.number_format.as_deref(), section.number_start))
+        .collect();
+    assert_eq!(
+        numbering,
+        [
+            (Some("lowerRoman"), Some(3)),
+            (None, Some(1)),
+            (Some("upperLetter"), None),
+            (None, None),
+        ]
+    );
+}
+
+#[test]
+fn page_numbering_is_not_inherited_between_sections() {
+    let body = p("a")
+        + &section_end(r#"<w:pgNumType w:fmt="upperRoman" w:start="5"/>"#)
+        + &p("b")
+        + &final_section("");
+
+    let document = read_docx(&docx(&body));
+
+    let second = document.sections.get(1).unwrap();
+    assert_eq!(
+        (second.number_format.as_deref(), second.number_start),
+        (None, None)
+    );
+}
+
+#[test]
+fn section_pages_is_recognized_in_simple_and_complex_fields() {
+    let footer = r#"<w:p><w:fldSimple w:instr=" SECTIONPAGES "><w:r><w:t>9</w:t></w:r></w:fldSimple><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> sectionpages \* roman </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>88</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#;
+    let body = p("a") + &final_section(&footer_reference("default", "footer1"));
+
+    let document = read_docx(&docx_with(&body, &[("footer1", footer)]));
+
+    let fields: Vec<PageField> = document
+        .running
+        .first()
+        .into_iter()
+        .flatten()
+        .filter_map(|block| match block {
+            Block::Paragraph(paragraph) => Some(&paragraph.inlines),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|inline| match inline {
+            Inline::Page(field) => Some(*field),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        fields,
+        [
+            PageField {
+                value: PageValue::SectionPages,
+                format: PageFormat::Decimal
+            },
+            PageField {
+                value: PageValue::SectionPages,
+                format: PageFormat::LowerRoman
+            },
+        ]
+    );
+}
+
+#[test]
+fn format_switches_are_parsed_and_other_switches_are_ignored() {
+    let field = |instruction: &str| match page_field(instruction) {
+        Some(Inline::Page(field)) => Some((field.value, field.format)),
+        _ => None,
+    };
+
+    assert_eq!(
+        [
+            field(r"PAGE \* Arabic"),
+            field(r"PAGE \* roman"),
+            field(r"PAGE \* ROMAN"),
+            field(r"PAGE \* Roman"),
+            field(r"PAGE \* alphabetic"),
+            field(r"PAGE \* ALPHABETIC"),
+            field(r"PAGE \* Alphabetic"),
+            field(r"PAGE \* MERGEFORMAT"),
+            field(r"PAGE \# 0 \* CHARFORMAT"),
+            field(r"NUMPAGES \* ROMAN"),
+            field("PAGE"),
+            field("PAGES"),
+        ],
+        [
+            Some((PageValue::Page, PageFormat::Decimal)),
+            Some((PageValue::Page, PageFormat::LowerRoman)),
+            Some((PageValue::Page, PageFormat::UpperRoman)),
+            Some((PageValue::Page, PageFormat::UpperRoman)),
+            Some((PageValue::Page, PageFormat::LowerLetter)),
+            Some((PageValue::Page, PageFormat::UpperLetter)),
+            Some((PageValue::Page, PageFormat::UpperLetter)),
+            Some((PageValue::Page, PageFormat::Section)),
+            Some((PageValue::Page, PageFormat::Section)),
+            Some((PageValue::Count, PageFormat::UpperRoman)),
+            Some((PageValue::Page, PageFormat::Section)),
+            None,
+        ]
+    );
+}
+
+#[test]
+fn a_text_watermark_in_a_header_is_read_as_a_paragraph() {
+    let header = format!("<w:p>{}</w:p>", watermark("  DRAFT  "));
+    let body = p("a") + &final_section(&header_reference("default", "header1"));
+
+    let document = read_docx(&docx_with(&body, &[("header1", &header)]));
+
+    assert_eq!(running_text(&document, 0), "|DRAFT");
+}
+
+#[test]
+fn wordart_in_the_body_is_read_after_its_paragraph() {
+    let body = format!(
+        "<w:p><w:r><w:t>before</w:t></w:r>{}<w:r><w:t>after</w:t></w:r></w:p>{}",
+        watermark("Title Art"),
+        p("next")
+    );
+
+    assert_eq!(markdown(&body), "beforeafter\n\nTitle Art\n\nnext\n");
+}
+
+#[test]
+fn an_empty_text_path_shows_nothing() {
+    assert_eq!(markdown(&format!("<w:p>{}</w:p>", watermark("   "))), "");
+}
+
+#[test]
+fn a_shape_with_a_text_path_and_an_image_shows_both() {
+    let body = format!(
+        r#"<w:p><w:r><w:pict><v:shape {VML} alt="logo"><v:imagedata {VML} r:id="rId9"/><v:textpath {VML} string="SAMPLE"/></v:shape></w:pict></w:r></w:p>"#
+    );
+
+    let text = markdown(&body);
+
+    assert!(text.contains("![logo]"), "{text}");
+    assert!(text.contains("\n\nSAMPLE\n"), "{text}");
+}
+
+#[test]
+fn a_symbol_for_a_control_character_shows_nothing() {
+    let body = r#"<w:p><w:r><w:t>a</w:t><w:sym w:char="000E"/><w:sym w:char="0013"/><w:sym w:char="001F"/><w:sym w:char="0009"/><w:t>b</w:t></w:r></w:p>"#;
+
+    assert_eq!(markdown(body), "a\tb\n");
 }

@@ -264,7 +264,8 @@ fn percent_decode(text: &str) -> String {
             .then(|| bytes.get(at.saturating_add(1)..at.saturating_add(3)))
             .flatten()
             .and_then(|digits| std::str::from_utf8(digits).ok())
-            .and_then(|digits| u8::from_str_radix(digits, 16).ok());
+            .and_then(|digits| u8::from_str_radix(digits, 16).ok())
+            .filter(|value| xml::is_document_char(char::from(*value)));
         match escaped {
             Some(value) => {
                 decoded.push(value);

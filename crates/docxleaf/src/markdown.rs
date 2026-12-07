@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::mem;
 
 use crate::model::Block;
@@ -7,18 +8,31 @@ use crate::model::Document;
 use crate::model::Inline;
 use crate::model::Marker;
 use crate::model::Note;
+use crate::model::PageField;
+use crate::model::PageFormat;
+use crate::model::PageValue;
 use crate::model::Paragraph;
 use crate::model::Role;
 use crate::model::Section;
 use crate::model::Slots;
 use crate::model::Table;
 use crate::model::TextStyle;
+use crate::numbering::format_number;
 
 const MAX_GRID_COLUMNS: usize = 1024;
 const MAX_COLUMNS: usize = 64;
 const MAX_LABEL_CHARS: usize = 64;
-const PAGE_SLOT: char = '\u{0}';
-const COUNT_SLOT: char = '\u{1}';
+const SLOT_BASE: u32 = 0x0E;
+const SLOT_KINDS: usize = 18;
+const VALUES: [PageValue; 3] = [PageValue::Page, PageValue::Count, PageValue::SectionPages];
+const FORMATS: [PageFormat; 6] = [
+    PageFormat::Section,
+    PageFormat::Decimal,
+    PageFormat::LowerRoman,
+    PageFormat::UpperRoman,
+    PageFormat::LowerLetter,
+    PageFormat::UpperLetter,
+];
 const NOTE_INDENT: &str = "    ";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,6 +123,7 @@ pub(crate) fn render(document: &Document) -> String {
     let mut lists = Layout::for_document(document);
     let pages = body_pages(document, &mut lists);
     let count = pages.len();
+    let infos = page_infos(document, &pages);
     let heading_shift = lists.heading_shift;
     let mut running = Running::new(&document.running, |blocks| {
         render_running(blocks, heading_shift)
@@ -116,11 +131,13 @@ pub(crate) fn render(document: &Document) -> String {
     let mut out = Blocks::default();
     let mut body_bytes = 0usize;
     let mut previous_section = None;
-    for (index, page) in pages.iter().enumerate() {
-        let number = index.saturating_add(1);
+    for (index, (page, info)) in pages.iter().zip(&infos).enumerate() {
         body_bytes = body_bytes.saturating_add(page.text.len());
         if count > 1 {
-            out.push(&format!("<!-- page {number} -->"), Kind::Other);
+            out.push(
+                &format!("<!-- page {} -->", index.saturating_add(1)),
+                Kind::Other,
+            );
         }
         let section = document.sections.get(page.section);
         let first_of_section = previous_section != Some(page.section);
@@ -129,7 +146,7 @@ pub(crate) fn render(document: &Document) -> String {
             let slots = section.map(slots)?;
             if first_of_section && section.is_some_and(|section| section.title_page) {
                 slots.first
-            } else if document.even_and_odd_headers && number % 2 == 0 {
+            } else if document.even_and_odd_headers && info.number.is_multiple_of(2) {
                 slots.even
             } else {
                 slots.default
@@ -137,16 +154,31 @@ pub(crate) fn render(document: &Document) -> String {
         };
         let header = choose(|section| section.headers);
         let footer = choose(|section| section.footers);
-        let pages_so_far = Showing {
-            number,
+        let mut filler = Filler::new(Numbers {
+            page: info.number,
             count,
+            section_pages: info.section_pages,
+            format: section_format(section),
+        });
+        push_running(
+            &mut out,
+            &mut running,
+            header,
             body_bytes,
-        };
-        push_running(&mut out, &mut running, header, &pages_so_far, "header");
+            &mut filler,
+            "header",
+        );
         if !page.text.is_empty() {
-            out.push(&fill(&page.text, number, count), Kind::Other);
+            out.push(&filler.fill(&page.text), Kind::Other);
         }
-        push_running(&mut out, &mut running, footer, &pages_so_far, "footer");
+        push_running(
+            &mut out,
+            &mut running,
+            footer,
+            body_bytes,
+            &mut filler,
+            "footer",
+        );
     }
     let mut result = out.text;
     let definitions = render_definitions(document, heading_shift);
@@ -154,12 +186,59 @@ pub(crate) fn render(document: &Document) -> String {
         if !result.is_empty() {
             result.push_str("\n\n");
         }
-        result.push_str(&fill(&definitions, count, count));
+        let last = pages.last().zip(infos.last());
+        let mut filler = Filler::new(Numbers {
+            page: last.map_or(1, |(_, info)| info.number),
+            count,
+            section_pages: last.map_or(count, |(_, info)| info.section_pages),
+            format: section_format(last.and_then(|(page, _)| document.sections.get(page.section))),
+        });
+        result.push_str(&filler.fill(&definitions));
     }
     if !result.is_empty() {
         result.push('\n');
     }
     result
+}
+
+fn section_format(section: Option<&Section>) -> &str {
+    section
+        .and_then(|section| section.number_format.as_deref())
+        .unwrap_or("decimal")
+}
+
+struct PageInfo {
+    number: u32,
+    section_pages: usize,
+}
+
+fn page_infos(document: &Document, pages: &[Page]) -> Vec<PageInfo> {
+    let mut per_section: HashMap<usize, usize> = HashMap::new();
+    for page in pages {
+        let pages = per_section.entry(page.section).or_insert(0);
+        *pages = pages.saturating_add(1);
+    }
+    let mut previous: Option<(usize, u32)> = None;
+    pages
+        .iter()
+        .map(|page| {
+            let restart = match previous {
+                Some((section, _)) if section == page.section => None,
+                _ => document
+                    .sections
+                    .get(page.section)
+                    .and_then(|section| section.number_start),
+            };
+            let number = restart
+                .or_else(|| previous.map(|(_, number)| number.saturating_add(1)))
+                .unwrap_or(1);
+            previous = Some((page.section, number));
+            PageInfo {
+                number,
+                section_pages: per_section.get(&page.section).copied().unwrap_or(1),
+            }
+        })
+        .collect()
 }
 
 struct Page {
@@ -216,20 +295,15 @@ fn body_pages(document: &Document, lists: &mut Layout) -> Vec<Page> {
     pages
 }
 
-struct Showing {
-    number: usize,
-    count: usize,
-    body_bytes: usize,
-}
-
 fn push_running(
     out: &mut Blocks,
     running: &mut Running,
     index: Option<usize>,
-    showing: &Showing,
+    body_bytes: usize,
+    filler: &mut Filler,
     label: &str,
 ) {
-    let Some(text) = index.and_then(|index| running.showing(index, showing)) else {
+    let Some(text) = index.and_then(|index| running.showing(index, body_bytes, filler)) else {
         return;
     };
     out.push(&format!("<!-- {label} -->"), Kind::Other);
@@ -237,34 +311,130 @@ fn push_running(
     out.push(&format!("<!-- /{label} -->"), Kind::Other);
 }
 
+fn slot_of(field: PageField) -> char {
+    let value = VALUES.iter().position(|value| *value == field.value);
+    let format = FORMATS.iter().position(|format| *format == field.format);
+    let index = value
+        .unwrap_or(0)
+        .saturating_mul(FORMATS.len())
+        .saturating_add(format.unwrap_or(0));
+    u32::try_from(index)
+        .ok()
+        .and_then(|index| char::from_u32(SLOT_BASE.saturating_add(index)))
+        .unwrap_or(char::REPLACEMENT_CHARACTER)
+}
+
+fn slot_index(character: char) -> Option<usize> {
+    let index = usize::try_from(u32::from(character).checked_sub(SLOT_BASE)?).ok()?;
+    (index < SLOT_KINDS).then_some(index)
+}
+
+fn field_at(index: usize) -> Option<PageField> {
+    Some(PageField {
+        value: *VALUES.get(index.checked_div(FORMATS.len())?)?,
+        format: *FORMATS.get(index.checked_rem(FORMATS.len())?)?,
+    })
+}
+
+struct Numbers<'a> {
+    page: u32,
+    count: usize,
+    section_pages: usize,
+    format: &'a str,
+}
+
+impl Numbers<'_> {
+    fn format(&self, field: PageField) -> String {
+        let number = match field.value {
+            PageValue::Page => self.page,
+            PageValue::Count => saturate(self.count),
+            PageValue::SectionPages => saturate(self.section_pages),
+        };
+        let format = match field.format {
+            PageFormat::Section => self.format,
+            PageFormat::Decimal => "decimal",
+            PageFormat::LowerRoman => "lowerRoman",
+            PageFormat::UpperRoman => "upperRoman",
+            PageFormat::LowerLetter => "lowerLetter",
+            PageFormat::UpperLetter => "upperLetter",
+        };
+        format_number(format, number)
+    }
+}
+
+fn saturate(number: usize) -> u32 {
+    u32::try_from(number).unwrap_or(u32::MAX)
+}
+
+struct Filler<'a> {
+    numbers: Numbers<'a>,
+    cache: [Option<String>; SLOT_KINDS],
+}
+
+impl<'a> Filler<'a> {
+    fn new(numbers: Numbers<'a>) -> Self {
+        Self {
+            numbers,
+            cache: std::array::from_fn(|_| None),
+        }
+    }
+
+    fn value(&mut self, index: usize) -> &str {
+        let Some(slot) = self.cache.get_mut(index) else {
+            return "";
+        };
+        if slot.is_none() {
+            *slot = field_at(index).map(|field| self.numbers.format(field));
+        }
+        slot.as_deref().unwrap_or_default()
+    }
+
+    fn fill(&mut self, text: &str) -> String {
+        let mut out = String::with_capacity(text.len());
+        for character in text.chars() {
+            match slot_index(character) {
+                Some(index) => out.push_str(self.value(index)),
+                None => out.push(character),
+            }
+        }
+        out
+    }
+}
+
 struct RenderedPart {
     text: String,
     fixed_bytes: usize,
-    page_slots: usize,
-    count_slots: usize,
+    slots: [usize; SLOT_KINDS],
     shown: bool,
 }
 
 impl RenderedPart {
     fn new(text: String) -> Self {
-        let page_slots = text.chars().filter(|slot| *slot == PAGE_SLOT).count();
-        let count_slots = text.chars().filter(|slot| *slot == COUNT_SLOT).count();
+        let mut slots = [0usize; SLOT_KINDS];
+        for index in text.chars().filter_map(slot_index) {
+            if let Some(count) = slots.get_mut(index) {
+                *count = count.saturating_add(1);
+            }
+        }
+        let slot_total = slots
+            .iter()
+            .fold(0usize, |total, count| total.saturating_add(*count));
         Self {
-            fixed_bytes: text
-                .len()
-                .saturating_sub(page_slots)
-                .saturating_sub(count_slots),
+            fixed_bytes: text.len().saturating_sub(slot_total),
             text,
-            page_slots,
-            count_slots,
+            slots,
             shown: false,
         }
     }
 
-    fn size(&self, number: usize, count: usize) -> usize {
-        self.fixed_bytes
-            .saturating_add(self.page_slots.saturating_mul(digits(number)))
-            .saturating_add(self.count_slots.saturating_mul(digits(count)))
+    fn size(&self, filler: &mut Filler) -> usize {
+        let mut size = self.fixed_bytes;
+        for (index, count) in self.slots.iter().enumerate() {
+            if *count > 0 {
+                size = size.saturating_add(count.saturating_mul(filler.value(index).len()));
+            }
+        }
+        size
     }
 }
 
@@ -288,19 +458,18 @@ impl Running {
         }
     }
 
-    fn showing(&mut self, index: usize, showing: &Showing) -> Option<String> {
+    fn showing(&mut self, index: usize, body_bytes: usize, filler: &mut Filler) -> Option<String> {
         let part = self.parts.get_mut(index)?.as_mut()?;
-        let size = part.size(showing.number, showing.count);
         if part.shown {
-            let repeated = self.repeated_bytes.saturating_add(size);
-            if repeated > showing.body_bytes {
+            let repeated = self.repeated_bytes.saturating_add(part.size(filler));
+            if repeated > body_bytes {
                 return None;
             }
             self.repeated_bytes = repeated;
         } else {
             part.shown = true;
         }
-        Some(fill(&part.text, showing.number, showing.count))
+        Some(filler.fill(&part.text))
     }
 }
 
@@ -316,29 +485,6 @@ fn render_running(blocks: &[Block], heading_shift: u8) -> String {
         }
     }
     out.text
-}
-
-fn digits(number: usize) -> usize {
-    number.checked_ilog10().map_or(1, |log| {
-        usize::try_from(log).map_or(usize::MAX, |log| log.saturating_add(1))
-    })
-}
-
-fn fill(text: &str, number: usize, count: usize) -> String {
-    if !text.contains([PAGE_SLOT, COUNT_SLOT]) {
-        return text.to_string();
-    }
-    let number = number.to_string();
-    let count = count.to_string();
-    let mut out = String::with_capacity(text.len());
-    for character in text.chars() {
-        match character {
-            PAGE_SLOT => out.push_str(&number),
-            COUNT_SLOT => out.push_str(&count),
-            other => out.push(other),
-        }
-    }
-    out
 }
 
 fn render_block(block: &Block, lists: &mut Layout) -> Option<(String, Kind)> {
@@ -773,8 +919,7 @@ fn flatten(inlines: &[Inline], context: Context, in_link: bool, pieces: &mut Vec
             Inline::CommentRef(index) => {
                 pieces.push(Piece::Atom(format!("[^c{}]", index.saturating_add(1))));
             }
-            Inline::PageNumber => pieces.push(Piece::Atom(PAGE_SLOT.to_string())),
-            Inline::PageCount => pieces.push(Piece::Atom(COUNT_SLOT.to_string())),
+            Inline::Page(field) => pieces.push(Piece::Atom(slot_of(*field).to_string())),
             Inline::Image { alt, target } => {
                 pieces.push(Piece::Atom(image_atom(alt, target.as_deref(), context)));
             }

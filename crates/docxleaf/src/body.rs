@@ -11,6 +11,9 @@ use crate::model::Document;
 use crate::model::Inline;
 use crate::model::Note;
 use crate::model::NoteKind;
+use crate::model::PageField;
+use crate::model::PageFormat;
+use crate::model::PageValue;
 use crate::model::Paragraph;
 use crate::model::Reply;
 use crate::model::Role;
@@ -31,6 +34,7 @@ use crate::styles::toggle_is_on;
 use crate::xml::Element;
 use crate::xml::Node;
 use crate::xml::Ns;
+use crate::xml::is_document_char;
 
 const MAX_LIST_DEPTH: usize = 9;
 const MAX_GRID_COLUMNS: usize = 1024;
@@ -128,10 +132,18 @@ fn load_sections(
     let mut parts: Vec<Part> = Vec::new();
     let mut sections: Vec<Section> = Vec::new();
     for section_properties in properties {
+        let page_numbering = section_properties.child(Ns::W, "pgNumType");
         let mut section = Section {
             title_page: section_properties
                 .child(Ns::W, "titlePg")
                 .is_some_and(toggle_is_on),
+            number_format: page_numbering
+                .and_then(|numbering| numbering.attribute(Ns::W, "fmt"))
+                .map(|format| format.trim().to_string())
+                .filter(|format| !format.is_empty()),
+            number_start: page_numbering
+                .and_then(|numbering| numbering.attribute(Ns::W, "start"))
+                .and_then(|start| start.trim().parse().ok()),
             ..Section::default()
         };
         for reference in section_properties.elements() {
@@ -169,7 +181,7 @@ fn load_sections(
             };
             *slot = Some(index);
         }
-        if let Some(previous) = sections.last().copied() {
+        if let Some(previous) = sections.last().cloned() {
             section.headers = inherit(section.headers, previous.headers);
             section.footers = inherit(section.footers, previous.footers);
         }
@@ -852,6 +864,17 @@ impl<'e> Reader<'_, 'e> {
         for image in images {
             content.push(&mut self.fields, Piece::Inline(image));
         }
+        if !element.is(Ns::W, "drawing") {
+            for text in text_paths(element) {
+                content.floating.push(Block::Paragraph(Paragraph {
+                    role: Role::Body,
+                    inlines: vec![Inline::Text {
+                        text,
+                        style: TextStyle::default(),
+                    }],
+                }));
+            }
+        }
         self.text_boxes(element, content);
     }
 
@@ -1020,11 +1043,7 @@ fn has_text(inlines: &[Inline]) -> bool {
     inlines.iter().any(|inline| match inline {
         Inline::Text { text, .. } => !text.trim().is_empty(),
         Inline::Link { inlines, .. } => has_text(inlines),
-        Inline::NoteRef(_)
-        | Inline::CommentRef(_)
-        | Inline::PageNumber
-        | Inline::PageCount
-        | Inline::Image { .. } => true,
+        Inline::NoteRef(_) | Inline::CommentRef(_) | Inline::Page(_) | Inline::Image { .. } => true,
         Inline::LineBreak => false,
     })
 }
@@ -1238,6 +1257,26 @@ fn collect_vml_pictures<'e>(element: &'e Element, shapes: &mut Vec<(&'e Element,
     }
 }
 
+fn text_paths(element: &Element) -> Vec<String> {
+    let mut texts = Vec::new();
+    collect_text_paths(element, &mut texts);
+    texts
+}
+
+fn collect_text_paths(element: &Element, texts: &mut Vec<String>) {
+    for child in element.elements() {
+        if child.is(Ns::W, "txbxContent") {
+            continue;
+        }
+        if child.ns == Ns::Vml
+            && let Some(path) = child.child(Ns::Vml, "textpath")
+        {
+            texts.extend(path.attribute(Ns::None, "string").and_then(non_empty));
+        }
+        collect_text_paths(child, texts);
+    }
+}
+
 fn image(alt: String, target: Option<String>) -> Option<Inline> {
     (!alt.is_empty() || target.is_some()).then_some(Inline::Image { alt, target })
 }
@@ -1262,17 +1301,42 @@ fn symbol(element: &Element) -> Option<char> {
     if PRIVATE_USE.contains(&code) {
         return None;
     }
-    char::from_u32(code)
+    char::from_u32(code).filter(|character| is_document_char(*character))
 }
 
 fn page_field(instruction: &str) -> Option<Inline> {
     let word = instruction.split_whitespace().next()?;
-    if word.eq_ignore_ascii_case("PAGE") {
-        Some(Inline::PageNumber)
+    let (value, default) = if word.eq_ignore_ascii_case("PAGE") {
+        (PageValue::Page, PageFormat::Section)
     } else if word.eq_ignore_ascii_case("NUMPAGES") {
-        Some(Inline::PageCount)
+        (PageValue::Count, PageFormat::Decimal)
+    } else if word.eq_ignore_ascii_case("SECTIONPAGES") {
+        (PageValue::SectionPages, PageFormat::Decimal)
     } else {
-        None
+        return None;
+    };
+    let rest = instruction.trim_start().get(word.len()..)?;
+    let mut tokens = tokenize(rest).into_iter();
+    let mut format = None;
+    while let Some(token) = tokens.next() {
+        if token == "\\*" {
+            format = format.or(tokens.next().and_then(|name| format_switch(&name)));
+        }
+    }
+    Some(Inline::Page(PageField {
+        value,
+        format: format.unwrap_or(default),
+    }))
+}
+
+fn format_switch(name: &str) -> Option<PageFormat> {
+    match name {
+        "Arabic" => Some(PageFormat::Decimal),
+        "roman" => Some(PageFormat::LowerRoman),
+        "ROMAN" | "Roman" => Some(PageFormat::UpperRoman),
+        "alphabetic" => Some(PageFormat::LowerLetter),
+        "ALPHABETIC" | "Alphabetic" => Some(PageFormat::UpperLetter),
+        _ => None,
     }
 }
 
