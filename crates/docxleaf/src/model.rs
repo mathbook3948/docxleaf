@@ -117,6 +117,14 @@ pub enum Inline {
     LineBreak,
     /// A reference to the note at this index of [`Document::notes`].
     NoteRef(usize),
+    /// A picture, chart, or shape, by its alternative text.
+    Image {
+        /// The alternative text the author gave it, or its title when it has none, or empty.
+        alt: String,
+        /// The image's part name in the package, such as `word/media/image1.png`, or its URL when
+        /// the file links to an external picture. `None` for a chart or shape with no picture.
+        target: Option<String>,
+    },
 }
 
 /// The emphasis of a run of text.

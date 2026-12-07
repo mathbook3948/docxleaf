@@ -21,6 +21,9 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - Deleted text, text hidden with `vanish`, field instructions, and comments are left out, and inserted text and field results are read.
 - A field whose instruction is `HYPERLINK` becomes a link.
 - Text boxes are read as blocks after the paragraph that anchors them.
+- A relationship id is resolved against the relationships of the part whose XML holds it, so a link or image in a footnote or endnote uses that note part's own relationships.
+- A drawing or VML picture becomes an image inline in the run's place that carries its alternative text, falling back to its title, and the part name or URL of its picture when it has one.
+- A drawing or picture with no alternative text and no picture is dropped, and in Markdown an image is `![alt](target)` and inside a link it sits in the link text.
 - Footnotes and endnotes share one numbering in the order of their first reference.
 - A page marker is an HTML comment `<!-- page N -->` that counts only pages holding content, and once a document has a second page every page, the first included, starts with one.
 - An explicit page break, a page break before a paragraph, a section that starts a new page, and Word's last rendered page break each start a page, and breaks with no content between them count once.
@@ -30,4 +33,3 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 ## Open
 
 - Headers, footers, and comments.
-- Images and their alternative text.

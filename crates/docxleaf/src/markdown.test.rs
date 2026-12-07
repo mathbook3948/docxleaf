@@ -758,3 +758,78 @@ fn a_document_without_page_boundaries_has_no_page_markers() {
     let blocks = vec![body("a"), Block::PageBreak];
     assert_eq!(render_blocks(blocks), "a\n");
 }
+
+fn image(alt: &str, target: Option<&str>) -> Inline {
+    Inline::Image {
+        alt: alt.to_string(),
+        target: target.map(str::to_string),
+    }
+}
+
+#[test]
+fn an_image_renders_as_markdown_image_syntax() {
+    assert_eq!(
+        render_inlines(vec![image("A cat", Some("word/media/image1.png"))]),
+        "![A cat](word/media/image1.png)\n"
+    );
+}
+
+#[test]
+fn an_image_sits_between_text() {
+    assert_eq!(
+        render_inlines(vec![
+            plain("see "),
+            image("fig", Some("a.png")),
+            plain(" here"),
+        ]),
+        "see ![fig](a.png) here\n"
+    );
+}
+
+#[test]
+fn an_image_target_is_escaped_like_a_link_destination() {
+    assert_eq!(
+        render_inlines(vec![image("x", Some("my media/a (1).png"))]),
+        "![x](<my media/a (1).png>)\n"
+    );
+}
+
+#[test]
+fn an_image_without_a_target_has_an_empty_destination() {
+    assert_eq!(render_inlines(vec![image("Chart", None)]), "![Chart]()\n");
+}
+
+#[test]
+fn image_alt_text_is_escaped_like_link_text() {
+    assert_eq!(
+        render_inlines(vec![image("a [b] *c* \\ d\ne", Some("i.png"))]),
+        "![a \\[b\\] \\*c\\* \\\\ d e](i.png)\n"
+    );
+}
+
+#[test]
+fn an_image_in_a_table_cell_escapes_pipes() {
+    let table = table(vec![
+        row(vec![text_cell("h")]),
+        row(vec![cell(
+            vec![body_of(vec![image("a|b", Some("m|n.png"))])],
+            1,
+        )]),
+    ]);
+
+    assert_eq!(
+        render_blocks(vec![Block::Table(table)]),
+        "| h |\n| --- |\n| ![a\\|b](m\\|n.png) |\n"
+    );
+}
+
+#[test]
+fn an_image_inside_a_link_renders_in_the_link_text() {
+    assert_eq!(
+        render_inlines(vec![link(
+            "https://example.com/",
+            vec![image("logo", Some("l.png"))]
+        )]),
+        "[![logo](l.png)](https://example.com/)\n"
+    );
+}

@@ -18,6 +18,7 @@ use crate::numbering::Counters;
 use crate::numbering::Numbering;
 use crate::numbering::left_indent;
 use crate::package::Package;
+use crate::package::Part;
 use crate::package::PartKind;
 use crate::styles::NumberingRef;
 use crate::styles::Styles;
@@ -34,29 +35,27 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
     let document = package.main_document()?;
     let styles = package
         .related_part(PartKind::Styles)?
-        .map(|root| Styles::parse(&root))
+        .map(|part| Styles::parse(&part.root))
         .unwrap_or_default();
     let numbering = package
         .related_part(PartKind::Numbering)?
-        .map(|root| Numbering::parse(&root, &styles))
+        .map(|part| Numbering::parse(&part.root, &styles))
         .unwrap_or_default();
     let footnotes = package.related_part(PartKind::Footnotes)?;
     let endnotes = package.related_part(PartKind::Endnotes)?;
     let body = document
+        .root
         .child(Ns::W, "body")
         .ok_or_else(|| Error::new(ErrorKind::MissingPart, "the main document has no body"))?;
 
     let mut reader = Reader {
-        package,
+        part: &document,
         styles: &styles,
         numbering: &numbering,
         counters: Counters::default(),
         note_sources: [
-            (
-                NoteKind::Footnote,
-                notes_by_id(footnotes.as_ref(), "footnote"),
-            ),
-            (NoteKind::Endnote, notes_by_id(endnotes.as_ref(), "endnote")),
+            NoteSource::new(NoteKind::Footnote, footnotes.as_ref(), "footnote"),
+            NoteSource::new(NoteKind::Endnote, endnotes.as_ref(), "endnote"),
         ],
         notes: Vec::new(),
         note_index: HashMap::new(),
@@ -70,26 +69,38 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
     })
 }
 
-fn notes_by_id<'e>(root: Option<&'e Element>, name: &str) -> HashMap<&'e str, &'e Element> {
-    let mut notes = HashMap::new();
-    for note in root
-        .into_iter()
-        .flat_map(Element::elements)
-        .filter(|element| element.is(Ns::W, name))
-    {
-        if let Some(id) = note.attribute(Ns::W, "id") {
-            notes.entry(id.trim()).or_insert(note);
-        }
-    }
-    notes
+struct NoteSource<'e> {
+    kind: NoteKind,
+    part: Option<&'e Part>,
+    by_id: HashMap<&'e str, &'e Element>,
 }
 
-struct Reader<'r, 'p, 'e> {
-    package: &'r Package<'p>,
+impl<'e> NoteSource<'e> {
+    fn new(kind: NoteKind, part: Option<&'e Part>, name: &str) -> Self {
+        let mut by_id = HashMap::new();
+        for note in part
+            .into_iter()
+            .flat_map(|part| part.root.elements())
+            .filter(|element| element.is(Ns::W, name))
+        {
+            if let Some(id) = note.attribute(Ns::W, "id") {
+                by_id.entry(id.trim()).or_insert(note);
+            }
+        }
+        Self { kind, part, by_id }
+    }
+
+    fn find(&self, id: &str) -> Option<(&'e Part, &'e Element)> {
+        Some((self.part?, self.by_id.get(id).copied()?))
+    }
+}
+
+struct Reader<'r, 'e> {
+    part: &'e Part,
     styles: &'r Styles,
     numbering: &'r Numbering,
     counters: Counters,
-    note_sources: [(NoteKind, HashMap<&'e str, &'e Element>); 2],
+    note_sources: [NoteSource<'e>; 2],
     notes: Vec<Note>,
     note_index: HashMap<(NoteKind, String), usize>,
     fields: Vec<Field>,
@@ -135,7 +146,7 @@ impl Content {
     }
 }
 
-impl<'e> Reader<'_, '_, 'e> {
+impl<'e> Reader<'_, 'e> {
     fn blocks(&mut self, container: &'e Element) -> Vec<Block> {
         let mut blocks = Vec::new();
         self.collect_blocks(container, &mut blocks);
@@ -302,7 +313,7 @@ impl<'e> Reader<'_, '_, 'e> {
                         field.instruction.push_str(&element.text());
                     }
                 }
-                (Ns::W, "drawing" | "pict" | "object") => self.text_boxes(element, content),
+                (Ns::W, "drawing" | "pict" | "object") => self.picture(element, content),
                 (Ns::Math, "oMath" | "oMathPara") => {
                     let text = math_text(element);
                     content.text(&mut self.fields, &text, style);
@@ -337,7 +348,7 @@ impl<'e> Reader<'_, '_, 'e> {
     fn hyperlink(&mut self, link: &'e Element, style: TextStyle, content: &mut Content) {
         let target = link
             .attribute(Ns::R, "id")
-            .and_then(|id| self.package.hyperlink(id))
+            .and_then(|id| self.part.hyperlink(id))
             .map(str::to_string)
             .or_else(|| {
                 link.attribute(Ns::W, "anchor")
@@ -427,11 +438,11 @@ impl<'e> Reader<'_, '_, 'e> {
         let index = match self.note_index.get(&key) {
             Some(index) => *index,
             None => {
-                let Some(note) = self
+                let Some((part, note)) = self
                     .note_sources
                     .iter()
-                    .find(|(source_kind, _)| *source_kind == kind)
-                    .and_then(|(_, notes)| notes.get(id).copied())
+                    .find(|source| source.kind == kind)
+                    .and_then(|source| source.find(id))
                 else {
                     return;
                 };
@@ -441,7 +452,7 @@ impl<'e> Reader<'_, '_, 'e> {
                     kind,
                     blocks: Vec::new(),
                 });
-                let blocks = self.isolated_blocks(note);
+                let blocks = self.isolated_blocks(part, note);
                 if let Some(slot) = self.notes.get_mut(index) {
                     slot.blocks = blocks;
                 }
@@ -451,19 +462,33 @@ impl<'e> Reader<'_, '_, 'e> {
         content.push(&mut self.fields, Piece::Inline(Inline::NoteRef(index)));
     }
 
+    fn picture(&mut self, element: &'e Element, content: &mut Content) {
+        let image = if element.is(Ns::W, "drawing") {
+            drawing_image(self.part, element)
+        } else {
+            vml_image(self.part, element)
+        };
+        if let Some(image) = image {
+            content.push(&mut self.fields, Piece::Inline(image));
+        }
+        self.text_boxes(element, content);
+    }
+
     fn text_boxes(&mut self, element: &'e Element, content: &mut Content) {
         let mut found = Vec::new();
         find_text_boxes(element, &mut found);
         for text_box in found {
-            let mut blocks = self.isolated_blocks(text_box);
+            let mut blocks = self.isolated_blocks(self.part, text_box);
             content.floating.append(&mut blocks);
         }
     }
 
-    fn isolated_blocks(&mut self, container: &'e Element) -> Vec<Block> {
+    fn isolated_blocks(&mut self, part: &'e Part, container: &'e Element) -> Vec<Block> {
         let outer_fields = mem::take(&mut self.fields);
         let outer_lists = mem::take(&mut self.list_indents);
+        let outer_part = mem::replace(&mut self.part, part);
         let blocks = self.blocks(container);
+        self.part = outer_part;
         self.fields = outer_fields;
         self.list_indents = outer_lists;
         blocks
@@ -517,7 +542,7 @@ impl<'e> Reader<'_, '_, 'e> {
         let blocks = if property("vMerge").is_some_and(continues_merge) {
             Vec::new()
         } else {
-            self.isolated_blocks(cell)
+            self.isolated_blocks(self.part, cell)
         };
         Some(Cell { blocks, columns })
     }
@@ -551,7 +576,7 @@ fn has_text(inlines: &[Inline]) -> bool {
     inlines.iter().any(|inline| match inline {
         Inline::Text { text, .. } => !text.trim().is_empty(),
         Inline::Link { inlines, .. } => has_text(inlines),
-        Inline::NoteRef(_) => true,
+        Inline::NoteRef(_) | Inline::Image { .. } => true,
         _ => false,
     })
 }
@@ -631,6 +656,66 @@ fn find_text_boxes<'e>(element: &'e Element, found: &mut Vec<&'e Element>) {
             find_text_boxes(child, found);
         }
     }
+}
+
+fn descendant<'e>(
+    element: &'e Element,
+    matches: &impl Fn(&Element) -> bool,
+) -> Option<&'e Element> {
+    element.elements().find_map(|child| {
+        if matches(child) {
+            Some(child)
+        } else {
+            descendant(child, matches)
+        }
+    })
+}
+
+fn non_empty(text: &str) -> Option<String> {
+    let trimmed = text.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
+}
+
+fn drawing_image(part: &Part, drawing: &Element) -> Option<Inline> {
+    let alt = descendant(drawing, &|element| element.is(Ns::Wp, "docPr"))
+        .and_then(|properties| {
+            let attribute = |name| properties.attribute(Ns::None, name).and_then(non_empty);
+            attribute("descr").or_else(|| attribute("title"))
+        })
+        .unwrap_or_default();
+    let target = descendant(drawing, &|element| element.is(Ns::A, "blip")).and_then(|blip| {
+        let id = |name| blip.attribute(Ns::R, name);
+        id("embed")
+            .or_else(|| id("link"))
+            .and_then(|id| part.image(id))
+    });
+    image(alt, target)
+}
+
+fn vml_image(part: &Part, picture: &Element) -> Option<Inline> {
+    let imagedata = descendant(picture, &|element| element.is(Ns::Vml, "imagedata"));
+    let alt = descendant(picture, &|element| {
+        element.ns == Ns::Vml
+            && element
+                .attribute(Ns::None, "alt")
+                .is_some_and(|alt| !alt.trim().is_empty())
+    })
+    .and_then(|shape| shape.attribute(Ns::None, "alt"))
+    .and_then(non_empty)
+    .or_else(|| {
+        imagedata
+            .and_then(|data| data.attribute(Ns::Office, "title"))
+            .and_then(non_empty)
+    })
+    .unwrap_or_default();
+    let target = imagedata
+        .and_then(|data| data.attribute(Ns::R, "id"))
+        .and_then(|id| part.image(id));
+    image(alt, target)
+}
+
+fn image(alt: String, target: Option<String>) -> Option<Inline> {
+    (!alt.is_empty() || target.is_some()).then_some(Inline::Image { alt, target })
 }
 
 fn math_text(element: &Element) -> String {
