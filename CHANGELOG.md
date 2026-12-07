@@ -11,6 +11,7 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 ### Changed
 
 - The public API is only `to_markdown`, `to_markdown_with`, `Limits`, `Error`, and `ErrorKind`. The document model is internal, and `read`, `read_with`, and the model types are removed.
+- `Limits` is `#[non_exhaustive]`: start from `Limits::default()` and set fields, so a bound added later is not a breaking change.
 - In Markdown a table cell that spans rows repeats a short one-line label in each row it covers, a table keeps only columns where a cell starts, and a body row ends at its last cell.
 
 ### Fixed
