@@ -10,6 +10,8 @@ use crate::xml::parse_within;
 use crate::zip::crc32;
 
 pub(crate) const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+pub(crate) const W14: &str = "http://schemas.microsoft.com/office/word/2010/wordml";
+pub(crate) const W15: &str = "http://schemas.microsoft.com/office/word/2012/wordml";
 const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const RELATIONSHIP_TYPE: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -35,19 +37,30 @@ pub(crate) fn docx_with(document_body: &str, parts: &[(&str, &str)]) -> Vec<u8> 
     };
     let mut files: Vec<(String, String)> = Vec::new();
     let mut relationships = String::new();
-    for (short, root) in [
-        ("styles", "styles"),
-        ("numbering", "numbering"),
-        ("footnotes", "footnotes"),
-        ("endnotes", "endnotes"),
+    for (short, root, kind) in [
+        ("styles", "w:styles", "styles"),
+        ("numbering", "w:numbering", "numbering"),
+        ("footnotes", "w:footnotes", "footnotes"),
+        ("endnotes", "w:endnotes", "endnotes"),
+        ("settings", "w:settings", "settings"),
+        ("comments", "w:comments", "comments"),
+        ("commentsExtended", "w15:commentsEx", "commentsExtended"),
+        ("header1", "w:hdr", "header"),
+        ("header2", "w:hdr", "header"),
+        ("header3", "w:hdr", "header"),
+        ("footer1", "w:ftr", "footer"),
+        ("footer2", "w:ftr", "footer"),
+        ("footer3", "w:ftr", "footer"),
     ] {
         if let Some(inner) = part(short) {
             files.push((
                 format!("word/{short}.xml"),
-                format!(r#"<w:{root} xmlns:w="{W}" xmlns:r="{R}">{inner}</w:{root}>"#),
+                format!(
+                    r#"<{root} xmlns:w="{W}" xmlns:r="{R}" xmlns:w14="{W14}" xmlns:w15="{W15}">{inner}</{root}>"#
+                ),
             ));
             relationships.push_str(&format!(
-                r#"<Relationship Id="rId-{short}" Type="{RELATIONSHIP_TYPE}/{short}" Target="{short}.xml"/>"#
+                r#"<Relationship Id="rId-{short}" Type="{RELATIONSHIP_TYPE}/{kind}" Target="{short}.xml"/>"#
             ));
             if let Some(inner) = part(&format!("{short}-rels")) {
                 files.push((

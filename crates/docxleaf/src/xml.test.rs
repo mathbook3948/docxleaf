@@ -155,3 +155,24 @@ fn many_small_elements_count_their_overhead_not_only_their_bytes() {
         ErrorKind::LimitExceeded
     );
 }
+
+#[test]
+fn control_characters_that_xml_forbids_are_dropped_from_text_and_attributes() {
+    let xml = format!("<w:t xmlns:w=\"{W}\" w:val=\"a\u{1}b\">x\u{0}y\tz</w:t>");
+
+    let root = parse_str(&xml).unwrap();
+
+    assert_eq!(root.text(), "xy\tz");
+    assert_eq!(root.attribute(Ns::W, "val"), Some("ab"));
+}
+
+#[test]
+fn the_word_2010_and_2012_namespaces_resolve() {
+    let root = parse_str(
+        r#"<a xmlns:x="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:y="http://schemas.microsoft.com/office/word/2012/wordml" x:one="1" y:two="2"/>"#,
+    )
+    .unwrap();
+
+    assert_eq!(root.attribute(Ns::W14, "one"), Some("1"));
+    assert_eq!(root.attribute(Ns::W15, "two"), Some("2"));
+}

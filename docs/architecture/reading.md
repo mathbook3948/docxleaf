@@ -18,7 +18,8 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A numbered paragraph is a list item whose marker is the label Word computes from the numbering definitions, counted per abstract numbering definition.
 - A decimal label of the form `N.` becomes a Markdown ordered item, a bullet becomes `-`, and any other label is written as text after `-`.
 - A list item's depth follows its left indentation relative to the list items before it, since Word nests lists with separate single-level definitions as often as with levels.
-- Deleted text, text hidden with `vanish`, field instructions, and comments are left out, and inserted text and field results are read.
+- Deleted text, text hidden with `vanish`, and field instructions are left out, and inserted text and field results are read.
+- A `PAGE` or `NUMPAGES` field shows the number of its page or the page count of the Markdown, in decimal, instead of the result Word saved.
 - A field whose instruction is `HYPERLINK` becomes a link.
 - Text boxes are read as blocks after the paragraph that anchors them.
 - A relationship id is resolved against the relationships of the part whose XML holds it, so a link or image in a footnote or endnote uses that note part's own relationships.
@@ -33,8 +34,15 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - The model keeps a table as a grid of cells with spans, like HTML `rowspan` and `colspan`, and a cell that continues a vertical merge is not a cell of its row.
 - Markdown shows a cell once in its first column, leaves the other columns it spans empty, and repeats it in the first column of each further row it spans only when it is a label of one line, at most 64 characters, and no nested table.
 - Markdown keeps only grid columns where some cell starts, folds cells past 64 columns into the last column, and ends each body row at its last cell, so every byte of a table's output traces back to a cell in its XML.
+- Headers and footers appear on every page the way Word shows them, the header between `<!-- header -->` and `<!-- /header -->` after the page marker and the footer between `<!-- footer -->` and `<!-- /footer -->` at the end of the page.
+- A page uses the headers and footers of the section its first block is in, where a section without a header or footer of a kind inherits it from the section before.
+- The first page of a section with a title page uses its first-page header and footer, an even page uses the even ones when the settings ask for them, and every other page uses the default ones.
+- Each header and footer part is read and rendered once, and its first showing is free while later showings appear only while all repeated showings together stay within the body rendered so far, so repetition at most doubles the output.
+- A comment is a footnote definition labelled `[^cN]` after the notes, numbered in the order of its first reference, that starts with its author in bold.
+- A reply, found through the comments extension part, appears inside the thread it answers in comment order, and a resolved thread marks its author with `(resolved)`.
+- A comment that nothing in the shown text refers to is left out.
 - Every part is fully decompressed and parsed into a tree before it is read, and `Limits` bounds the decompressed bytes and the memory of all the trees together, counted per element, attribute, and text node.
 
 ## Open
 
-- Headers, footers, and comments.
+- Page number formats and restarts that a section sets, and watermarks in headers.

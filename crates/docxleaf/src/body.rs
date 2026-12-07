@@ -1,17 +1,22 @@
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::mem;
 
 use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::model::Block;
 use crate::model::Cell;
+use crate::model::Comment;
 use crate::model::Document;
 use crate::model::Inline;
 use crate::model::Note;
 use crate::model::NoteKind;
 use crate::model::Paragraph;
+use crate::model::Reply;
 use crate::model::Role;
 use crate::model::Row;
+use crate::model::Section;
+use crate::model::Slots;
 use crate::model::Table;
 use crate::model::TextStyle;
 use crate::numbering::Counters;
@@ -44,10 +49,21 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
         .unwrap_or_default();
     let footnotes = package.related_part(PartKind::Footnotes)?;
     let endnotes = package.related_part(PartKind::Endnotes)?;
+    let comments = package.related_part(PartKind::Comments)?;
+    let comments_extended = package.related_part(PartKind::CommentsExtended)?;
+    let even_and_odd_headers = package
+        .related_part(PartKind::Settings)?
+        .and_then(|part| {
+            part.root
+                .child(Ns::W, "evenAndOddHeaders")
+                .map(toggle_is_on)
+        })
+        .unwrap_or(false);
     let body = document
         .root
         .child(Ns::W, "body")
         .ok_or_else(|| Error::new(ErrorKind::MissingPart, "the main document has no body"))?;
+    let (running_parts, sections) = load_sections(package, &document, body)?;
 
     let mut reader = Reader {
         part: &document,
@@ -60,14 +76,167 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
         ],
         notes: Vec::new(),
         note_index: HashMap::new(),
+        comment_source: CommentSource::new(comments.as_ref(), comments_extended.as_ref()),
+        referenced_comments: Vec::new(),
+        comment_index: HashMap::new(),
         fields: Vec::new(),
         list_indents: Vec::new(),
+        ends_sections: true,
     };
-    let blocks = reader.blocks(body);
+    let mut blocks = reader.blocks(body);
+    reader.ends_sections = false;
+    let mut running: Vec<Vec<Block>> = running_parts
+        .iter()
+        .map(|part| reader.isolated_blocks(part, &part.root))
+        .collect();
+    let (mut comments, map) = reader.finish_comments();
+    let mut notes = reader.notes;
+    if !map.is_empty() {
+        remap_comment_references(&mut blocks, &map);
+        for note in &mut notes {
+            remap_comment_references(&mut note.blocks, &map);
+        }
+        for blocks in &mut running {
+            remap_comment_references(blocks, &map);
+        }
+        for comment in &mut comments {
+            remap_comment_references(&mut comment.blocks, &map);
+            for reply in &mut comment.replies {
+                remap_comment_references(&mut reply.blocks, &map);
+            }
+        }
+    }
     Ok(Document {
         blocks,
-        notes: reader.notes,
+        notes,
+        comments,
+        running,
+        sections,
+        even_and_odd_headers,
     })
+}
+
+fn load_sections(
+    package: &mut Package<'_>,
+    document: &Part,
+    body: &Element,
+) -> Result<(Vec<Part>, Vec<Section>), Error> {
+    let mut properties = Vec::new();
+    section_properties(body, &mut properties);
+    properties.extend(body.child(Ns::W, "sectPr"));
+    let mut indices: HashMap<String, usize> = HashMap::new();
+    let mut parts: Vec<Part> = Vec::new();
+    let mut sections: Vec<Section> = Vec::new();
+    for section_properties in properties {
+        let mut section = Section {
+            title_page: section_properties
+                .child(Ns::W, "titlePg")
+                .is_some_and(toggle_is_on),
+            ..Section::default()
+        };
+        for reference in section_properties.elements() {
+            let (slots, kind) = match (reference.ns, reference.name.as_str()) {
+                (Ns::W, "headerReference") => (&mut section.headers, PartKind::Header),
+                (Ns::W, "footerReference") => (&mut section.footers, PartKind::Footer),
+                _ => continue,
+            };
+            let slot = match reference.attribute(Ns::W, "type") {
+                None | Some("default") => &mut slots.default,
+                Some("first") => &mut slots.first,
+                Some("even") => &mut slots.even,
+                Some(_) => continue,
+            };
+            if slot.is_some() {
+                continue;
+            }
+            let Some(id) = reference.attribute(Ns::R, "id") else {
+                continue;
+            };
+            let Some(name) = document.part_name(id, kind) else {
+                continue;
+            };
+            let index = match indices.get(&name) {
+                Some(index) => *index,
+                None => {
+                    let Some(part) = package.part_named(&name)? else {
+                        continue;
+                    };
+                    let index = parts.len();
+                    indices.insert(name, index);
+                    parts.push(part);
+                    index
+                }
+            };
+            *slot = Some(index);
+        }
+        if let Some(previous) = sections.last().copied() {
+            section.headers = inherit(section.headers, previous.headers);
+            section.footers = inherit(section.footers, previous.footers);
+        }
+        sections.push(section);
+    }
+    Ok((parts, sections))
+}
+
+fn inherit(slots: Slots, previous: Slots) -> Slots {
+    Slots {
+        default: slots.default.or(previous.default),
+        first: slots.first.or(previous.first),
+        even: slots.even.or(previous.even),
+    }
+}
+
+fn section_properties<'e>(container: &'e Element, found: &mut Vec<&'e Element>) {
+    for element in container.elements() {
+        if element.ns != Ns::W {
+            continue;
+        }
+        match element.name.as_str() {
+            "p" => found.extend(
+                element
+                    .child(Ns::W, "pPr")
+                    .and_then(|properties| properties.child(Ns::W, "sectPr")),
+            ),
+            "sdt" => {
+                if let Some(content) = element.child(Ns::W, "sdtContent") {
+                    section_properties(content, found);
+                }
+            }
+            "customXml" | "ins" | "moveTo" | "smartTag" => section_properties(element, found),
+            _ => {}
+        }
+    }
+}
+
+fn remap_comment_references(blocks: &mut [Block], map: &[Option<usize>]) {
+    for block in blocks {
+        match block {
+            Block::Paragraph(paragraph) => remap_inlines(&mut paragraph.inlines, map),
+            Block::Table(table) => {
+                for cell in table.rows.iter_mut().flat_map(|row| &mut row.cells) {
+                    remap_comment_references(&mut cell.blocks, map);
+                }
+            }
+            Block::PageBreak | Block::SectionEnd => {}
+        }
+    }
+}
+
+fn remap_inlines(inlines: &mut Vec<Inline>, map: &[Option<usize>]) {
+    inlines.retain_mut(|inline| match inline {
+        Inline::CommentRef(index) => match map.get(*index).copied().flatten() {
+            Some(number) => {
+                *index = number;
+                true
+            }
+            None => false,
+        },
+        Inline::Link { inlines, .. } => {
+            remap_inlines(inlines, map);
+            true
+        }
+        _ => true,
+    });
 }
 
 struct NoteSource<'e> {
@@ -96,6 +265,119 @@ impl<'e> NoteSource<'e> {
     }
 }
 
+struct CommentEntry<'e> {
+    element: &'e Element,
+    order: usize,
+    author: String,
+    parent: Option<String>,
+    resolved: bool,
+}
+
+struct CommentSource<'e> {
+    part: Option<&'e Part>,
+    entries: HashMap<String, CommentEntry<'e>>,
+}
+
+impl<'e> CommentSource<'e> {
+    fn new(part: Option<&'e Part>, extended: Option<&Part>) -> Self {
+        let mut extra: HashMap<&str, (Option<&str>, bool)> = HashMap::new();
+        for entry in extended
+            .into_iter()
+            .flat_map(|part| part.root.elements())
+            .filter(|element| element.is(Ns::W15, "commentEx"))
+        {
+            if let Some(para_id) = entry.attribute(Ns::W15, "paraId") {
+                let resolved = matches!(entry.attribute(Ns::W15, "done"), Some("1" | "true"));
+                extra
+                    .entry(para_id)
+                    .or_insert((entry.attribute(Ns::W15, "paraIdParent"), resolved));
+            }
+        }
+        let mut found: Vec<(&str, &'e Element, Option<&str>)> = Vec::new();
+        for comment in part
+            .into_iter()
+            .flat_map(|part| part.root.elements())
+            .filter(|element| element.is(Ns::W, "comment"))
+        {
+            if let Some(id) = comment.attribute(Ns::W, "id") {
+                let para_id = comment
+                    .elements()
+                    .filter(|element| element.is(Ns::W, "p"))
+                    .last()
+                    .and_then(|last| last.attribute(Ns::W14, "paraId"));
+                found.push((id.trim(), comment, para_id));
+            }
+        }
+        let mut id_of_para: HashMap<&str, &str> = HashMap::new();
+        for (id, _, para_id) in &found {
+            if let Some(para_id) = para_id {
+                id_of_para.entry(para_id).or_insert(id);
+            }
+        }
+        let mut entries = HashMap::new();
+        for (order, (id, element, para_id)) in found.iter().enumerate() {
+            let (parent, resolved) = para_id.and_then(|para_id| extra.get(para_id)).map_or(
+                (None, false),
+                |(parent, resolved)| {
+                    (
+                        parent
+                            .and_then(|parent| id_of_para.get(parent))
+                            .filter(|parent| *parent != id)
+                            .map(|parent| (*parent).to_string()),
+                        *resolved,
+                    )
+                },
+            );
+            entries
+                .entry((*id).to_string())
+                .or_insert_with(|| CommentEntry {
+                    element,
+                    order,
+                    author: element
+                        .attribute(Ns::W, "author")
+                        .unwrap_or_default()
+                        .to_string(),
+                    parent,
+                    resolved,
+                });
+        }
+        Self { part, entries }
+    }
+}
+
+fn topmost_referenced<'a>(
+    id: &'a str,
+    entries: &'a HashMap<String, CommentEntry<'_>>,
+    referenced: &HashMap<String, usize>,
+    tops: &mut HashMap<&'a str, Option<usize>>,
+) -> Option<usize> {
+    let mut path: Vec<&'a str> = Vec::new();
+    let mut on_path: HashSet<&'a str> = HashSet::new();
+    let mut above = None;
+    let mut current = Some(id);
+    while let Some(id) = current {
+        if let Some(known) = tops.get(id) {
+            above = *known;
+            break;
+        }
+        if !on_path.insert(id) {
+            break;
+        }
+        path.push(id);
+        current = entries.get(id).and_then(|entry| entry.parent.as_deref());
+    }
+    for id in path.into_iter().rev() {
+        above = above.or_else(|| referenced.get(id).copied());
+        tops.insert(id, above);
+    }
+    above
+}
+
+struct ReferencedComment {
+    id: String,
+    blocks: Vec<Block>,
+}
+
 struct Reader<'r, 'e> {
     part: &'e Part,
     styles: &'r Styles,
@@ -104,8 +386,12 @@ struct Reader<'r, 'e> {
     note_sources: [NoteSource<'e>; 2],
     notes: Vec<Note>,
     note_index: HashMap<(NoteKind, String), usize>,
+    comment_source: CommentSource<'e>,
+    referenced_comments: Vec<ReferencedComment>,
+    comment_index: HashMap<String, usize>,
     fields: Vec<Field>,
     list_indents: Vec<i64>,
+    ends_sections: bool,
 }
 
 struct Field {
@@ -194,11 +480,13 @@ impl<'e> Reader<'_, 'e> {
         split_at_page_breaks(role, content.pieces, blocks);
         blocks.extend(content.floating);
 
-        if properties
-            .and_then(|properties| properties.child(Ns::W, "sectPr"))
-            .is_some_and(starts_a_new_page)
-        {
-            blocks.push(Block::PageBreak);
+        if let Some(section) = properties.and_then(|properties| properties.child(Ns::W, "sectPr")) {
+            if self.ends_sections {
+                blocks.push(Block::SectionEnd);
+            }
+            if starts_a_new_page(section) {
+                blocks.push(Block::PageBreak);
+            }
         }
     }
 
@@ -306,6 +594,7 @@ impl<'e> Reader<'_, 'e> {
                 (Ns::W, "endnoteReference") => {
                     self.note_reference(NoteKind::Endnote, element, content)
                 }
+                (Ns::W, "commentReference") => self.comment_reference(element, content),
                 (Ns::W, "fldChar") => self.field_char(element, content),
                 (Ns::W, "instrText") => {
                     if let Some(field) = self.fields.last_mut()
@@ -365,9 +654,12 @@ impl<'e> Reader<'_, 'e> {
     }
 
     fn simple_field(&mut self, field: &'e Element, style: TextStyle, content: &mut Content) {
-        let target = field
-            .attribute(Ns::W, "instr")
-            .and_then(hyperlink_instruction);
+        let instruction = field.attribute(Ns::W, "instr");
+        if let Some(inline) = instruction.and_then(page_field) {
+            content.push(&mut self.fields, Piece::Inline(inline));
+            return;
+        }
+        let target = instruction.and_then(hyperlink_instruction);
         let mut inner = Content::default();
         let outer_fields = mem::take(&mut self.fields);
         self.inlines(field, style, &mut inner);
@@ -415,6 +707,10 @@ impl<'e> Reader<'_, 'e> {
             }
             Some("end") => {
                 if let Some(field) = self.fields.pop() {
+                    if let Some(inline) = page_field(&field.instruction) {
+                        content.push(&mut self.fields, Piece::Inline(inline));
+                        return;
+                    }
                     let target = hyperlink_instruction(&field.instruction);
                     self.wrap_link(target, field.pieces, content);
                 }
@@ -463,6 +759,90 @@ impl<'e> Reader<'_, 'e> {
         content.push(&mut self.fields, Piece::Inline(Inline::NoteRef(index)));
     }
 
+    fn comment_reference(&mut self, reference: &Element, content: &mut Content) {
+        let Some(id) = reference.attribute(Ns::W, "id").map(str::trim) else {
+            return;
+        };
+        let index = match self.comment_index.get(id) {
+            Some(index) => *index,
+            None => {
+                let Some((part, element)) = self.comment_source.part.zip(
+                    self.comment_source
+                        .entries
+                        .get(id)
+                        .map(|entry| entry.element),
+                ) else {
+                    return;
+                };
+                let index = self.referenced_comments.len();
+                self.comment_index.insert(id.to_string(), index);
+                self.referenced_comments.push(ReferencedComment {
+                    id: id.to_string(),
+                    blocks: Vec::new(),
+                });
+                let blocks = self.isolated_blocks(part, element);
+                if let Some(slot) = self.referenced_comments.get_mut(index) {
+                    slot.blocks = blocks;
+                }
+                index
+            }
+        };
+        content.push(&mut self.fields, Piece::Inline(Inline::CommentRef(index)));
+    }
+
+    fn finish_comments(&mut self) -> (Vec<Comment>, Vec<Option<usize>>) {
+        let entries = &self.comment_source.entries;
+        let referenced = mem::take(&mut self.referenced_comments);
+        let mut tops: HashMap<&str, Option<usize>> = HashMap::new();
+        let settled: Vec<usize> = referenced
+            .iter()
+            .enumerate()
+            .map(|(index, comment)| {
+                topmost_referenced(&comment.id, entries, &self.comment_index, &mut tops)
+                    .unwrap_or(index)
+            })
+            .collect();
+        let mut comments: Vec<Comment> = Vec::new();
+        let mut map: Vec<Option<usize>> = vec![None; referenced.len()];
+        let mut replies: HashMap<usize, Vec<(usize, Reply)>> = HashMap::new();
+        for (index, (comment, owner)) in referenced.into_iter().zip(&settled).enumerate() {
+            let Some(entry) = entries.get(&comment.id) else {
+                continue;
+            };
+            if *owner == index {
+                if let Some(slot) = map.get_mut(index) {
+                    *slot = Some(comments.len());
+                }
+                comments.push(Comment {
+                    author: entry.author.clone(),
+                    blocks: comment.blocks,
+                    resolved: entry.resolved,
+                    replies: Vec::new(),
+                });
+            } else {
+                replies.entry(*owner).or_default().push((
+                    entry.order,
+                    Reply {
+                        author: entry.author.clone(),
+                        blocks: comment.blocks,
+                    },
+                ));
+            }
+        }
+        for (owner, mut found) in replies {
+            found.sort_by_key(|(order, _)| *order);
+            let slot = map
+                .get(owner)
+                .copied()
+                .flatten()
+                .and_then(|number| comments.get_mut(number));
+            if let Some(comment) = slot {
+                comment.replies = found.into_iter().map(|(_, reply)| reply).collect();
+            }
+        }
+        (comments, map)
+    }
+
     fn picture(&mut self, element: &'e Element, content: &mut Content) {
         let images = if element.is(Ns::W, "drawing") {
             drawing_images(self.part, element)
@@ -488,7 +868,9 @@ impl<'e> Reader<'_, 'e> {
         let outer_fields = mem::take(&mut self.fields);
         let outer_lists = mem::take(&mut self.list_indents);
         let outer_part = mem::replace(&mut self.part, part);
+        let outer_ends = mem::replace(&mut self.ends_sections, false);
         let blocks = self.blocks(container);
+        self.ends_sections = outer_ends;
         self.part = outer_part;
         self.fields = outer_fields;
         self.list_indents = outer_lists;
@@ -638,8 +1020,12 @@ fn has_text(inlines: &[Inline]) -> bool {
     inlines.iter().any(|inline| match inline {
         Inline::Text { text, .. } => !text.trim().is_empty(),
         Inline::Link { inlines, .. } => has_text(inlines),
-        Inline::NoteRef(_) | Inline::Image { .. } => true,
-        _ => false,
+        Inline::NoteRef(_)
+        | Inline::CommentRef(_)
+        | Inline::PageNumber
+        | Inline::PageCount
+        | Inline::Image { .. } => true,
+        Inline::LineBreak => false,
     })
 }
 
@@ -877,6 +1263,17 @@ fn symbol(element: &Element) -> Option<char> {
         return None;
     }
     char::from_u32(code)
+}
+
+fn page_field(instruction: &str) -> Option<Inline> {
+    let word = instruction.split_whitespace().next()?;
+    if word.eq_ignore_ascii_case("PAGE") {
+        Some(Inline::PageNumber)
+    } else if word.eq_ignore_ascii_case("NUMPAGES") {
+        Some(Inline::PageCount)
+    } else {
+        None
+    }
 }
 
 fn hyperlink_instruction(instruction: &str) -> Option<String> {

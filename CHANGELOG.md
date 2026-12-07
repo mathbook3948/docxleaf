@@ -6,6 +6,8 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ### Added
 
+- Headers and footers appear at the top and bottom of every page, chosen per section, first page, and even page as Word chooses them, and `PAGE` and `NUMPAGES` fields show live page numbers.
+- Comments appear as `[^cN]` footnotes with their author, replies, and resolved state.
 - Pictures, charts, and shapes are read as images with their alternative text and, for a picture, its part name or URL, and render as Markdown images. Every picture in a group is kept, and decorative pictures are left out.
 
 ### Changed
