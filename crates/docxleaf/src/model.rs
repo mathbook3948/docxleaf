@@ -1,24 +1,22 @@
 /// A parsed DOCX file: the blocks of its main body, then its footnotes and endnotes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct Document {
+pub(crate) struct Document {
     /// The body in reading order.
-    pub blocks: Vec<Block>,
+    pub(crate) blocks: Vec<Block>,
     /// The footnotes and endnotes that the body refers to, in the order of their first reference.
-    pub notes: Vec<Note>,
+    pub(crate) notes: Vec<Note>,
 }
 
 impl Document {
     /// Renders the document as CommonMark with GitHub tables and footnotes.
-    pub fn to_markdown(&self) -> String {
+    pub(crate) fn to_markdown(&self) -> String {
         crate::markdown::render(self)
     }
 }
 
 /// A block of the body, a table cell, or a note.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum Block {
+pub(crate) enum Block {
     /// A paragraph, heading, or list item.
     Paragraph(Paragraph),
     /// A table.
@@ -30,18 +28,16 @@ pub enum Block {
 
 /// A paragraph and the role its style or numbering gives it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct Paragraph {
+pub(crate) struct Paragraph {
     /// What the paragraph is.
-    pub role: Role,
+    pub(crate) role: Role,
     /// Its content.
-    pub inlines: Vec<Inline>,
+    pub(crate) inlines: Vec<Inline>,
 }
 
 /// What a paragraph is.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum Role {
+pub(crate) enum Role {
     /// Body text.
     Body,
     /// The document's title, from the `Title` style.
@@ -59,8 +55,7 @@ pub enum Role {
 
 /// The marker that Word shows before a list item.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum Marker {
+pub(crate) enum Marker {
     /// A bullet.
     Bullet,
     /// A plain decimal number followed by a period, such as `3.`.
@@ -71,39 +66,35 @@ pub enum Marker {
 
 /// A table, row by row.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct Table {
+pub(crate) struct Table {
     /// The rows from the top.
-    pub rows: Vec<Row>,
+    pub(crate) rows: Vec<Row>,
 }
 
 /// A table row.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct Row {
+pub(crate) struct Row {
     /// The cells that start in this row, in grid order from the left. A grid slot that a cell
     /// from a row above covers through [`Cell::rows`] has no cell in this row.
-    pub cells: Vec<Cell>,
+    pub(crate) cells: Vec<Cell>,
 }
 
 /// A table cell.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct Cell {
+pub(crate) struct Cell {
     /// The content, shown in every grid slot the cell covers.
-    pub blocks: Vec<Block>,
+    pub(crate) blocks: Vec<Block>,
     /// The grid columns the cell spans from its own first slot, at least 1, like HTML `colspan`.
-    pub columns: u32,
+    pub(crate) columns: u32,
     /// The rows the cell spans from the row that holds it, at least 1, like HTML `rowspan`. A
     /// cell that continues a vertical merge is not in [`Row::cells`]: the cell that starts the
     /// merge counts it here.
-    pub rows: u32,
+    pub(crate) rows: u32,
 }
 
 /// Inline content of a paragraph.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum Inline {
+pub(crate) enum Inline {
     /// A run of text in one style.
     Text {
         /// The text.
@@ -134,30 +125,27 @@ pub enum Inline {
 
 /// The emphasis of a run of text.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct TextStyle {
+pub(crate) struct TextStyle {
     /// Bold.
-    pub bold: bool,
+    pub(crate) bold: bool,
     /// Italic.
-    pub italic: bool,
+    pub(crate) italic: bool,
     /// Struck through.
-    pub strike: bool,
+    pub(crate) strike: bool,
 }
 
 /// A footnote or endnote.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct Note {
+pub(crate) struct Note {
     /// Footnote or endnote.
-    pub kind: NoteKind,
+    pub(crate) kind: NoteKind,
     /// Its content.
-    pub blocks: Vec<Block>,
+    pub(crate) blocks: Vec<Block>,
 }
 
 /// Which kind of note a [`Note`] is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum NoteKind {
+pub(crate) enum NoteKind {
     /// A note at the foot of a page.
     Footnote,
     /// A note at the end of the document or section.

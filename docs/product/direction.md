@@ -11,7 +11,8 @@ Programs that read Word documents for their content, such as search indexers and
 - docxleaf is a library crate that reads a DOCX file and returns its content as Markdown.
 - The Markdown keeps the document's headings, paragraphs, lists with their numbering, tables, links, emphasis, and footnotes and endnotes, in reading order.
 - Where the file records a page boundary, the Markdown carries a page marker.
-- The parsed document is also public as a typed model, so a host can walk the structure instead of the Markdown.
+- The public API holds only what turning a document into Markdown needs: the input bytes, the Markdown output, the limits, and the error with its kind.
+- The document model stays internal, and an item becomes public only once a real caller needs it.
 - It reads and never writes or edits a DOCX file.
 - docxleaf is written from the ECMA-376 specification in pure Rust, with no office library underneath.
 - All code is written fresh for docxleaf, and nothing is translated or copied from another implementation, whatever its language or license.

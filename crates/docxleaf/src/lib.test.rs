@@ -46,22 +46,22 @@ fn the_sample_reads() {
 fn every_damaged_byte_of_each_part_fails_or_reads_without_panicking() {
     for at in 0..BODY.len() {
         if let Some(body) = damaged(BODY, at) {
-            let _ = read(&docx_with(&body, &parts(STYLES, NUMBERING, FOOTNOTES)));
+            let _ = to_markdown(&docx_with(&body, &parts(STYLES, NUMBERING, FOOTNOTES)));
         }
     }
     for at in 0..STYLES.len() {
         if let Some(styles) = damaged(STYLES, at) {
-            let _ = read(&docx_with(BODY, &parts(&styles, NUMBERING, FOOTNOTES)));
+            let _ = to_markdown(&docx_with(BODY, &parts(&styles, NUMBERING, FOOTNOTES)));
         }
     }
     for at in 0..NUMBERING.len() {
         if let Some(numbering) = damaged(NUMBERING, at) {
-            let _ = read(&docx_with(BODY, &parts(STYLES, &numbering, FOOTNOTES)));
+            let _ = to_markdown(&docx_with(BODY, &parts(STYLES, &numbering, FOOTNOTES)));
         }
     }
     for at in 0..FOOTNOTES.len() {
         if let Some(footnotes) = damaged(FOOTNOTES, at) {
-            let _ = read(&docx_with(BODY, &parts(STYLES, NUMBERING, &footnotes)));
+            let _ = to_markdown(&docx_with(BODY, &parts(STYLES, NUMBERING, &footnotes)));
         }
     }
 }
@@ -72,10 +72,10 @@ fn every_flipped_byte_of_the_archive_fails_or_reads_without_panicking() {
     for at in 0..bytes.len() {
         let mut flipped = bytes.clone();
         flipped[at] ^= 0xFF;
-        let _ = read(&flipped);
+        let _ = to_markdown(&flipped);
     }
     for length in 0..bytes.len() {
-        let _ = read(&bytes[..length]);
+        let _ = to_markdown(&bytes[..length]);
     }
 }
 
@@ -88,7 +88,7 @@ fn limits_bound_the_parts_read() {
     };
 
     assert_eq!(
-        read_with(&bytes, &limits).unwrap_err().kind(),
+        to_markdown_with(&bytes, &limits).unwrap_err().kind(),
         ErrorKind::LimitExceeded
     );
 }
@@ -101,9 +101,9 @@ fn the_tree_budget_bounds_a_whole_read() {
         ..Limits::default()
     };
 
-    assert!(read(&bytes).is_ok());
+    assert!(to_markdown(&bytes).is_ok());
     assert_eq!(
-        read_with(&bytes, &limits).unwrap_err().kind(),
+        to_markdown_with(&bytes, &limits).unwrap_err().kind(),
         ErrorKind::LimitExceeded
     );
 }

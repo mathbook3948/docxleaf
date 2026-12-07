@@ -2,7 +2,17 @@
 ///
 /// A file that passes a bound fails with [`ErrorKind::LimitExceeded`](crate::ErrorKind::LimitExceeded)
 /// rather than taking more.
+///
+/// Start from [`Limits::default`] and change the fields you need, so that a bound added later
+/// keeps its default:
+///
+/// ```
+/// let mut limits = docxleaf::Limits::default();
+/// limits.max_part_bytes = 64 * 1024 * 1024;
+/// # let _ = limits;
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Limits {
     /// The most entries the ZIP archive may list.
     pub max_entries: usize,
