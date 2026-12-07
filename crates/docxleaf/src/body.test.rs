@@ -548,3 +548,87 @@ fn an_image_only_paragraph_after_a_page_break_keeps_its_place() {
         "<!-- page 1 -->\n\none\n\n<!-- page 2 -->\n\n![Second page](word/media/image1.png)\n"
     );
 }
+
+const PICTURE_NS: &str = r#"xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" xmlns:adec="http://schemas.microsoft.com/office/drawing/2017/decorative""#;
+
+fn member(properties: &str, marks: &str, target: &str) -> String {
+    format!(
+        r#"<pic:pic {PICTURE_NS}><pic:nvPicPr><pic:cNvPr id="2" name="p"{properties}>{marks}</pic:cNvPr></pic:nvPicPr><pic:blipFill><a:blip r:embed="{target}"/></pic:blipFill></pic:pic>"#
+    )
+}
+
+fn decorative_mark(value: &str) -> String {
+    format!(
+        r#"<a:extLst><a:ext uri="{{C183D7F6-B498-43B3-948B-1728B52AA6E4}}"><adec:decorative {PICTURE_NS} val="{value}"/></a:ext></a:extLst>"#
+    )
+}
+
+#[test]
+fn a_decorative_picture_is_dropped_but_its_text_stays() {
+    let body = format!(
+        r#"<w:p><w:r><w:t>a</w:t><w:drawing {DRAWING_NS}><wp:inline><wp:docPr id="1" name="x" descr="Swirl">{}</wp:docPr>{}</wp:inline></w:drawing><w:t>b</w:t></w:r></w:p>"#,
+        decorative_mark("1"),
+        blip(r#"r:embed="rIdImg""#),
+    );
+
+    assert_eq!(markdown_with(&body, &[("rels", &image_rels())]), "ab\n");
+}
+
+#[test]
+fn a_picture_marked_not_decorative_stays() {
+    let body = format!(
+        r#"<w:p><w:r><w:drawing {DRAWING_NS}><wp:inline><wp:docPr id="1" name="x" descr="Swirl">{}</wp:docPr>{}</wp:inline></w:drawing></w:r></w:p>"#,
+        decorative_mark("0"),
+        blip(r#"r:embed="rIdImg""#),
+    );
+
+    assert_eq!(
+        markdown_with(&body, &[("rels", &image_rels())]),
+        "![Swirl](word/media/image1.png)\n"
+    );
+}
+
+#[test]
+fn every_picture_in_a_group_is_kept_with_its_own_description() {
+    let group = format!(
+        r#"<a:graphic><a:graphicData><wpg:wgp {PICTURE_NS}>{}{}{}</wpg:wgp></a:graphicData></a:graphic>"#,
+        member(r#" descr="Left""#, "", "rIdImg"),
+        member("", "", "rIdExt"),
+        member(r#" descr="Border""#, &decorative_mark("true"), "rIdImg"),
+    );
+    let body = run_of(&drawing("anchor", r#" descr="Diagram""#, &group));
+
+    assert_eq!(
+        markdown_with(&body, &[("rels", &image_rels())]),
+        "![Left](word/media/image1.png)![Diagram](https://example.com/p.png)\n"
+    );
+}
+
+#[test]
+fn a_single_picture_without_a_drawing_description_uses_its_own() {
+    let body = run_of(&drawing(
+        "inline",
+        "",
+        &format!(
+            "<a:graphic><a:graphicData>{}</a:graphicData></a:graphic>",
+            member(r#" descr="Inner""#, "", "rIdImg")
+        ),
+    ));
+
+    assert_eq!(
+        markdown_with(&body, &[("rels", &image_rels())]),
+        "![Inner](word/media/image1.png)\n"
+    );
+}
+
+#[test]
+fn every_vml_picture_in_a_group_is_kept() {
+    let body = format!(
+        r#"<w:p><w:r><w:pict {VML_NS}><v:group><v:shape alt="One"><v:imagedata r:id="rIdImg"/></v:shape><v:shape><v:imagedata r:id="rIdExt" o:title="Two"/></v:shape></v:group></w:pict></w:r></w:p>"#
+    );
+
+    assert_eq!(
+        markdown_with(&body, &[("rels", &image_rels())]),
+        "![One](word/media/image1.png)![Two](https://example.com/p.png)\n"
+    );
+}

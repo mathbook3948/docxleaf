@@ -6,7 +6,7 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ### Added
 
-- Pictures, charts, and shapes are read as images with their alternative text and, for a picture, its part name or URL, and render as Markdown images.
+- Pictures, charts, and shapes are read as images with their alternative text and, for a picture, its part name or URL, and render as Markdown images. Every picture in a group is kept, and decorative pictures are left out.
 
 ### Fixed
 

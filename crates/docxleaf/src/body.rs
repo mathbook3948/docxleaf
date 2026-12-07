@@ -463,12 +463,12 @@ impl<'e> Reader<'_, 'e> {
     }
 
     fn picture(&mut self, element: &'e Element, content: &mut Content) {
-        let image = if element.is(Ns::W, "drawing") {
-            drawing_image(self.part, element)
+        let images = if element.is(Ns::W, "drawing") {
+            drawing_images(self.part, element)
         } else {
-            vml_image(self.part, element)
+            vml_images(self.part, element)
         };
-        if let Some(image) = image {
+        for image in images {
             content.push(&mut self.fields, Piece::Inline(image));
         }
         self.text_boxes(element, content);
@@ -676,42 +676,117 @@ fn non_empty(text: &str) -> Option<String> {
     (!trimmed.is_empty()).then(|| trimmed.to_string())
 }
 
-fn drawing_image(part: &Part, drawing: &Element) -> Option<Inline> {
-    let alt = descendant(drawing, &|element| element.is(Ns::Wp, "docPr"))
-        .and_then(|properties| {
-            let attribute = |name| properties.attribute(Ns::None, name).and_then(non_empty);
-            attribute("descr").or_else(|| attribute("title"))
-        })
-        .unwrap_or_default();
-    let target = descendant(drawing, &|element| element.is(Ns::A, "blip")).and_then(|blip| {
+fn drawing_images(part: &Part, drawing: &Element) -> Vec<Inline> {
+    let properties = descendant(drawing, &|element| element.is(Ns::Wp, "docPr"));
+    if properties.is_some_and(is_decorative) {
+        return Vec::new();
+    }
+    let drawing_alt = properties.and_then(alt_of).unwrap_or_default();
+    let mut pictures = Vec::new();
+    collect_pictures(drawing, None, &mut pictures);
+    let target = |blip: &Element| {
         let id = |name| blip.attribute(Ns::R, name);
         id("embed")
             .or_else(|| id("link"))
             .and_then(|id| part.image(id))
-    });
-    image(alt, target)
+    };
+    match pictures.as_slice() {
+        [] => image(drawing_alt, None).into_iter().collect(),
+        [(own_alt, blip)] => {
+            let alt = if drawing_alt.is_empty() {
+                own_alt.clone().unwrap_or_default()
+            } else {
+                drawing_alt
+            };
+            image(alt, target(blip)).into_iter().collect()
+        }
+        several => several
+            .iter()
+            .filter_map(|(own_alt, blip)| {
+                let alt = own_alt.clone().unwrap_or_else(|| drawing_alt.clone());
+                image(alt, target(blip))
+            })
+            .collect(),
+    }
 }
 
-fn vml_image(part: &Part, picture: &Element) -> Option<Inline> {
-    let imagedata = descendant(picture, &|element| element.is(Ns::Vml, "imagedata"));
-    let alt = descendant(picture, &|element| {
-        element.ns == Ns::Vml
-            && element
-                .attribute(Ns::None, "alt")
-                .is_some_and(|alt| !alt.trim().is_empty())
+fn collect_pictures<'e>(
+    element: &'e Element,
+    inherited: Option<&str>,
+    pictures: &mut Vec<(Option<String>, &'e Element)>,
+) {
+    let own = shape_properties(element);
+    if own.is_some_and(is_decorative) {
+        return;
+    }
+    let own_alt = own.and_then(alt_of);
+    let alt = own_alt.as_deref().or(inherited);
+    for child in element.elements() {
+        if child.is(Ns::A, "blip") {
+            pictures.push((alt.map(str::to_string), child));
+        } else {
+            collect_pictures(child, alt, pictures);
+        }
+    }
+}
+
+fn shape_properties(element: &Element) -> Option<&Element> {
+    element.elements().find_map(|child| {
+        if child.name == "cNvPr" {
+            Some(child)
+        } else if child.name.starts_with("nv") {
+            child.elements().find(|inner| inner.name == "cNvPr")
+        } else {
+            None
+        }
     })
-    .and_then(|shape| shape.attribute(Ns::None, "alt"))
-    .and_then(non_empty)
-    .or_else(|| {
-        imagedata
-            .and_then(|data| data.attribute(Ns::Office, "title"))
+}
+
+fn alt_of(properties: &Element) -> Option<String> {
+    let attribute = |name| properties.attribute(Ns::None, name).and_then(non_empty);
+    attribute("descr").or_else(|| attribute("title"))
+}
+
+fn is_decorative(properties: &Element) -> bool {
+    descendant(properties, &|element| element.name == "decorative").is_some_and(|mark| {
+        matches!(
+            mark.attribute(Ns::None, "val").map(str::trim),
+            Some("1" | "true")
+        )
+    })
+}
+
+fn vml_images(part: &Part, picture: &Element) -> Vec<Inline> {
+    let mut shapes = Vec::new();
+    collect_vml_pictures(picture, &mut shapes);
+    if shapes.is_empty() {
+        let alt = descendant(picture, &|element| element.ns == Ns::Vml)
+            .and_then(|shape| shape.attribute(Ns::None, "alt"))
             .and_then(non_empty)
-    })
-    .unwrap_or_default();
-    let target = imagedata
-        .and_then(|data| data.attribute(Ns::R, "id"))
-        .and_then(|id| part.image(id));
-    image(alt, target)
+            .unwrap_or_default();
+        return image(alt, None).into_iter().collect();
+    }
+    shapes
+        .into_iter()
+        .filter_map(|(shape, data)| {
+            let alt = shape
+                .attribute(Ns::None, "alt")
+                .and_then(non_empty)
+                .or_else(|| data.attribute(Ns::Office, "title").and_then(non_empty))
+                .unwrap_or_default();
+            let target = data.attribute(Ns::R, "id").and_then(|id| part.image(id));
+            image(alt, target)
+        })
+        .collect()
+}
+
+fn collect_vml_pictures<'e>(element: &'e Element, shapes: &mut Vec<(&'e Element, &'e Element)>) {
+    for child in element.elements() {
+        match child.child(Ns::Vml, "imagedata") {
+            Some(data) if child.ns == Ns::Vml => shapes.push((child, data)),
+            _ => collect_vml_pictures(child, shapes),
+        }
+    }
 }
 
 fn image(alt: String, target: Option<String>) -> Option<Inline> {
