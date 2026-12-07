@@ -10,6 +10,11 @@ pub struct Limits {
     pub max_part_bytes: u64,
     /// The most bytes all the parts read may decompress to together.
     pub max_total_bytes: u64,
+    /// The most bytes the parsed XML of all the parts read may hold in memory together, counted
+    /// as the size of each element, attribute, and text node with its strings.
+    ///
+    /// The document model and its Markdown are built from that XML, so their size follows it.
+    pub max_tree_bytes: u64,
     /// The deepest an XML element may nest.
     pub max_depth: usize,
 }
@@ -20,6 +25,7 @@ impl Default for Limits {
             max_entries: 10_000,
             max_part_bytes: 256 * 1024 * 1024,
             max_total_bytes: 512 * 1024 * 1024,
+            max_tree_bytes: 1024 * 1024 * 1024,
             max_depth: 256,
         }
     }

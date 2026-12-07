@@ -1,5 +1,10 @@
 use miniz_oxide::deflate::compress_to_vec;
 
+use crate::error::Error;
+use crate::limits::Limits;
+use crate::xml::Element;
+use crate::xml::TreeBudget;
+use crate::xml::parse_within;
 use crate::zip::crc32;
 
 pub(crate) const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -123,4 +128,8 @@ fn build(entries: &[(&str, &[u8])], deflate: bool) -> Vec<u8> {
     archive.extend_from_slice(&central_offset.to_le_bytes());
     archive.extend_from_slice(&0u16.to_le_bytes());
     archive
+}
+
+pub(crate) fn parse_xml(bytes: &[u8], limits: &Limits) -> Result<Element, Error> {
+    parse_within(bytes, limits, &mut TreeBudget::new(limits))
 }

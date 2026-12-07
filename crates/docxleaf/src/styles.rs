@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use crate::model::Role;
 use crate::model::TextStyle;
 use crate::xml::Element;
 use crate::xml::Ns;
@@ -13,7 +14,7 @@ pub(crate) struct Styles {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ParagraphFacts {
-    pub(crate) heading: Option<u8>,
+    pub(crate) heading: Option<Role>,
     pub(crate) numbering: Option<NumberingRef>,
 }
 
@@ -82,26 +83,30 @@ impl StyleDef {
         def
     }
 
-    fn heading_decision(&self) -> Option<Option<u8>> {
-        if let Some(level) = self.name.as_deref().and_then(heading_level_of_name) {
-            return Some(Some(level));
+    fn heading_decision(&self) -> Option<Option<Role>> {
+        if let Some(role) = self.name.as_deref().and_then(heading_of_name) {
+            return Some(Some(role));
         }
         match self.outline_level? {
-            level @ 0..=8 => Some(Some(u8::try_from(level.saturating_add(1).min(6)).ok()?)),
+            level @ 0..=8 => Some(Some(Role::Heading(
+                u8::try_from(level.saturating_add(1).min(6)).ok()?,
+            ))),
             9 => Some(None),
             _ => None,
         }
     }
 }
 
-fn heading_level_of_name(name: &str) -> Option<u8> {
+fn heading_of_name(name: &str) -> Option<Role> {
     let lowered = name.trim().to_lowercase();
     if lowered == "title" {
-        return Some(1);
+        return Some(Role::Title);
     }
     let number = lowered.strip_prefix("heading")?.trim_start();
     let level: u8 = number.parse().ok()?;
-    (1..=9).contains(&level).then_some(level.min(6))
+    (1..=9)
+        .contains(&level)
+        .then_some(Role::Heading(level.min(6)))
 }
 
 impl Styles {

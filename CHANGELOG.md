@@ -7,9 +7,9 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 ### Added
 
 - `read`, `read_with`, and `to_markdown` read a DOCX file into a `Document` and render it as CommonMark with GitHub tables and footnotes.
-- Headings come from heading and title styles and outline levels, list items carry the number or bullet Word shows, and list nesting follows indentation.
+- Headings come from heading styles and outline levels, a `Title` paragraph becomes the top heading above them, list items carry the number or bullet Word shows, and list nesting follows indentation.
 - Tables keep horizontal spans and vertical merges, and a cell keeps its paragraphs and lists.
 - Hyperlinks, bookmarks, emphasis, line breaks, tabs, symbols, equations as text, text boxes, content controls, and inserted text are read, and deleted text, hidden text, and field codes are left out.
 - Footnotes and endnotes are numbered in the order the body first refers to them.
-- A page break, a section that starts a new page, or a page boundary that Word recorded adds a page marker.
-- `Limits` bounds the ZIP entries, the decompressed bytes per part and in total, and the XML nesting, and a password-protected or legacy `.doc` file fails with `ErrorKind::CompoundFile`.
+- A page break, a section that starts a new page, or a page boundary that Word recorded starts a new page, and once a document has a second page each page starts with a page marker.
+- `Limits` bounds the ZIP entries, the decompressed bytes per part and in total, the memory the parsed XML holds, and the XML nesting, and a password-protected or legacy `.doc` file fails with `ErrorKind::CompoundFile`.

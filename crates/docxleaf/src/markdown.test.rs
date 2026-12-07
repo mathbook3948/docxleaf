@@ -241,7 +241,7 @@ fn page_breaks_number_pages_that_hold_content() {
     ];
     assert_eq!(
         render_blocks(blocks),
-        "a\n\n<!-- page 2 -->\n\nb\n\n<!-- page 3 -->\n\nc\n"
+        "<!-- page 1 -->\n\na\n\n<!-- page 2 -->\n\nb\n\n<!-- page 3 -->\n\nc\n"
     );
 }
 
@@ -252,7 +252,10 @@ fn page_marker_separates_list_items() {
         Block::PageBreak,
         item(0, Marker::Bullet, "b"),
     ];
-    assert_eq!(render_blocks(blocks), "- a\n\n<!-- page 2 -->\n\n- b\n");
+    assert_eq!(
+        render_blocks(blocks),
+        "<!-- page 1 -->\n\n- a\n\n<!-- page 2 -->\n\n- b\n"
+    );
 }
 
 #[test]
@@ -667,7 +670,7 @@ fn full_document_mixing_everything() {
     let italic = style(false, true, false);
     let document = Document {
         blocks: vec![
-            heading(1, "Title"),
+            paragraph(Role::Title, vec![plain("Title")]),
             body_of(vec![
                 plain("Some "),
                 styled("bold", bold),
@@ -694,6 +697,8 @@ fn full_document_mixing_everything() {
         notes: vec![note(vec![body("Note text"), body("more")])],
     };
     let expected = [
+        "<!-- page 1 -->",
+        "",
         "# Title",
         "",
         "Some **bold** and *italic* text[^1] see [here](<https://x.y/a b>)\\",
@@ -704,7 +709,7 @@ fn full_document_mixing_everything() {
         "",
         "<!-- page 2 -->",
         "",
-        "## Second",
+        "### Second",
         "",
         "| h1 | h2 |",
         "| --- | --- |",
@@ -727,4 +732,29 @@ fn a_skipped_depth_nests_under_the_parent_content_column() {
         item(1, Marker::Bullet, "mid"),
     ];
     assert_eq!(render_blocks(blocks), "10. ten\n    - deep\n    - mid\n");
+}
+
+#[test]
+fn a_title_is_the_top_heading_and_moves_headings_down_one_level() {
+    let blocks = vec![
+        paragraph(Role::Title, vec![plain("Report")]),
+        heading(1, "Part"),
+        heading(6, "Leaf"),
+    ];
+    assert_eq!(
+        render_blocks(blocks),
+        "# Report\n\n## Part\n\n###### Leaf\n"
+    );
+}
+
+#[test]
+fn headings_keep_their_level_without_a_title() {
+    let blocks = vec![heading(1, "Part"), heading(2, "Section")];
+    assert_eq!(render_blocks(blocks), "# Part\n\n## Section\n");
+}
+
+#[test]
+fn a_document_without_page_boundaries_has_no_page_markers() {
+    let blocks = vec![body("a"), Block::PageBreak];
+    assert_eq!(render_blocks(blocks), "a\n");
 }

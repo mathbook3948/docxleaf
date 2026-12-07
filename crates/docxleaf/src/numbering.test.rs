@@ -5,12 +5,12 @@ const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
 fn root(body: &str) -> Element {
     let xml = format!(r#"<w:numbering xmlns:w="{W}">{body}</w:numbering>"#);
-    crate::xml::parse(xml.as_bytes(), &Limits::default()).unwrap()
+    crate::fixture::parse_xml(xml.as_bytes(), &Limits::default()).unwrap()
 }
 
 fn styles(body: &str) -> Styles {
     let xml = format!(r#"<w:styles xmlns:w="{W}">{body}</w:styles>"#);
-    Styles::parse(&crate::xml::parse(xml.as_bytes(), &Limits::default()).unwrap())
+    Styles::parse(&crate::fixture::parse_xml(xml.as_bytes(), &Limits::default()).unwrap())
 }
 
 fn numbering(body: &str) -> Numbering {

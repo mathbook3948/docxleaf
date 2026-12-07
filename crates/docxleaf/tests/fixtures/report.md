@@ -1,6 +1,8 @@
+<!-- page 1 -->
+
 # Quarterly report
 
-# Summary
+## Summary
 
 Revenue grew **12%** while costs *fell*.
 
@@ -17,6 +19,6 @@ Revenue grew **12%** while costs *fell*.
 
 <!-- page 2 -->
 
-## Details
+### Details
 
 한글 문단과 special \*chars\* \[x\].

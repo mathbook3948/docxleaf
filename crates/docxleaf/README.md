@@ -20,7 +20,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 `docxleaf::read` returns the parsed `Document` instead, a typed tree of blocks and inlines, and `Document::to_markdown` renders it.
 To try it on a file, run `cargo run --example to_markdown -- report.docx`.
 
-A DOCX file is untrusted input. Reading one never panics, and `Limits` bounds the bytes it decompresses and how deep its XML nests.
+A DOCX file is untrusted input. Reading one never panics, and `Limits` bounds the bytes it decompresses, the memory its parsed XML holds, and how deep that XML nests.
 docxleaf has no unsafe code and depends only on `quick-xml` and `miniz_oxide`.
 
 docxleaf is in early development, and its API may change before 1.0.

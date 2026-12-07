@@ -92,3 +92,18 @@ fn limits_bound_the_parts_read() {
         ErrorKind::LimitExceeded
     );
 }
+
+#[test]
+fn the_tree_budget_bounds_a_whole_read() {
+    let bytes = docx_with(BODY, &parts(STYLES, NUMBERING, FOOTNOTES));
+    let limits = Limits {
+        max_tree_bytes: 4_000,
+        ..Limits::default()
+    };
+
+    assert!(read(&bytes).is_ok());
+    assert_eq!(
+        read_with(&bytes, &limits).unwrap_err().kind(),
+        ErrorKind::LimitExceeded
+    );
+}

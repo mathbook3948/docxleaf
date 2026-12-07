@@ -44,7 +44,9 @@ pub struct Paragraph {
 pub enum Role {
     /// Body text.
     Body,
-    /// A heading of level 1 to 6, from the document title down.
+    /// The document's title, from the `Title` style.
+    Title,
+    /// A heading of level 1 to 6, from `Heading 1` down.
     Heading(u8),
     /// An item of a list, at a depth that counts from 0.
     ListItem {

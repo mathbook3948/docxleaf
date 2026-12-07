@@ -1,4 +1,5 @@
 use super::*;
+use crate::fixture::parse_xml as parse;
 
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
@@ -99,6 +100,58 @@ fn stops_at_the_depth_limit() {
         parse(b"<a><b><c><d/></c></b></a>", &limits)
             .unwrap_err()
             .kind(),
+        ErrorKind::LimitExceeded
+    );
+}
+
+#[test]
+fn stops_at_the_tree_budget() {
+    let text = format!("<a>{}</a>", "<b c=\"value\">text</b>".repeat(100));
+    let fits = Limits {
+        max_tree_bytes: 1_000_000,
+        ..Limits::default()
+    };
+    let tight = Limits {
+        max_tree_bytes: 2_000,
+        ..Limits::default()
+    };
+
+    assert!(parse(text.as_bytes(), &fits).is_ok());
+    assert_eq!(
+        parse(text.as_bytes(), &tight).unwrap_err().kind(),
+        ErrorKind::LimitExceeded
+    );
+}
+
+#[test]
+fn one_budget_spans_every_part_parsed_with_it() {
+    let limits = Limits {
+        max_tree_bytes: 1_300,
+        ..Limits::default()
+    };
+    let part = format!("<a>{}</a>", "x".repeat(400));
+    let mut budget = TreeBudget::new(&limits);
+
+    assert!(parse_within(part.as_bytes(), &limits, &mut budget).is_ok());
+    assert!(parse_within(part.as_bytes(), &limits, &mut budget).is_ok());
+    assert_eq!(
+        parse_within(part.as_bytes(), &limits, &mut budget)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::LimitExceeded
+    );
+}
+
+#[test]
+fn many_small_elements_count_their_overhead_not_only_their_bytes() {
+    let text = format!("<a>{}</a>", "<b/>".repeat(1_000));
+    let limits = Limits {
+        max_tree_bytes: 10 * text.len() as u64,
+        ..Limits::default()
+    };
+
+    assert_eq!(
+        parse(text.as_bytes(), &limits).unwrap_err().kind(),
         ErrorKind::LimitExceeded
     );
 }

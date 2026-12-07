@@ -40,11 +40,28 @@ enum Piece {
 }
 
 #[derive(Debug, Default)]
-struct Lists {
+struct Layout {
     open: Vec<(u8, usize)>,
+    heading_shift: u8,
 }
 
-impl Lists {
+impl Layout {
+    fn for_document(document: &Document) -> Self {
+        let has_title = document.blocks.iter().any(|block| {
+            matches!(
+                block,
+                Block::Paragraph(Paragraph {
+                    role: Role::Title,
+                    ..
+                })
+            )
+        });
+        Self {
+            open: Vec::new(),
+            heading_shift: u8::from(has_title),
+        }
+    }
+
     fn indent_for(&mut self, depth: u8) -> usize {
         while self.open.last().is_some_and(|(open, _)| *open >= depth) {
             self.open.pop();
@@ -81,7 +98,7 @@ impl Blocks {
 
 pub(crate) fn render(document: &Document) -> String {
     let mut out = Blocks::default();
-    let mut lists = Lists::default();
+    let mut lists = Layout::for_document(document);
     let mut page = 1usize;
     let mut break_pending = false;
     let mut has_content = false;
@@ -105,12 +122,16 @@ pub(crate) fn render(document: &Document) -> String {
         out.push(&text, kind);
         has_content = true;
     }
-    let mut result = out.text;
+    let mut result = if page > 1 {
+        format!("<!-- page 1 -->\n\n{}", out.text)
+    } else {
+        out.text
+    };
     if !document.notes.is_empty() {
         if !result.is_empty() {
             result.push_str("\n\n");
         }
-        result.push_str(&render_notes(&document.notes));
+        result.push_str(&render_notes(&document.notes, lists.heading_shift));
     }
     if !result.is_empty() {
         result.push('\n');
@@ -118,7 +139,7 @@ pub(crate) fn render(document: &Document) -> String {
     result
 }
 
-fn render_block(block: &Block, lists: &mut Lists) -> Option<(String, Kind)> {
+fn render_block(block: &Block, lists: &mut Layout) -> Option<(String, Kind)> {
     let rendered = match block {
         Block::Paragraph(paragraph) => render_paragraph(paragraph, lists),
         Block::Table(table) => {
@@ -136,7 +157,7 @@ fn render_block(block: &Block, lists: &mut Lists) -> Option<(String, Kind)> {
     rendered
 }
 
-fn render_paragraph(paragraph: &Paragraph, lists: &mut Lists) -> Option<(String, Kind)> {
+fn render_paragraph(paragraph: &Paragraph, lists: &mut Layout) -> Option<(String, Kind)> {
     match &paragraph.role {
         Role::Body => {
             let context = Context {
@@ -146,7 +167,7 @@ fn render_paragraph(paragraph: &Paragraph, lists: &mut Lists) -> Option<(String,
             let text = inline_text(&paragraph.inlines, context, true);
             (!text.is_empty()).then_some((text, Kind::Body))
         }
-        Role::Heading(level) => {
+        Role::Title | Role::Heading(_) => {
             let context = Context {
                 mode: Mode::Heading,
                 indent: 0,
@@ -155,7 +176,11 @@ fn render_paragraph(paragraph: &Paragraph, lists: &mut Lists) -> Option<(String,
             if text.is_empty() {
                 return None;
             }
-            let hashes = "#".repeat(usize::from((*level).clamp(1, 6)));
+            let level = match paragraph.role {
+                Role::Heading(level) => level.saturating_add(lists.heading_shift),
+                _ => 1,
+            };
+            let hashes = "#".repeat(usize::from(level.clamp(1, 6)));
             Some((
                 format!("{hashes} {}", guard_closing_hashes(text)),
                 Kind::Other,
@@ -262,7 +287,9 @@ fn cell_text(cell: &Cell) -> String {
                     }
                     format!("{}{text}", marker_prefix(marker, true))
                 }
-                Role::Body | Role::Heading(_) => inline_text(&paragraph.inlines, context, false),
+                Role::Body | Role::Title | Role::Heading(_) => {
+                    inline_text(&paragraph.inlines, context, false)
+                }
             },
             Block::Table(table) => nested_table_text(table),
             Block::PageBreak => continue,
@@ -290,11 +317,11 @@ fn nested_table_text(table: &Table) -> String {
         .join("<br>")
 }
 
-fn render_notes(notes: &[Note]) -> String {
+fn render_notes(notes: &[Note], heading_shift: u8) -> String {
     let mut out = String::new();
     let mut previous_spanned_blocks = false;
     for (index, note) in notes.iter().enumerate() {
-        let (text, spanned_blocks) = render_note(index, note);
+        let (text, spanned_blocks) = render_note(index, note, heading_shift);
         if index > 0 {
             out.push_str(if previous_spanned_blocks {
                 "\n\n"
@@ -308,9 +335,12 @@ fn render_notes(notes: &[Note]) -> String {
     out
 }
 
-fn render_note(index: usize, note: &Note) -> (String, bool) {
+fn render_note(index: usize, note: &Note, heading_shift: u8) -> (String, bool) {
     let label = format!("[^{}]:", index.saturating_add(1));
-    let mut lists = Lists::default();
+    let mut lists = Layout {
+        open: Vec::new(),
+        heading_shift,
+    };
     let mut rendered: Vec<(String, Kind)> = note
         .blocks
         .iter()

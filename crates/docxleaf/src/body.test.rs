@@ -127,7 +127,7 @@ fn page_breaks_become_page_markers() {
 
     assert_eq!(
         markdown(&body),
-        "one\n\ntwo\n\n<!-- page 2 -->\n\nthree\n\n<!-- page 3 -->\n\nfour\n\n<!-- page 4 -->\n\nfive\n\nsix\n\nseven\n\n<!-- page 5 -->\n\neight\n"
+        "<!-- page 1 -->\n\none\n\ntwo\n\n<!-- page 2 -->\n\nthree\n\n<!-- page 3 -->\n\nfour\n\n<!-- page 4 -->\n\nfive\n\nsix\n\nseven\n\n<!-- page 5 -->\n\neight\n"
     );
 }
 
@@ -138,7 +138,7 @@ fn a_page_break_before_any_text_keeps_the_heading() {
 
     assert_eq!(
         document.to_markdown(),
-        "intro\n\n<!-- page 2 -->\n\n# Chapter\n"
+        "<!-- page 1 -->\n\nintro\n\n<!-- page 2 -->\n\n# Chapter\n"
     );
 }
 
@@ -242,5 +242,18 @@ fn list_depth_follows_indentation_when_single_level_lists_nest() {
     assert_eq!(
         markdown_with(&body, &[("numbering", numbering)]),
         "- outer\n  - inner\n    - direct\n- back\n"
+    );
+}
+
+#[test]
+fn a_title_sits_above_heading_one() {
+    let styles = format!(
+        r#"{STYLES}<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/></w:style>"#
+    );
+    let body = r#"<w:p><w:pPr><w:pStyle w:val="Title"/></w:pPr><w:r><w:t>Report</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Part</w:t></w:r></w:p>"#;
+
+    assert_eq!(
+        markdown_with(body, &[("styles", &styles)]),
+        "# Report\n\n## Part\n"
     );
 }

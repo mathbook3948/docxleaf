@@ -4,6 +4,7 @@ use crate::limits::Limits;
 use crate::xml;
 use crate::xml::Element;
 use crate::xml::Ns;
+use crate::xml::TreeBudget;
 use crate::zip::Archive;
 
 const PACKAGE_RELATIONSHIPS: &str = "_rels/.rels";
@@ -12,6 +13,7 @@ const PACKAGE_RELATIONSHIPS: &str = "_rels/.rels";
 pub(crate) struct Package<'a> {
     archive: Archive<'a>,
     limits: Limits,
+    budget: TreeBudget,
     main_part: String,
     relationships: Vec<Relationship>,
 }
@@ -27,22 +29,24 @@ struct Relationship {
 impl<'a> Package<'a> {
     pub(crate) fn open(bytes: &'a [u8], limits: &Limits) -> Result<Self, Error> {
         let mut archive = Archive::open(bytes, limits)?;
+        let mut budget = TreeBudget::new(limits);
         let root_rels = archive
             .read(PACKAGE_RELATIONSHIPS)?
             .ok_or_else(|| missing(format!("the package has no {PACKAGE_RELATIONSHIPS} part")))?;
-        let root_relationships = parse_relationships(&root_rels, limits)?;
+        let root_relationships = parse_relationships(&root_rels, limits, &mut budget)?;
         let main_target = root_relationships
             .iter()
             .find(|relationship| !relationship.external && relationship.is("officeDocument"))
             .ok_or_else(|| missing("the package has no officeDocument relationship"))?;
         let main_part = resolve("", &main_target.target);
         let relationships = match archive.read(&relationships_part(&main_part))? {
-            Some(rels) => parse_relationships(&rels, limits)?,
+            Some(rels) => parse_relationships(&rels, limits, &mut budget)?,
             None => Vec::new(),
         };
         Ok(Self {
             archive,
             limits: limits.clone(),
+            budget,
             main_part,
             relationships,
         })
@@ -53,7 +57,7 @@ impl<'a> Package<'a> {
             .archive
             .read(&self.main_part)?
             .ok_or_else(|| missing(format!("the package has no {} part", self.main_part)))?;
-        xml::parse(&bytes, &self.limits)
+        xml::parse_within(&bytes, &self.limits, &mut self.budget)
     }
 
     pub(crate) fn related_part(&mut self, kind: PartKind) -> Result<Option<Element>, Error> {
@@ -66,7 +70,7 @@ impl<'a> Package<'a> {
         };
         let name = resolve(directory(&self.main_part), &relationship.target);
         match self.archive.read(&name)? {
-            Some(bytes) => xml::parse(&bytes, &self.limits).map(Some),
+            Some(bytes) => xml::parse_within(&bytes, &self.limits, &mut self.budget).map(Some),
             None => Ok(None),
         }
     }
@@ -106,8 +110,12 @@ impl Relationship {
     }
 }
 
-fn parse_relationships(bytes: &[u8], limits: &Limits) -> Result<Vec<Relationship>, Error> {
-    let root = xml::parse(bytes, limits)?;
+fn parse_relationships(
+    bytes: &[u8],
+    limits: &Limits,
+    budget: &mut TreeBudget,
+) -> Result<Vec<Relationship>, Error> {
+    let root = xml::parse_within(bytes, limits, budget)?;
     if !root.is(Ns::Rels, "Relationships") {
         return Err(Error::new(
             ErrorKind::BadXml,

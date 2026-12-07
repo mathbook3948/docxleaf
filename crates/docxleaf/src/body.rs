@@ -200,7 +200,7 @@ impl<'e> Reader<'_, '_, 'e> {
             .and_then(|properties| properties.child(Ns::W, "outlineLvl"))
             .and_then(|level| level.attribute(Ns::W, "val"))
             .and_then(|level| level.trim().parse::<u8>().ok())
-            .map(|level| (level < 9).then(|| level.saturating_add(1).min(6)));
+            .map(|level| (level < 9).then(|| Role::Heading(level.saturating_add(1).min(6))));
         let heading = direct_heading.unwrap_or(style.heading);
         let numbering = direct_numbering(properties, style.numbering);
         let marker = numbering.and_then(|reference| {
@@ -222,7 +222,7 @@ impl<'e> Reader<'_, '_, 'e> {
             }
             (heading, _) => {
                 self.list_indents.clear();
-                heading.map_or(Role::Body, Role::Heading)
+                heading.unwrap_or(Role::Body)
             }
         }
     }

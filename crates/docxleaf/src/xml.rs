@@ -75,7 +75,37 @@ pub(crate) struct Element {
     pub(crate) children: Vec<Node>,
 }
 
-pub(crate) fn parse(bytes: &[u8], limits: &Limits) -> Result<Element, Error> {
+#[derive(Debug)]
+pub(crate) struct TreeBudget {
+    remaining: u64,
+    limit: u64,
+}
+
+impl TreeBudget {
+    pub(crate) fn new(limits: &Limits) -> Self {
+        Self {
+            remaining: limits.max_tree_bytes,
+            limit: limits.max_tree_bytes,
+        }
+    }
+
+    fn charge(&mut self, bytes: usize) -> Result<(), Error> {
+        let bytes = u64::try_from(bytes).unwrap_or(u64::MAX);
+        self.remaining = self.remaining.checked_sub(bytes).ok_or_else(|| {
+            Error::new(
+                ErrorKind::LimitExceeded,
+                format!("the parsed XML would hold more than {} bytes", self.limit),
+            )
+        })?;
+        Ok(())
+    }
+}
+
+pub(crate) fn parse_within(
+    bytes: &[u8],
+    limits: &Limits,
+    budget: &mut TreeBudget,
+) -> Result<Element, Error> {
     let text = decode(bytes)?;
     let mut reader = NsReader::from_str(&text);
     let mut open: Vec<Open> = Vec::new();
@@ -88,6 +118,7 @@ pub(crate) fn parse(bytes: &[u8], limits: &Limits) -> Result<Element, Error> {
             Event::Start(start) => {
                 check_depth(&open, limits)?;
                 let element = start_element(&reader, ns, &start)?;
+                budget.charge(element.footprint())?;
                 open.push(Open {
                     element,
                     markup_compatibility,
@@ -96,6 +127,7 @@ pub(crate) fn parse(bytes: &[u8], limits: &Limits) -> Result<Element, Error> {
             Event::Empty(start) => {
                 check_depth(&open, limits)?;
                 let element = start_element(&reader, ns, &start)?;
+                budget.charge(element.footprint())?;
                 let closed = Open {
                     element,
                     markup_compatibility,
@@ -118,8 +150,8 @@ pub(crate) fn parse(bytes: &[u8], limits: &Limits) -> Result<Element, Error> {
                     root = Some(done);
                 }
             }
-            Event::Text(chunk) => push_text(&mut open, &chunk.xml10_content()),
-            Event::CData(chunk) => push_text(&mut open, &chunk.xml10_content()),
+            Event::Text(chunk) => push_text(&mut open, &chunk.xml10_content(), budget)?,
+            Event::CData(chunk) => push_text(&mut open, &chunk.xml10_content(), budget)?,
             Event::GeneralRef(reference) => {
                 let character = match reference.resolve_char_ref().map_err(bad_xml)? {
                     Some(character) => character.to_string(),
@@ -127,7 +159,7 @@ pub(crate) fn parse(bytes: &[u8], limits: &Limits) -> Result<Element, Error> {
                         .ok_or_else(|| bad_xml("an entity reference names no predefined entity"))?
                         .to_string(),
                 };
-                push_text(&mut open, &character);
+                push_text(&mut open, &character, budget)?;
             }
             Event::DocType(_) => return Err(bad_xml("a part declares a document type")),
             Event::Eof => break,
@@ -249,14 +281,21 @@ fn chosen_content(alternate: Element) -> Vec<Node> {
     fallback.or(first_choice).unwrap_or_default()
 }
 
-fn push_text(open: &mut [Open], chunk: &str) {
+fn push_text(open: &mut [Open], chunk: &str, budget: &mut TreeBudget) -> Result<(), Error> {
     let Some(parent) = open.last_mut() else {
-        return;
+        return Ok(());
     };
     match parent.element.children.last_mut() {
-        Some(Node::Text(text)) => text.push_str(chunk),
-        _ => parent.element.children.push(Node::Text(chunk.to_string())),
+        Some(Node::Text(text)) => {
+            budget.charge(chunk.len())?;
+            text.push_str(chunk);
+        }
+        _ => {
+            budget.charge(size_of::<Node>().saturating_add(chunk.len()))?;
+            parent.element.children.push(Node::Text(chunk.to_string()));
+        }
     }
+    Ok(())
 }
 
 fn bad_xml(error: impl std::fmt::Display) -> Error {
@@ -264,6 +303,20 @@ fn bad_xml(error: impl std::fmt::Display) -> Error {
 }
 
 impl Element {
+    fn footprint(&self) -> usize {
+        self.attributes
+            .iter()
+            .map(|attribute| {
+                size_of::<Attribute>()
+                    .saturating_add(attribute.name.len())
+                    .saturating_add(attribute.value.len())
+            })
+            .fold(
+                size_of::<Node>().saturating_add(self.name.len()),
+                usize::saturating_add,
+            )
+    }
+
     pub(crate) fn is(&self, ns: Ns, name: &str) -> bool {
         self.ns == ns && self.name == name
     }
