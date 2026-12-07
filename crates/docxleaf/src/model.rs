@@ -126,10 +126,8 @@ pub(crate) enum Inline {
     NoteRef(usize),
     /// A reference to the comment at this index of [`Document::comments`].
     CommentRef(usize),
-    /// The number of the page this is on.
-    PageNumber,
-    /// The number of pages in the document.
-    PageCount,
+    /// A page field: a page number or a page count, in a number format.
+    Page(PageField),
     /// A picture, chart, or shape, by its alternative text.
     Image {
         /// The alternative text the author gave it, or its title when it has none, or empty.
@@ -138,6 +136,43 @@ pub(crate) enum Inline {
         /// the file links to an external picture. `None` for a chart or shape with no picture.
         target: Option<String>,
     },
+}
+
+/// A `PAGE`, `NUMPAGES`, or `SECTIONPAGES` field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PageField {
+    /// What the field counts.
+    pub(crate) value: PageValue,
+    /// How it writes the number.
+    pub(crate) format: PageFormat,
+}
+
+/// What a page field counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PageValue {
+    /// The number of the page the field is on.
+    Page,
+    /// The number of pages in the document.
+    Count,
+    /// The number of pages in the section of the page the field is on.
+    SectionPages,
+}
+
+/// The number format of a page field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PageFormat {
+    /// The format of the section of the page the field is on.
+    Section,
+    /// Arabic digits.
+    Decimal,
+    /// Lowercase roman numerals.
+    LowerRoman,
+    /// Uppercase roman numerals.
+    UpperRoman,
+    /// Lowercase letters.
+    LowerLetter,
+    /// Uppercase letters.
+    UpperLetter,
 }
 
 /// The emphasis of a run of text.
@@ -192,7 +227,7 @@ pub(crate) struct Reply {
 }
 
 /// The headers and footers that a section uses, as indices into [`Document::running`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Section {
     /// Whether the first page of the section uses its `first` header and footer.
     pub(crate) title_page: bool,
@@ -200,6 +235,10 @@ pub(crate) struct Section {
     pub(crate) headers: Slots,
     /// The footers, after inheritance from the section before.
     pub(crate) footers: Slots,
+    /// The number format of the section's pages, from `w:pgNumType`, or `None` for decimal.
+    pub(crate) number_format: Option<String>,
+    /// The number of the section's first page, when the section restarts the count.
+    pub(crate) number_start: Option<u32>,
 }
 
 /// One part for each kind of page.

@@ -19,7 +19,9 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A decimal label of the form `N.` becomes a Markdown ordered item, a bullet becomes `-`, and any other label is written as text after `-`.
 - A list item's depth follows its left indentation relative to the list items before it, since Word nests lists with separate single-level definitions as often as with levels.
 - Deleted text, text hidden with `vanish`, and field instructions are left out, and inserted text and field results are read.
-- A `PAGE` or `NUMPAGES` field shows the number of its page or the page count of the Markdown, in decimal, instead of the result Word saved.
+- A `PAGE`, `NUMPAGES`, or `SECTIONPAGES` field shows its page's number, the page count of the Markdown, or the page count of its section instead of the result Word saved.
+- A page number restarts where a section sets a start and otherwise follows the page before, and `PAGE` uses its section's number format unless its own `\*` format switch names another.
+- A VML shape with a text path, such as a text watermark or WordArt, shows its text as a paragraph after the paragraph that anchors it.
 - A field whose instruction is `HYPERLINK` becomes a link.
 - Text boxes are read as blocks after the paragraph that anchors them.
 - A relationship id is resolved against the relationships of the part whose XML holds it, so a link or image in a footnote or endnote uses that note part's own relationships.
@@ -36,7 +38,7 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - Markdown keeps only grid columns where some cell starts, folds cells past 64 columns into the last column, and ends each body row at its last cell, so every byte of a table's output traces back to a cell in its XML.
 - Headers and footers appear on every page the way Word shows them, the header between `<!-- header -->` and `<!-- /header -->` after the page marker and the footer between `<!-- footer -->` and `<!-- /footer -->` at the end of the page.
 - A page uses the headers and footers of the section its first block is in, where a section without a header or footer of a kind inherits it from the section before.
-- The first page of a section with a title page uses its first-page header and footer, an even page uses the even ones when the settings ask for them, and every other page uses the default ones.
+- The first page of a section with a title page uses its first-page header and footer, a page whose number is even uses the even ones when the settings ask for them, and every other page uses the default ones.
 - Each header and footer part is read and rendered once, and its first showing is free while later showings appear only while all repeated showings together stay within the body rendered so far, so repetition at most doubles the output.
 - A comment is a footnote definition labelled `[^cN]` after the notes, numbered in the order of its first reference, that starts with its author in bold.
 - A reply, found through the comments extension part, appears inside the thread it answers in comment order, and a resolved thread marks its author with `(resolved)`.
@@ -45,4 +47,4 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 
 ## Open
 
-- Page number formats and restarts that a section sets, and watermarks in headers.
+- Chapter numbers in page numbers, and number formats beyond those list labels use.

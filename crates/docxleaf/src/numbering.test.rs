@@ -402,3 +402,8 @@ fn restart_names_the_level_that_restarts_it() {
     c.next(&n, "1", 1);
     assert_eq!(c.next(&n, "1", 2), label("1]"));
 }
+
+#[test]
+fn number_in_dash_wraps_the_decimal_number_in_dashes() {
+    assert_eq!(format_number("numberInDash", 12), "- 12 -");
+}

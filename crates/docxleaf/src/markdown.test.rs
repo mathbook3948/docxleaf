@@ -1038,7 +1038,48 @@ fn section(
         title_page,
         headers,
         footers,
+        ..crate::model::Section::default()
     }
+}
+
+fn numbered_section(
+    headers: crate::model::Slots,
+    footers: crate::model::Slots,
+    format: Option<&str>,
+    start: Option<u32>,
+) -> crate::model::Section {
+    crate::model::Section {
+        number_format: format.map(str::to_string),
+        number_start: start,
+        ..section(false, headers, footers)
+    }
+}
+
+fn page(value: PageValue) -> Inline {
+    let format = match value {
+        PageValue::Page => PageFormat::Section,
+        PageValue::Count | PageValue::SectionPages => PageFormat::Decimal,
+    };
+    page_in(value, format)
+}
+
+fn page_in(value: PageValue, format: PageFormat) -> Inline {
+    Inline::Page(PageField { value, format })
+}
+
+fn footer_only(index: usize) -> (crate::model::Slots, crate::model::Slots) {
+    (slots(None, None, None), slots(Some(index), None, None))
+}
+
+fn section_ending(blocks: &mut Vec<Block>, texts: &[&str]) {
+    for (index, text) in texts.iter().enumerate() {
+        if index > 0 {
+            blocks.push(Block::PageBreak);
+        }
+        blocks.push(body(text));
+    }
+    blocks.push(Block::SectionEnd);
+    blocks.push(Block::PageBreak);
 }
 
 fn pages(texts: &[&str]) -> Vec<Block> {
@@ -1228,9 +1269,9 @@ fn even_pages_without_an_even_header_show_none() {
 fn page_numbers_and_the_page_count_are_filled_in() {
     let footer = body_of(vec![
         plain("Page "),
-        Inline::PageNumber,
+        page(PageValue::Page),
         plain(" of "),
-        Inline::PageCount,
+        page(PageValue::Count),
     ]);
     let document = with_running(
         pages(&[
@@ -1257,9 +1298,17 @@ fn page_numbers_and_the_page_count_are_filled_in() {
 fn page_fields_in_the_body_are_filled_in_too() {
     let document = Document {
         blocks: vec![
-            body_of(vec![Inline::PageNumber, plain("/"), Inline::PageCount]),
+            body_of(vec![
+                page(PageValue::Page),
+                plain("/"),
+                page(PageValue::Count),
+            ]),
             Block::PageBreak,
-            body_of(vec![Inline::PageNumber, plain("/"), Inline::PageCount]),
+            body_of(vec![
+                page(PageValue::Page),
+                plain("/"),
+                page(PageValue::Count),
+            ]),
         ],
         ..Document::default()
     };
@@ -1351,13 +1400,17 @@ fn a_header_part_is_rendered_once_however_many_pages_show_it() {
         render_running(blocks, 0)
     });
 
-    for number in 1..=1000 {
-        let showing = Showing {
-            number,
+    for number in 1..=1000u32 {
+        let mut filler = Filler::new(Numbers {
+            page: number,
             count: 1000,
-            body_bytes: usize::MAX,
-        };
-        assert_eq!(running.showing(0, &showing).as_deref(), Some("Head"));
+            section_pages: 1000,
+            format: "decimal",
+        });
+        assert_eq!(
+            running.showing(0, usize::MAX, &mut filler).as_deref(),
+            Some("Head")
+        );
     }
 
     assert_eq!(renderings, 1);
@@ -1428,4 +1481,243 @@ fn comment_authors_are_escaped_as_text() {
     };
 
     assert_eq!(render(&document), "[^c1]\n\n[^c1]: **a\\*b**: t\n");
+}
+
+fn footer_of(inlines: Vec<Inline>) -> Vec<Vec<Block>> {
+    vec![vec![body_of(inlines)]]
+}
+
+fn footers_of(text: &str) -> Vec<String> {
+    text.lines()
+        .filter(|line| !line.is_empty() && !line.starts_with("<!--") && !line.starts_with("body"))
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn roman_front_matter_then_a_decimal_section_restarting_at_one() {
+    let mut blocks = Vec::new();
+    section_ending(&mut blocks, &["body a", "body b"]);
+    blocks.push(body("body c"));
+    blocks.push(Block::PageBreak);
+    blocks.push(body("body d"));
+    let (headers, footers) = footer_only(0);
+    let document = with_running(
+        blocks,
+        footer_of(vec![page(PageValue::Page)]),
+        vec![
+            numbered_section(headers, footers, Some("lowerRoman"), None),
+            numbered_section(headers, footers, None, Some(1)),
+        ],
+    );
+
+    assert_eq!(footers_of(&render(&document)), ["i", "ii", "1", "2"]);
+}
+
+#[test]
+fn a_restart_in_the_middle_of_a_document_continues_from_the_new_number() {
+    let mut blocks = Vec::new();
+    section_ending(&mut blocks, &["body a", "body b", "body c"]);
+    blocks.push(body("body d"));
+    blocks.push(Block::PageBreak);
+    blocks.push(body("body e"));
+    let (headers, footers) = footer_only(0);
+    let document = with_running(
+        blocks,
+        footer_of(vec![page(PageValue::Page)]),
+        vec![
+            numbered_section(headers, footers, None, None),
+            numbered_section(headers, footers, None, Some(10)),
+        ],
+    );
+
+    assert_eq!(footers_of(&render(&document)), ["1", "2", "3", "10", "11"]);
+}
+
+#[test]
+fn a_format_switch_overrides_the_section_format() {
+    let (headers, footers) = footer_only(0);
+    let document = with_running(
+        pages(&["body a", "body b", "body c", "body d"]),
+        footer_of(vec![
+            page_in(PageValue::Page, PageFormat::LowerRoman),
+            plain(" "),
+            page_in(PageValue::Page, PageFormat::UpperRoman),
+            plain(" "),
+            page_in(PageValue::Page, PageFormat::Decimal),
+        ]),
+        vec![numbered_section(
+            headers,
+            footers,
+            Some("upperLetter"),
+            None,
+        )],
+    );
+
+    assert_eq!(
+        footers_of(&render(&document)),
+        ["i I 1", "ii II 2", "iii III 3", "iv IV 4"]
+    );
+}
+
+#[test]
+fn alphabetic_formats_write_letters_and_repeat_past_z() {
+    let (headers, footers) = footer_only(0);
+    let document = with_running(
+        pages(&["body a", "body b"]),
+        footer_of(vec![
+            page_in(PageValue::Page, PageFormat::UpperLetter),
+            plain(" "),
+            page_in(PageValue::Page, PageFormat::LowerLetter),
+        ]),
+        vec![numbered_section(headers, footers, None, Some(26))],
+    );
+
+    assert_eq!(footers_of(&render(&document)), ["Z z", "AA aa"]);
+}
+
+#[test]
+fn number_in_dash_wraps_the_number_in_dashes() {
+    let (headers, footers) = footer_only(0);
+    let document = with_running(
+        pages(&["body a", "body b"]),
+        footer_of(vec![page(PageValue::Page)]),
+        vec![numbered_section(
+            headers,
+            footers,
+            Some("numberInDash"),
+            None,
+        )],
+    );
+
+    assert_eq!(footers_of(&render(&document)), ["- 1 -", "- 2 -"]);
+}
+
+#[test]
+fn a_number_a_format_cannot_express_falls_back_to_decimal() {
+    let (headers, footers) = footer_only(0);
+    let document = with_running(
+        pages(&["body a"]),
+        footer_of(vec![page(PageValue::Page)]),
+        vec![numbered_section(
+            headers,
+            footers,
+            Some("upperRoman"),
+            Some(4000),
+        )],
+    );
+
+    assert_eq!(footers_of(&render(&document)), ["4000"]);
+}
+
+#[test]
+fn page_count_and_section_pages_count_pages_and_section_pages() {
+    let mut blocks = Vec::new();
+    section_ending(
+        &mut blocks,
+        &["body a with plenty of text", "body b with plenty of text"],
+    );
+    blocks.push(body("body c with plenty of text"));
+    blocks.push(Block::PageBreak);
+    blocks.push(body("body d with plenty of text"));
+    blocks.push(Block::PageBreak);
+    blocks.push(body("body e with plenty of text"));
+    let (headers, footers) = footer_only(0);
+    let document = with_running(
+        blocks,
+        footer_of(vec![
+            page(PageValue::Page),
+            plain("/"),
+            page(PageValue::SectionPages),
+            plain("/"),
+            page(PageValue::Count),
+            plain("/"),
+            page_in(PageValue::SectionPages, PageFormat::UpperRoman),
+        ]),
+        vec![
+            numbered_section(headers, footers, None, None),
+            numbered_section(headers, footers, None, Some(1)),
+        ],
+    );
+
+    assert_eq!(
+        footers_of(&render(&document)),
+        [
+            "1/2/5/II",
+            "2/2/5/II",
+            "1/3/5/III",
+            "2/3/5/III",
+            "3/3/5/III"
+        ]
+    );
+}
+
+#[test]
+fn even_and_odd_headers_are_chosen_by_the_restarted_number() {
+    let mut blocks = Vec::new();
+    section_ending(&mut blocks, &["body a", "body b"]);
+    blocks.push(body("body c"));
+    blocks.push(Block::PageBreak);
+    blocks.push(body("body d"));
+    let both = slots(Some(0), None, Some(1));
+    let document = Document {
+        even_and_odd_headers: true,
+        ..with_running(
+            blocks,
+            vec![vec![body("Odd")], vec![body("Even")]],
+            vec![
+                numbered_section(both, slots(None, None, None), None, None),
+                numbered_section(both, slots(None, None, None), None, Some(4)),
+            ],
+        )
+    };
+
+    let text = render(&document);
+
+    assert_eq!(footers_of(&text), ["Odd", "Even", "Even", "Odd"]);
+}
+
+#[test]
+fn a_note_shows_the_last_pages_values() {
+    let mut blocks = Vec::new();
+    section_ending(&mut blocks, &["body a", "body b"]);
+    blocks.push(body_of(vec![Inline::NoteRef(0)]));
+    let (headers, footers) = footer_only(0);
+    let document = Document {
+        notes: vec![Note {
+            kind: NoteKind::Footnote,
+            blocks: vec![body_of(vec![
+                page(PageValue::Page),
+                plain(" "),
+                page(PageValue::Count),
+                plain(" "),
+                page(PageValue::SectionPages),
+            ])],
+        }],
+        ..with_running(
+            blocks,
+            footer_of(vec![plain("f")]),
+            vec![
+                numbered_section(headers, footers, None, None),
+                numbered_section(headers, footers, Some("lowerRoman"), Some(7)),
+            ],
+        )
+    };
+
+    assert!(render(&document).ends_with("[^1]: vii 3 1\n"));
+}
+
+#[test]
+fn a_watermark_in_the_header_shows_on_every_page() {
+    let document = with_running(
+        pages(&["body a", "body b", "body c"]),
+        vec![vec![body("DRAFT")]],
+        vec![section(
+            false,
+            slots(Some(0), None, None),
+            slots(None, None, None),
+        )],
+    );
+
+    assert_eq!(render(&document).matches("DRAFT").count(), 3);
 }
