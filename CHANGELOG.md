@@ -3,3 +3,13 @@
 All notable changes to `docxleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
 ## Unreleased
+
+### Added
+
+- `read`, `read_with`, and `to_markdown` read a DOCX file into a `Document` and render it as CommonMark with GitHub tables and footnotes.
+- Headings come from heading and title styles and outline levels, list items carry the number or bullet Word shows, and list nesting follows indentation.
+- Tables keep horizontal spans and vertical merges, and a cell keeps its paragraphs and lists.
+- Hyperlinks, bookmarks, emphasis, line breaks, tabs, symbols, equations as text, text boxes, content controls, and inserted text are read, and deleted text, hidden text, and field codes are left out.
+- Footnotes and endnotes are numbered in the order the body first refers to them.
+- A page break, a section that starts a new page, or a page boundary that Word recorded adds a page marker.
+- `Limits` bounds the ZIP entries, the decompressed bytes per part and in total, and the XML nesting, and a password-protected or legacy `.doc` file fails with `ErrorKind::CompoundFile`.

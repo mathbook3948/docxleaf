@@ -1,0 +1,199 @@
+use crate::error::Error;
+use crate::error::ErrorKind;
+use crate::limits::Limits;
+use crate::xml;
+use crate::xml::Element;
+use crate::xml::Ns;
+use crate::zip::Archive;
+
+const PACKAGE_RELATIONSHIPS: &str = "_rels/.rels";
+
+#[derive(Debug)]
+pub(crate) struct Package<'a> {
+    archive: Archive<'a>,
+    limits: Limits,
+    main_part: String,
+    relationships: Vec<Relationship>,
+}
+
+#[derive(Debug)]
+struct Relationship {
+    id: String,
+    kind: String,
+    target: String,
+    external: bool,
+}
+
+impl<'a> Package<'a> {
+    pub(crate) fn open(bytes: &'a [u8], limits: &Limits) -> Result<Self, Error> {
+        let mut archive = Archive::open(bytes, limits)?;
+        let root_rels = archive
+            .read(PACKAGE_RELATIONSHIPS)?
+            .ok_or_else(|| missing(format!("the package has no {PACKAGE_RELATIONSHIPS} part")))?;
+        let root_relationships = parse_relationships(&root_rels, limits)?;
+        let main_target = root_relationships
+            .iter()
+            .find(|relationship| !relationship.external && relationship.is("officeDocument"))
+            .ok_or_else(|| missing("the package has no officeDocument relationship"))?;
+        let main_part = resolve("", &main_target.target);
+        let relationships = match archive.read(&relationships_part(&main_part))? {
+            Some(rels) => parse_relationships(&rels, limits)?,
+            None => Vec::new(),
+        };
+        Ok(Self {
+            archive,
+            limits: limits.clone(),
+            main_part,
+            relationships,
+        })
+    }
+
+    pub(crate) fn main_document(&mut self) -> Result<Element, Error> {
+        let bytes = self
+            .archive
+            .read(&self.main_part)?
+            .ok_or_else(|| missing(format!("the package has no {} part", self.main_part)))?;
+        xml::parse(&bytes, &self.limits)
+    }
+
+    pub(crate) fn related_part(&mut self, kind: PartKind) -> Result<Option<Element>, Error> {
+        let Some(relationship) = self
+            .relationships
+            .iter()
+            .find(|relationship| !relationship.external && relationship.is(kind.suffix()))
+        else {
+            return Ok(None);
+        };
+        let name = resolve(directory(&self.main_part), &relationship.target);
+        match self.archive.read(&name)? {
+            Some(bytes) => xml::parse(&bytes, &self.limits).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    pub(crate) fn hyperlink(&self, id: &str) -> Option<&str> {
+        self.relationships
+            .iter()
+            .find(|relationship| relationship.id == id && relationship.is("hyperlink"))
+            .map(|relationship| relationship.target.as_str())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PartKind {
+    Styles,
+    Numbering,
+    Footnotes,
+    Endnotes,
+}
+
+impl PartKind {
+    fn suffix(self) -> &'static str {
+        match self {
+            Self::Styles => "styles",
+            Self::Numbering => "numbering",
+            Self::Footnotes => "footnotes",
+            Self::Endnotes => "endnotes",
+        }
+    }
+}
+
+impl Relationship {
+    fn is(&self, suffix: &str) -> bool {
+        self.kind
+            .strip_suffix(suffix)
+            .is_some_and(|rest| rest.ends_with('/'))
+    }
+}
+
+fn parse_relationships(bytes: &[u8], limits: &Limits) -> Result<Vec<Relationship>, Error> {
+    let root = xml::parse(bytes, limits)?;
+    if !root.is(Ns::Rels, "Relationships") {
+        return Err(Error::new(
+            ErrorKind::BadXml,
+            "a relationships part has no Relationships root element",
+        ));
+    }
+    Ok(root
+        .elements()
+        .filter(|element| element.is(Ns::Rels, "Relationship"))
+        .map(|element| Relationship {
+            id: attribute(element, "Id"),
+            kind: attribute(element, "Type"),
+            target: attribute(element, "Target"),
+            external: element
+                .attribute(Ns::None, "TargetMode")
+                .is_some_and(|mode| mode.eq_ignore_ascii_case("External")),
+        })
+        .collect())
+}
+
+fn attribute(element: &Element, name: &str) -> String {
+    element
+        .attribute(Ns::None, name)
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn directory(part: &str) -> &str {
+    part.rsplit_once('/').map_or("", |(folder, _)| folder)
+}
+
+fn relationships_part(part: &str) -> String {
+    let file = part.rsplit_once('/').map_or(part, |(_, file)| file);
+    match directory(part) {
+        "" => format!("_rels/{file}.rels"),
+        folder => format!("{folder}/_rels/{file}.rels"),
+    }
+}
+
+fn resolve(folder: &str, target: &str) -> String {
+    let target = percent_decode(target);
+    let (base, relative) = match target.strip_prefix('/') {
+        Some(absolute) => ("", absolute),
+        None => (folder, target.as_str()),
+    };
+    let mut segments: Vec<&str> = Vec::new();
+    for segment in base.split('/').chain(relative.split('/')) {
+        match segment {
+            "" | "." => {}
+            ".." => {
+                segments.pop();
+            }
+            other => segments.push(other),
+        }
+    }
+    segments.join("/")
+}
+
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while let Some(&byte) = bytes.get(at) {
+        let escaped = (byte == b'%')
+            .then(|| bytes.get(at.saturating_add(1)..at.saturating_add(3)))
+            .flatten()
+            .and_then(|digits| std::str::from_utf8(digits).ok())
+            .and_then(|digits| u8::from_str_radix(digits, 16).ok());
+        match escaped {
+            Some(value) => {
+                decoded.push(value);
+                at = at.saturating_add(3);
+            }
+            None => {
+                decoded.push(byte);
+                at = at.saturating_add(1);
+            }
+        }
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
+}
+
+fn missing(message: impl Into<String>) -> Error {
+    Error::new(ErrorKind::MissingPart, message)
+}
+
+#[cfg(test)]
+#[path = "package.test.rs"]
+mod tests;

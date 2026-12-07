@@ -1,0 +1,206 @@
+use super::*;
+use crate::limits::Limits;
+
+const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+
+fn styles(body: &str) -> Styles {
+    let xml = format!(r#"<w:styles xmlns:w="{W}">{body}</w:styles>"#);
+    let root = crate::xml::parse(xml.as_bytes(), &Limits::default()).unwrap();
+    Styles::parse(&root)
+}
+
+fn paragraph_style(id: &str, name: &str, extra: &str) -> String {
+    format!(
+        r#"<w:style w:type="paragraph" w:styleId="{id}"><w:name w:val="{name}"/>{extra}</w:style>"#
+    )
+}
+
+#[test]
+fn heading_from_name_is_case_insensitive() {
+    let s = styles(&format!(
+        "{}{}{}",
+        paragraph_style("A", "heading 2", ""),
+        paragraph_style("B", "  Heading 3 ", ""),
+        paragraph_style("C", "Title", ""),
+    ));
+    assert_eq!(s.paragraph("A").heading, Some(2));
+    assert_eq!(s.paragraph("B").heading, Some(3));
+    assert_eq!(s.paragraph("C").heading, Some(1));
+}
+
+#[test]
+fn heading_level_is_capped_at_six() {
+    let s = styles(&paragraph_style("H9", "heading 9", ""));
+    assert_eq!(s.paragraph("H9").heading, Some(6));
+}
+
+#[test]
+fn heading_from_outline_level() {
+    let s = styles(&paragraph_style(
+        "X",
+        "Custom",
+        r#"<w:pPr><w:outlineLvl w:val="2"/></w:pPr>"#,
+    ));
+    assert_eq!(s.paragraph("X").heading, Some(3));
+}
+
+#[test]
+fn name_wins_over_outline_level() {
+    let s = styles(&paragraph_style(
+        "X",
+        "heading 1",
+        r#"<w:pPr><w:outlineLvl w:val="4"/></w:pPr>"#,
+    ));
+    assert_eq!(s.paragraph("X").heading, Some(1));
+}
+
+#[test]
+fn heading_inherited_through_based_on() {
+    let s = styles(&format!(
+        "{}{}",
+        paragraph_style("Base", "heading 2", ""),
+        paragraph_style("Child", "Child", r#"<w:basedOn w:val="Base"/>"#),
+    ));
+    assert_eq!(s.paragraph("Child").heading, Some(2));
+}
+
+#[test]
+fn outline_level_nine_is_body_text() {
+    let s = styles(&format!(
+        "{}{}",
+        paragraph_style("Base", "heading 2", ""),
+        paragraph_style(
+            "Child",
+            "Child",
+            r#"<w:basedOn w:val="Base"/><w:pPr><w:outlineLvl w:val="9"/></w:pPr>"#
+        ),
+    ));
+    assert_eq!(s.paragraph("Child").heading, None);
+}
+
+#[test]
+fn based_on_cycle_terminates() {
+    let s = styles(&format!(
+        "{}{}",
+        paragraph_style("A", "A", r#"<w:basedOn w:val="B"/>"#),
+        paragraph_style("B", "B", r#"<w:basedOn w:val="A"/>"#),
+    ));
+    assert_eq!(s.paragraph("A"), ParagraphFacts::default());
+}
+
+#[test]
+fn unknown_style_gives_default_facts() {
+    let s = styles("");
+    assert_eq!(s.paragraph("Nope"), ParagraphFacts::default());
+    assert_eq!(s.run("Nope"), TextStyle::default());
+}
+
+#[test]
+fn numbering_inherited_with_level() {
+    let s = styles(&format!(
+        "{}{}",
+        paragraph_style(
+            "Base",
+            "Base",
+            r#"<w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="7"/></w:numPr></w:pPr>"#
+        ),
+        paragraph_style("Child", "Child", r#"<w:basedOn w:val="Base"/>"#),
+    ));
+    assert_eq!(
+        s.paragraph("Child").numbering,
+        Some(NumberingRef {
+            num_id: "7".to_string(),
+            level: 1
+        })
+    );
+}
+
+#[test]
+fn num_id_zero_stops_numbering() {
+    let s = styles(&format!(
+        "{}{}",
+        paragraph_style(
+            "Base",
+            "Base",
+            r#"<w:pPr><w:numPr><w:numId w:val="7"/></w:numPr></w:pPr>"#
+        ),
+        paragraph_style(
+            "Child",
+            "Child",
+            r#"<w:basedOn w:val="Base"/><w:pPr><w:numPr><w:numId w:val="0"/></w:numPr></w:pPr>"#
+        ),
+    ));
+    assert_eq!(s.paragraph("Child").numbering, None);
+    assert!(s.paragraph("Base").numbering.is_some());
+}
+
+#[test]
+fn run_toggles() {
+    let s = styles(
+        r#"<w:style w:type="character" w:styleId="Base"><w:rPr><w:b/><w:i/></w:rPr></w:style>
+        <w:style w:type="character" w:styleId="Child"><w:basedOn w:val="Base"/><w:rPr><w:b w:val="0"/><w:strike/></w:rPr></w:style>"#,
+    );
+    assert_eq!(
+        s.run("Base"),
+        TextStyle {
+            bold: true,
+            italic: true,
+            strike: false
+        }
+    );
+    assert_eq!(
+        s.run("Child"),
+        TextStyle {
+            bold: false,
+            italic: true,
+            strike: true
+        }
+    );
+}
+
+#[test]
+fn double_strike_counts_as_strike() {
+    let s = styles(
+        r#"<w:style w:type="character" w:styleId="D"><w:rPr><w:dstrike/></w:rPr></w:style>"#,
+    );
+    assert!(s.run("D").strike);
+}
+
+#[test]
+fn toggle_values() {
+    let parse = |xml: &str| {
+        let xml = format!(r#"<w:b xmlns:w="{W}" {xml}/>"#);
+        toggle_is_on(&crate::xml::parse(xml.as_bytes(), &Limits::default()).unwrap())
+    };
+    assert!(parse(""));
+    assert!(parse(r#"w:val="true""#));
+    assert!(parse(r#"w:val="1""#));
+    assert!(parse(r#"w:val="on""#));
+    assert!(parse(r#"w:val="weird""#));
+    assert!(!parse(r#"w:val="false""#));
+    assert!(!parse(r#"w:val="0""#));
+    assert!(!parse(r#"w:val="off""#));
+}
+
+#[test]
+fn duplicate_style_ids_first_wins() {
+    let s = styles(&format!(
+        "{}{}",
+        paragraph_style("A", "heading 1", ""),
+        paragraph_style("A", "heading 2", ""),
+    ));
+    assert_eq!(s.paragraph("A").heading, Some(1));
+}
+
+#[test]
+fn numbering_style_num_id_follows_based_on() {
+    let s = styles(
+        r#"<w:style w:type="numbering" w:styleId="List"><w:pPr><w:numPr><w:numId w:val="3"/></w:numPr></w:pPr></w:style>
+        <w:style w:type="numbering" w:styleId="Sub"><w:basedOn w:val="List"/></w:style>
+        <w:style w:type="paragraph" w:styleId="P"><w:pPr><w:numPr><w:numId w:val="4"/></w:numPr></w:pPr></w:style>"#,
+    );
+    assert_eq!(s.numbering_style_num_id("List"), Some("3"));
+    assert_eq!(s.numbering_style_num_id("Sub"), Some("3"));
+    assert_eq!(s.numbering_style_num_id("P"), None);
+    assert_eq!(s.numbering_style_num_id("Missing"), None);
+}

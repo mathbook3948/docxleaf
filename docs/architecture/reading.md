@@ -1,0 +1,31 @@
+# Reading a document
+
+Decides how the parts of a DOCX file become a document model and how the model becomes Markdown.
+
+## Background
+
+WordprocessingML records how a document looks, not what its parts mean, so a reader has to infer headings, lists, and pages from styles, numbering, and layout hints.
+
+## Decisions
+
+- The reader is a pipeline of a ZIP reader, an XML reader that builds a small tree with resolved namespaces, a package reader that follows relationships, style and numbering resolvers, a body reader that builds the public model, and a Markdown renderer.
+- The strict and transitional namespaces of ECMA-376 read the same.
+- Of alternate content, the fallback is read, or the first choice when there is no fallback.
+- A paragraph is a heading when its own outline level, its style's name `heading N` or `Title`, or the outline level of its style chain says so, and levels past six become six.
+- A heading that is also numbered stays a heading.
+- A numbered paragraph is a list item whose marker is the label Word computes from the numbering definitions, counted per abstract numbering definition.
+- A decimal label of the form `N.` becomes a Markdown ordered item, a bullet becomes `-`, and any other label is written as text after `-`.
+- A list item's depth follows its left indentation relative to the list items before it, since Word nests lists with separate single-level definitions as often as with levels.
+- Deleted text, text hidden with `vanish`, field instructions, and comments are left out, and inserted text and field results are read.
+- A field whose instruction is `HYPERLINK` becomes a link.
+- Text boxes are read as blocks after the paragraph that anchors them.
+- Footnotes and endnotes share one numbering in the order of their first reference.
+- A page marker is an HTML comment `<!-- page N -->` that counts only pages holding content.
+- An explicit page break, a page break before a paragraph, a section that starts a new page, and Word's last rendered page break each start a page, and breaks with no content between them count once.
+- A table's first row is the Markdown header row, a span repeats as empty cells, and a cell continuing a vertical merge is empty.
+- Every part is fully decompressed and parsed into a tree before it is read, within the bounds of `Limits`.
+
+## Open
+
+- Headers, footers, and comments.
+- Images and their alternative text.
