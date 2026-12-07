@@ -146,15 +146,15 @@ fn load_sections(
                 Some("even") => &mut slots.even,
                 Some(_) => continue,
             };
-            let Some(id) = reference.attribute(Ns::R, "id") else {
-                continue;
-            };
-            let Some(name) = package.related_name(document, id, kind) else {
-                continue;
-            };
             if slot.is_some() {
                 continue;
             }
+            let Some(id) = reference.attribute(Ns::R, "id") else {
+                continue;
+            };
+            let Some(name) = document.part_name(id, kind) else {
+                continue;
+            };
             let index = match indices.get(&name) {
                 Some(index) => *index,
                 None => {

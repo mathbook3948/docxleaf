@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::limits::Limits;
@@ -23,6 +25,12 @@ pub(crate) struct Part {
     pub(crate) root: Element,
     folder: String,
     relationships: Vec<Relationship>,
+    by_id: HashMap<String, usize>,
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static RELATIONSHIP_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[derive(Clone, Debug)]
@@ -65,11 +73,11 @@ impl<'a> Package<'a> {
             .read(&self.main_part)?
             .ok_or_else(|| missing(format!("the package has no {} part", self.main_part)))?;
         let root = xml::parse_within(&bytes, &self.limits, &mut self.budget)?;
-        Ok(Part {
+        Ok(Part::new(
             root,
-            folder: directory(&self.main_part).to_string(),
-            relationships: self.relationships.clone(),
-        })
+            directory(&self.main_part),
+            self.relationships.clone(),
+        ))
     }
 
     pub(crate) fn related_part(&mut self, kind: PartKind) -> Result<Option<Part>, Error> {
@@ -82,10 +90,6 @@ impl<'a> Package<'a> {
         };
         let name = resolve(directory(&self.main_part), &relationship.target);
         self.load(&name)
-    }
-
-    pub(crate) fn related_name(&self, from: &Part, id: &str, kind: PartKind) -> Option<String> {
-        from.target(id, kind.suffix())
     }
 
     pub(crate) fn part_named(&mut self, name: &str) -> Result<Option<Part>, Error> {
@@ -101,34 +105,47 @@ impl<'a> Package<'a> {
             Some(rels) => parse_relationships(&rels, &self.limits, &mut self.budget)?,
             None => Vec::new(),
         };
-        Ok(Some(Part {
-            root,
-            folder: directory(name).to_string(),
-            relationships,
-        }))
+        Ok(Some(Part::new(root, directory(name), relationships)))
     }
 }
 
 impl Part {
-    fn target(&self, id: &str, suffix: &str) -> Option<String> {
-        let relationship = self.relationships.iter().find(|relationship| {
-            relationship.id == id && !relationship.external && relationship.is(suffix)
-        })?;
+    fn new(root: Element, folder: &str, relationships: Vec<Relationship>) -> Self {
+        let mut by_id = HashMap::with_capacity(relationships.len());
+        for (index, relationship) in relationships.iter().enumerate() {
+            by_id.entry(relationship.id.clone()).or_insert(index);
+        }
+        Self {
+            root,
+            folder: folder.to_string(),
+            relationships,
+            by_id,
+        }
+    }
+
+    fn relationship(&self, id: &str, suffix: &str) -> Option<&Relationship> {
+        #[cfg(test)]
+        RELATIONSHIP_LOOKUPS.with(|lookups| lookups.set(lookups.get().saturating_add(1)));
+        self.by_id
+            .get(id)
+            .and_then(|index| self.relationships.get(*index))
+            .filter(|relationship| relationship.is(suffix))
+    }
+
+    pub(crate) fn part_name(&self, id: &str, kind: PartKind) -> Option<String> {
+        let relationship = self
+            .relationship(id, kind.suffix())
+            .filter(|relationship| !relationship.external)?;
         Some(resolve(&self.folder, &relationship.target))
     }
 
     pub(crate) fn hyperlink(&self, id: &str) -> Option<&str> {
-        self.relationships
-            .iter()
-            .find(|relationship| relationship.id == id && relationship.is("hyperlink"))
+        self.relationship(id, "hyperlink")
             .map(|relationship| relationship.target.as_str())
     }
 
     pub(crate) fn image(&self, id: &str) -> Option<String> {
-        let relationship = self
-            .relationships
-            .iter()
-            .find(|relationship| relationship.id == id && relationship.is("image"))?;
+        let relationship = self.relationship(id, "image")?;
         Some(if relationship.external {
             relationship.target.clone()
         } else {

@@ -1302,3 +1302,32 @@ fn a_large_header_on_many_tiny_pages_stays_linear() {
     assert_eq!(text.matches("<!-- header -->").count(), 1);
     assert_eq!(text.matches("<!-- page ").count(), 10_000);
 }
+
+#[test]
+fn relationship_lookups_stay_one_per_reference_however_many_relationships_there_are() {
+    let many = 2000;
+    let rels: String = (0..many)
+        .map(|index| {
+            format!(r#"<Relationship Id="rIdLink{index}" Type="{LINK_TYPE}" Target="https://x.y/{index}" TargetMode="External"/>"#)
+        })
+        .collect();
+    let links: String = (0..many)
+        .map(|index| {
+            format!(r#"<w:hyperlink r:id="rIdLink{index}"><w:r><w:t>l</w:t></w:r></w:hyperlink>"#)
+        })
+        .collect();
+    let references: String = std::iter::repeat_n(
+        r#"<w:headerReference w:type="default" r:id="rId-header1"/>"#,
+        many,
+    )
+    .collect();
+    let body = format!("<w:p>{links}</w:p>") + &final_section(&references);
+    let bytes = docx_with(&body, &[("rels", &rels), ("header1", &header_part("H"))]);
+
+    crate::package::RELATIONSHIP_LOOKUPS.with(|lookups| lookups.set(0));
+    let document = read_docx(&bytes);
+    let lookups = crate::package::RELATIONSHIP_LOOKUPS.with(std::cell::Cell::get);
+
+    assert_eq!(document.running.len(), 1);
+    assert_eq!(lookups, many + 1);
+}
