@@ -341,3 +341,11 @@ fn a_related_part_resolves_targets_from_its_own_folder() {
     assert_eq!(part.image("rId1").as_deref(), Some("word/media/a.png"));
     assert_eq!(part.image("rId2").as_deref(), Some("shared/b.png"));
 }
+
+#[test]
+fn escapes_of_control_characters_stay_escaped() {
+    assert_eq!(
+        percent_decode("media/a%0Eb%01c%09d%20e.png"),
+        "media/a%0Eb%01c\td e.png"
+    );
+}
