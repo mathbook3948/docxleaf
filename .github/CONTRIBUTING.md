@@ -7,7 +7,7 @@ Thanks for your interest in docxleaf. One person maintains it in their spare tim
 - To report a bug or ask for a feature, open an issue with one of the issue forms.
 - To make a large change, open an issue first and describe the change.
 - Write issues, pull requests, code, docs, and commit messages in English.
-- Port only from sources whose license is MIT, Apache-2.0, or BSD. Do not read or copy GPL or AGPL code.
+- Write all code fresh. Other implementations are only for understanding the format, so never translate or copy their code. Do not read GPL or AGPL code.
 
 The design decisions are in [`docs/`](../docs/README.md). If your change goes against a decision there, say so in the pull request and update the document in the same pull request.
 

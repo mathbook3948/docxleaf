@@ -1,0 +1,26 @@
+# Product direction
+
+Defines what docxleaf is.
+
+## Background
+
+Programs that read Word documents for their content, such as search indexers and language model tools, want the text with its structure: which lines are headings, which are list items, and how tables are laid out. Existing Rust crates either wrap a large office library or return plain text without that structure.
+
+## Decisions
+
+- docxleaf is a library crate that reads a DOCX file and returns its content as Markdown.
+- The Markdown keeps the document's headings, paragraphs, lists with their numbering, tables, links, emphasis, and footnotes and endnotes, in reading order.
+- Where the file records a page boundary, the Markdown carries a page marker.
+- The parsed document is also public as a typed model, so a host can walk the structure instead of the Markdown.
+- It reads and never writes or edits a DOCX file.
+- docxleaf is written from the ECMA-376 specification in pure Rust, with no office library underneath.
+- All code is written fresh for docxleaf, and nothing is translated or copied from another implementation, whatever its language or license.
+- Other implementations serve only to understand the specification and how real files behave, so the crate stays under MIT OR Apache-2.0.
+- No GPL or AGPL code is read at all.
+- A damaged or hostile file fails with an error or yields what can be read, and never panics, hangs, or uses memory without bound.
+- Rendering, images, OCR, forms, and editing are out of scope.
+
+## Open
+
+- Whether to read headers, footers, and comments.
+- Whether to read the legacy `.doc` format.
