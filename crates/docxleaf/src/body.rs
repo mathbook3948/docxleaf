@@ -28,6 +28,7 @@ use crate::xml::Node;
 use crate::xml::Ns;
 
 const MAX_LIST_DEPTH: usize = 9;
+const MAX_GRID_COLUMNS: usize = 1024;
 const DEFAULT_LEVEL_INDENT: i64 = 720;
 const PRIVATE_USE: std::ops::RangeInclusive<u32> = 0xE000..=0xF8FF;
 
@@ -495,7 +496,8 @@ impl<'e> Reader<'_, 'e> {
     }
 
     fn table(&mut self, table: &'e Element) -> Table {
-        let mut rows = Vec::new();
+        let mut rows: Vec<Row> = Vec::new();
+        let mut owners = MergeOwners::default();
         for row in wrapped(table, "tr") {
             let properties = row.child(Ns::W, "trPr");
             if properties
@@ -511,24 +513,31 @@ impl<'e> Reader<'_, 'e> {
                     .and_then(|value| value.trim().parse::<u32>().ok())
                     .filter(|columns| *columns > 0)
             };
-            let mut cells = Vec::new();
+            let row_index = rows.len();
+            let mut cells: Vec<Cell> = Vec::new();
+            let mut column = 0usize;
             if let Some(columns) = grid("gridBefore") {
-                cells.push(empty_cell(columns));
+                owners.start(&mut cells, row_index, &mut column, empty_cell(columns));
             }
             for cell in wrapped(row, "tc") {
-                if let Some(cell) = self.cell(cell) {
-                    cells.push(cell);
+                let Some((cell, continues)) = self.cell(cell) else {
+                    continue;
+                };
+                if continues && owners.continue_from(&mut rows, row_index, column) {
+                    column = column.saturating_add(columns_of(&cell));
+                } else {
+                    owners.start(&mut cells, row_index, &mut column, cell);
                 }
             }
             if let Some(columns) = grid("gridAfter") {
-                cells.push(empty_cell(columns));
+                owners.start(&mut cells, row_index, &mut column, empty_cell(columns));
             }
             rows.push(Row { cells });
         }
         Table { rows }
     }
 
-    fn cell(&mut self, cell: &'e Element) -> Option<Cell> {
+    fn cell(&mut self, cell: &'e Element) -> Option<(Cell, bool)> {
         let properties = cell.child(Ns::W, "tcPr");
         let property = |name: &str| properties.and_then(|properties| properties.child(Ns::W, name));
         if property("hMerge").is_some_and(continues_merge) {
@@ -539,13 +548,66 @@ impl<'e> Reader<'_, 'e> {
             .and_then(|value| value.trim().parse::<u32>().ok())
             .filter(|columns| *columns > 0)
             .unwrap_or(1);
-        let blocks = if property("vMerge").is_some_and(continues_merge) {
+        let continues = property("vMerge").is_some_and(continues_merge);
+        let blocks = if continues {
             Vec::new()
         } else {
             self.isolated_blocks(self.part, cell)
         };
-        Some(Cell { blocks, columns })
+        Some((
+            Cell {
+                blocks,
+                columns,
+                rows: 1,
+            },
+            continues,
+        ))
     }
+}
+
+#[derive(Default)]
+struct MergeOwners {
+    columns: Vec<Option<(usize, usize)>>,
+}
+
+impl MergeOwners {
+    fn start(&mut self, cells: &mut Vec<Cell>, row: usize, column: &mut usize, cell: Cell) {
+        let first = *column;
+        let width = columns_of(&cell);
+        *column = first.saturating_add(width);
+        let end = (*column).min(MAX_GRID_COLUMNS);
+        if first < end {
+            if self.columns.len() < end {
+                self.columns.resize(end, None);
+            }
+            let owner = Some((row, cells.len()));
+            if let Some(slots) = self.columns.get_mut(first..end) {
+                slots.fill(owner);
+            }
+        }
+        cells.push(cell);
+    }
+
+    fn continue_from(&self, rows: &mut [Row], current: usize, column: usize) -> bool {
+        let Some(Some((row, index))) = self.columns.get(column) else {
+            return false;
+        };
+        let Some(origin) = rows.get_mut(*row).and_then(|row| row.cells.get_mut(*index)) else {
+            return false;
+        };
+        let reach = usize::try_from(origin.rows)
+            .ok()
+            .and_then(|rows| row.checked_add(rows));
+        if reach != Some(current) {
+            return false;
+        }
+        origin.rows = origin.rows.saturating_add(1);
+        true
+    }
+}
+
+fn columns_of(cell: &Cell) -> usize {
+    usize::try_from(cell.columns).unwrap_or(usize::MAX)
 }
 
 fn split_at_page_breaks(role: Role, pieces: Vec<Piece>, blocks: &mut Vec<Block>) {
@@ -629,6 +691,7 @@ fn empty_cell(columns: u32) -> Cell {
     Cell {
         blocks: Vec::new(),
         columns,
+        rows: 1,
     }
 }
 

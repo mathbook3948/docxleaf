@@ -38,7 +38,7 @@ fn the_sample_reads() {
 
     assert_eq!(
         markdown,
-        "# Head\n\n- iii) **item**[^1]\n\n| [x\\|y](#a) |  |\n| --- | --- |\n\n[f](u)\n\n[^1]: note\n"
+        "# Head\n\n- iii) **item**[^1]\n\n| [x\\|y](#a) |\n| --- |\n\n[f](u)\n\n[^1]: note\n"
     );
 }
 

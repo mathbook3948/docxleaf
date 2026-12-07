@@ -29,7 +29,10 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - Footnotes and endnotes share one numbering in the order of their first reference.
 - A page marker is an HTML comment `<!-- page N -->` that counts only pages holding content, and once a document has a second page every page, the first included, starts with one.
 - An explicit page break, a page break before a paragraph, a section that starts a new page, and Word's last rendered page break each start a page, and breaks with no content between them count once.
-- A table's first row is the Markdown header row, a span repeats as empty cells, and a cell continuing a vertical merge is empty.
+- A table's first row is the Markdown header row.
+- The model keeps a table as a grid of cells with spans, like HTML `rowspan` and `colspan`, and a cell that continues a vertical merge is not a cell of its row.
+- Markdown shows a cell once in its first column, leaves the other columns it spans empty, and repeats it in the first column of each further row it spans only when it is a label of one line, at most 64 characters, and no nested table.
+- Markdown keeps only grid columns where some cell starts, folds cells past 64 columns into the last column, and ends each body row at its last cell, so every byte of a table's output traces back to a cell in its XML.
 - Every part is fully decompressed and parsed into a tree before it is read, and `Limits` bounds the decompressed bytes and the memory of all the trees together, counted per element, attribute, and text node.
 
 ## Open

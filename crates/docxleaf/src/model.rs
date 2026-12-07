@@ -81,7 +81,8 @@ pub struct Table {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Row {
-    /// The cells from the left.
+    /// The cells that start in this row, in grid order from the left. A grid slot that a cell
+    /// from a row above covers through [`Cell::rows`] has no cell in this row.
     pub cells: Vec<Cell>,
 }
 
@@ -89,10 +90,14 @@ pub struct Row {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Cell {
-    /// The content. A cell that continues a vertical merge from the cell above is empty.
+    /// The content, shown in every grid slot the cell covers.
     pub blocks: Vec<Block>,
-    /// The grid columns the cell spans, at least 1.
+    /// The grid columns the cell spans from its own first slot, at least 1, like HTML `colspan`.
     pub columns: u32,
+    /// The rows the cell spans from the row that holds it, at least 1, like HTML `rowspan`. A
+    /// cell that continues a vertical merge is not in [`Row::cells`]: the cell that starts the
+    /// merge counts it here.
+    pub rows: u32,
 }
 
 /// Inline content of a paragraph.

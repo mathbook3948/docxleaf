@@ -51,8 +51,20 @@ fn item(depth: u8, marker: Marker, text: &str) -> Block {
     paragraph(Role::ListItem { depth, marker }, vec![plain(text)])
 }
 
+fn spanning(text: &str, columns: u32, rows: u32) -> Cell {
+    Cell {
+        blocks: vec![body(text)],
+        columns,
+        rows,
+    }
+}
+
 fn cell(blocks: Vec<Block>, columns: u32) -> Cell {
-    Cell { blocks, columns }
+    Cell {
+        blocks,
+        columns,
+        rows: 1,
+    }
 }
 
 fn text_cell(text: &str) -> Cell {
@@ -484,7 +496,7 @@ fn link_text_keeps_line_break_and_emphasis() {
 }
 
 #[test]
-fn table_with_header_separator_and_padding() {
+fn table_body_rows_end_at_their_last_cell() {
     let blocks = vec![Block::Table(table(vec![
         row(vec![text_cell("a"), text_cell("b"), text_cell("c")]),
         row(vec![text_cell("d")]),
@@ -492,12 +504,12 @@ fn table_with_header_separator_and_padding() {
     ]))];
     assert_eq!(
         render_blocks(blocks),
-        "| a | b | c |\n| --- | --- | --- |\n| d |  |  |\n|  |  |  |\n"
+        "| a | b | c |\n| --- | --- | --- |\n| d |\n|  |\n"
     );
 }
 
 #[test]
-fn table_spans_add_empty_cells_and_zero_counts_as_one() {
+fn a_column_span_shows_once_and_zero_counts_as_one() {
     let blocks = vec![Block::Table(table(vec![
         row(vec![cell(vec![body("wide")], 2), text_cell("x")]),
         row(vec![
@@ -524,16 +536,23 @@ fn table_without_rows_or_columns_renders_nothing() {
 }
 
 #[test]
-fn huge_span_is_capped() {
+fn huge_span_is_one_column() {
     let blocks = vec![Block::Table(table(vec![row(vec![cell(
         vec![body("a")],
         u32::MAX,
     )])]))];
-    let output = render_blocks(blocks);
-    assert_eq!(
-        output.lines().next().map(|l| l.matches('|').count()),
-        Some(MAX_COLUMNS + 1)
-    );
+    assert_eq!(render_blocks(blocks), "| a |\n| --- |\n");
+}
+
+#[test]
+fn columns_past_the_cap_fold_into_the_last() {
+    let cells = (0..MAX_COLUMNS + 2)
+        .map(|index| text_cell(&index.to_string()))
+        .collect();
+    let output = render_blocks(vec![Block::Table(table(vec![row(cells)]))]);
+    let header = output.lines().next().unwrap_or_default();
+    assert_eq!(header.matches(" | ").count(), MAX_COLUMNS - 1);
+    assert!(header.ends_with(" | 63<br>64<br>65 |"));
 }
 
 #[test]
@@ -713,7 +732,7 @@ fn full_document_mixing_everything() {
         "",
         "| h1 | h2 |",
         "| --- | --- |",
-        "| a\\|b<br>c |  |",
+        "| a\\|b<br>c |",
         "",
         "[^1]: Note text",
         "",
@@ -757,6 +776,137 @@ fn headings_keep_their_level_without_a_title() {
 fn a_document_without_page_boundaries_has_no_page_markers() {
     let blocks = vec![body("a"), Block::PageBreak];
     assert_eq!(render_blocks(blocks), "a\n");
+}
+
+#[test]
+fn row_span_repeats_in_every_covered_row() {
+    let blocks = vec![Block::Table(table(vec![
+        row(vec![text_cell("h1"), text_cell("h2")]),
+        row(vec![spanning("North", 1, 3), text_cell("a")]),
+        row(vec![text_cell("b")]),
+        row(vec![text_cell("c")]),
+    ]))];
+    assert_eq!(
+        render_blocks(blocks),
+        "| h1 | h2 |\n| --- | --- |\n| North | a |\n| North | b |\n| North | c |\n"
+    );
+}
+
+#[test]
+fn a_row_and_column_span_repeats_once_per_row() {
+    let blocks = vec![Block::Table(table(vec![
+        row(vec![spanning("big", 2, 2), text_cell("r")]),
+        row(vec![text_cell("s")]),
+        row(vec![text_cell("a"), text_cell("b"), text_cell("c")]),
+    ]))];
+    assert_eq!(
+        render_blocks(blocks),
+        "| big |  | r |\n| --- | --- | --- |\n| big |  | s |\n| a | b | c |\n"
+    );
+}
+
+#[test]
+fn row_covered_from_above_is_filled_without_cells() {
+    let blocks = vec![Block::Table(table(vec![
+        row(vec![spanning("x", 1, 2), spanning("y", 1, 2)]),
+        row(Vec::new()),
+        row(vec![text_cell("z")]),
+    ]))];
+    assert_eq!(
+        render_blocks(blocks),
+        "| x | y |\n| --- | --- |\n| x | y |\n| z |\n"
+    );
+}
+
+#[test]
+fn covered_slot_in_the_middle_pushes_cells_right() {
+    let blocks = vec![Block::Table(table(vec![
+        row(vec![text_cell("a"), spanning("m", 1, 2), text_cell("c")]),
+        row(vec![text_cell("d"), text_cell("f")]),
+    ]))];
+    assert_eq!(
+        render_blocks(blocks),
+        "| a | m | c |\n| --- | --- | --- |\n| d | m | f |\n"
+    );
+}
+
+#[test]
+fn columns_no_cell_starts_in_are_dropped() {
+    let blocks = vec![Block::Table(table(vec![
+        row(vec![spanning("w", 3, 1)]),
+        row(vec![text_cell("a")]),
+    ]))];
+    assert_eq!(render_blocks(blocks), "| w |\n| --- |\n| a |\n");
+}
+
+#[test]
+fn rows_span_beyond_the_table_is_harmless() {
+    let blocks = vec![Block::Table(table(vec![row(vec![spanning(
+        "a",
+        1,
+        u32::MAX,
+    )])]))];
+    assert_eq!(render_blocks(blocks), "| a |\n| --- |\n");
+}
+
+#[test]
+fn nested_table_repeats_row_spans() {
+    let inner = table(vec![
+        row(vec![spanning("w", 2, 1)]),
+        row(vec![spanning("t", 1, 2), text_cell("u")]),
+        row(vec![text_cell("v")]),
+    ]);
+    let blocks = vec![Block::Table(table(vec![row(vec![cell(
+        vec![Block::Table(inner)],
+        1,
+    )])]))];
+    assert_eq!(render_blocks(blocks), "| w<br>t / u<br>t / v |\n| --- |\n");
+}
+
+#[test]
+fn a_span_longer_than_a_label_shows_once() {
+    let long = "x".repeat(MAX_LABEL_CHARS + 1);
+    let label = "y".repeat(MAX_LABEL_CHARS);
+    let blocks = vec![Block::Table(table(vec![
+        row(vec![spanning(&long, 2, 2), spanning(&label, 1, 2)]),
+        row(Vec::new()),
+    ]))];
+    assert_eq!(
+        render_blocks(blocks),
+        format!("| {long} | {label} |\n| --- | --- |\n|  | {label} |\n")
+    );
+}
+
+#[test]
+fn a_span_with_several_lines_or_a_table_shows_once() {
+    let lines = Cell {
+        blocks: vec![body("a"), body("b")],
+        columns: 2,
+        rows: 1,
+    };
+    let nested = Cell {
+        blocks: vec![Block::Table(table(vec![row(vec![text_cell("t")])]))],
+        columns: 1,
+        rows: 2,
+    };
+    let blocks = vec![Block::Table(table(vec![
+        row(vec![lines, nested]),
+        row(vec![text_cell("c"), text_cell("d")]),
+    ]))];
+    assert_eq!(
+        render_blocks(blocks),
+        "| a<br>b |  | t |\n| --- | --- | --- |\n| c | d |\n"
+    );
+}
+
+#[test]
+fn a_long_span_over_the_whole_grid_stays_linear() {
+    let text = "z".repeat(1000);
+    let mut rows = vec![row(vec![spanning(&text, u32::MAX, u32::MAX)])];
+    rows.extend((0..1000).map(|_| row(Vec::new())));
+    let output = render_blocks(vec![Block::Table(table(rows))]);
+    assert_eq!(output.matches(&text).count(), 1);
+    assert!(output.len() < 4 * MAX_COLUMNS * 1002);
 }
 
 fn image(alt: &str, target: Option<&str>) -> Inline {
@@ -831,5 +981,21 @@ fn an_image_inside_a_link_renders_in_the_link_text() {
             vec![image("logo", Some("l.png"))]
         )]),
         "[![logo](l.png)](https://example.com/)\n"
+    );
+}
+
+#[test]
+fn a_merged_cell_renders_once_however_many_rows_it_covers() {
+    let mut rows = vec![row(vec![spanning("North", 1, 2001), text_cell("a")])];
+    rows.extend((0..2000).map(|_| row(vec![text_cell("b")])));
+    let (placements, contents) = placements(&table(rows));
+    assert_eq!(contents.len(), 2002);
+    assert_eq!(placements.len(), 4002);
+    assert_eq!(
+        placements
+            .iter()
+            .filter(|placement| placement.content == 0)
+            .count(),
+        2001
     );
 }
