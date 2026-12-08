@@ -4,6 +4,7 @@ use quick_xml::NsReader;
 use quick_xml::escape::resolve_predefined_entity;
 use quick_xml::events::BytesStart;
 use quick_xml::events::Event;
+use quick_xml::name::QName;
 use quick_xml::name::ResolveResult;
 
 use crate::error::Error;
@@ -11,6 +12,26 @@ use crate::error::ErrorKind;
 use crate::limits::Limits;
 
 const MARKUP_COMPATIBILITY: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+
+const UNDERSTOOD: [&str; 17] = [
+    "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+    "http://purl.oclc.org/ooxml/wordprocessingml/main",
+    "http://schemas.openxmlformats.org/drawingml/2006/main",
+    "http://purl.oclc.org/ooxml/drawingml/main",
+    "http://schemas.openxmlformats.org/drawingml/2006/picture",
+    "http://purl.oclc.org/ooxml/drawingml/picture",
+    "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing",
+    "http://purl.oclc.org/ooxml/drawingml/wordprocessingDrawing",
+    "http://schemas.openxmlformats.org/officeDocument/2006/math",
+    "http://purl.oclc.org/ooxml/officeDocument/math",
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+    "http://purl.oclc.org/ooxml/officeDocument/relationships",
+    "http://schemas.microsoft.com/office/word/2010/wordml",
+    "http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing",
+    "http://schemas.microsoft.com/office/word/2010/wordprocessingShape",
+    "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup",
+    "http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas",
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Ns {
@@ -126,24 +147,25 @@ pub(crate) fn parse_within(
         let (resolved, event) = reader.read_resolved_event().map_err(bad_xml)?;
         let ns = Ns::resolved(&resolved);
         let markup_compatibility = matches!(&resolved, ResolveResult::Bound(namespace) if namespace.0 == MARKUP_COMPATIBILITY);
+        let understood = |element: &Element| {
+            markup_compatibility
+                && element.name == "Choice"
+                && requires_understood(&reader, element)
+        };
         match event {
             Event::Start(start) => {
                 check_depth(&open, limits)?;
                 let element = start_element(&reader, ns, &start)?;
                 budget.charge(element.footprint())?;
-                open.push(Open {
-                    element,
-                    markup_compatibility,
-                });
+                let understood = understood(&element);
+                open.push(Open::new(element, markup_compatibility, understood));
             }
             Event::Empty(start) => {
                 check_depth(&open, limits)?;
                 let element = start_element(&reader, ns, &start)?;
                 budget.charge(element.footprint())?;
-                let closed = Open {
-                    element,
-                    markup_compatibility,
-                };
+                let understood = understood(&element);
+                let closed = Open::new(element, markup_compatibility, understood);
                 if let Some(done) = close(&mut open, closed) {
                     if root.is_some() {
                         return Err(bad_xml("the part has more than one root element"));
@@ -197,6 +219,46 @@ fn check_depth(open: &[Open], limits: &Limits) -> Result<(), Error> {
 struct Open {
     element: Element,
     markup_compatibility: bool,
+    understood: bool,
+    selected: Option<Vec<Node>>,
+    fallback: Option<Vec<Node>>,
+}
+
+impl Open {
+    fn new(element: Element, markup_compatibility: bool, understood: bool) -> Self {
+        Self {
+            element,
+            markup_compatibility,
+            understood,
+            selected: None,
+            fallback: None,
+        }
+    }
+
+    fn is_alternate_content(&self) -> bool {
+        self.markup_compatibility && self.element.name == "AlternateContent"
+    }
+}
+
+fn requires_understood(reader: &NsReader<&[u8]>, choice: &Element) -> bool {
+    let Some(requires) = choice
+        .attributes
+        .iter()
+        .find(|attribute| attribute.ns == Ns::None && attribute.name == "Requires")
+    else {
+        return false;
+    };
+    let mut any = false;
+    for prefix in requires.value.split_ascii_whitespace() {
+        any = true;
+        let probe = format!("{prefix}:x");
+        let (resolved, _) = reader.resolver().resolve_element(QName(&probe));
+        match resolved {
+            ResolveResult::Bound(namespace) if UNDERSTOOD.contains(&namespace.0) => {}
+            _ => return false,
+        }
+    }
+    any
 }
 
 fn decode(bytes: &[u8]) -> Result<Cow<'_, str>, Error> {
@@ -260,8 +322,22 @@ fn start_element(
 }
 
 fn close(open: &mut [Open], closed: Open) -> Option<Element> {
-    let replacement = if closed.markup_compatibility && closed.element.name == "AlternateContent" {
-        chosen_content(closed.element)
+    let replacement = if closed.is_alternate_content() {
+        closed.selected.or(closed.fallback).unwrap_or_default()
+    } else if let Some(parent) = open
+        .last_mut()
+        .filter(|parent| parent.is_alternate_content() && closed.markup_compatibility)
+    {
+        match closed.element.name.as_str() {
+            "Choice" if closed.understood && parent.selected.is_none() => {
+                parent.selected = Some(closed.element.children);
+            }
+            "Fallback" if parent.fallback.is_none() => {
+                parent.fallback = Some(closed.element.children);
+            }
+            _ => {}
+        }
+        return None;
     } else {
         vec![Node::Element(closed.element)]
     };
@@ -275,22 +351,6 @@ fn close(open: &mut [Open], closed: Open) -> Option<Element> {
             Node::Text(_) => None,
         }),
     }
-}
-
-fn chosen_content(alternate: Element) -> Vec<Node> {
-    let mut fallback = None;
-    let mut first_choice = None;
-    for node in alternate.children {
-        let Node::Element(branch) = node else {
-            continue;
-        };
-        match branch.name.as_str() {
-            "Fallback" if fallback.is_none() => fallback = Some(branch.children),
-            "Choice" if first_choice.is_none() => first_choice = Some(branch.children),
-            _ => {}
-        }
-    }
-    fallback.or(first_choice).unwrap_or_default()
 }
 
 fn push_text(open: &mut [Open], chunk: &str, budget: &mut TreeBudget) -> Result<(), Error> {

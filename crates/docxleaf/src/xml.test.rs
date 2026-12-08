@@ -41,24 +41,81 @@ fn unescapes_entities_and_character_references_into_one_text() {
     assert_eq!(root.children, vec![Node::Text("a & b AB<c>".into())]);
 }
 
-#[test]
-fn keeps_the_fallback_of_alternate_content_only() {
-    let root = parse_str(&format!(
-        r#"<w:r xmlns:w="{W}" xmlns:mc="{MARKUP_COMPATIBILITY}"><mc:AlternateContent><mc:Choice Requires="wps"><w:t>new</w:t></mc:Choice><mc:Fallback><w:t>old</w:t></mc:Fallback></mc:AlternateContent></w:r>"#
-    ))
-    .unwrap();
+fn alternate(body: &str) -> String {
+    format!(
+        r#"<w:r xmlns:w="{W}" xmlns:mc="{MARKUP_COMPATIBILITY}" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:c14="http://schemas.microsoft.com/office/drawing/2010/compatibility"><mc:AlternateContent>{body}</mc:AlternateContent></w:r>"#
+    )
+}
 
-    assert_eq!(root.text(), "old");
+fn alternate_text(body: &str) -> String {
+    parse_str(&alternate(body)).unwrap().text()
 }
 
 #[test]
-fn keeps_the_first_choice_without_a_fallback() {
-    let root = parse_str(&format!(
-        r#"<w:r xmlns:w="{W}" xmlns:mc="{MARKUP_COMPATIBILITY}"><mc:AlternateContent><mc:Choice Requires="a"><w:t>one</w:t></mc:Choice><mc:Choice Requires="b"><w:t>two</w:t></mc:Choice></mc:AlternateContent></w:r>"#
+fn reads_an_understood_choice_instead_of_the_fallback() {
+    let text = alternate_text(
+        r#"<mc:Choice Requires="wps"><w:t>new</w:t></mc:Choice><mc:Fallback><w:t>old</w:t></mc:Fallback>"#,
+    );
+
+    assert_eq!(text, "new");
+}
+
+#[test]
+fn skips_a_choice_requiring_an_unknown_namespace() {
+    let later = alternate_text(
+        r#"<mc:Choice Requires="c14"><w:t>one</w:t></mc:Choice><mc:Choice Requires="w14"><w:t>two</w:t></mc:Choice><mc:Fallback><w:t>old</w:t></mc:Fallback>"#,
+    );
+    let fallback = alternate_text(
+        r#"<mc:Choice Requires="c14"><w:t>one</w:t></mc:Choice><mc:Fallback><w:t>old</w:t></mc:Fallback>"#,
+    );
+
+    assert_eq!(later, "two");
+    assert_eq!(fallback, "old");
+}
+
+#[test]
+fn selects_a_choice_with_two_prefixes_only_when_both_are_understood() {
+    let both = alternate_text(
+        r#"<mc:Choice Requires="wps w14"><w:t>both</w:t></mc:Choice><mc:Fallback><w:t>old</w:t></mc:Fallback>"#,
+    );
+    let one = alternate_text(
+        r#"<mc:Choice Requires="wps c14"><w:t>both</w:t></mc:Choice><mc:Fallback><w:t>old</w:t></mc:Fallback>"#,
+    );
+
+    assert_eq!(both, "both");
+    assert_eq!(one, "old");
+}
+
+#[test]
+fn needs_a_prefix_declared_in_scope() {
+    let undeclared = alternate_text(
+        r#"<mc:Choice Requires="nope"><w:t>new</w:t></mc:Choice><mc:Fallback><w:t>old</w:t></mc:Fallback>"#,
+    );
+    let on_choice = alternate_text(
+        r#"<mc:Choice Requires="x" xmlns:x="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup"><w:t>new</w:t></mc:Choice><mc:Fallback><w:t>old</w:t></mc:Fallback>"#,
+    );
+
+    assert_eq!(undeclared, "old");
+    assert_eq!(on_choice, "new");
+}
+
+#[test]
+fn drops_alternate_content_with_no_understood_choice_and_no_fallback() {
+    let root = parse_str(&alternate(
+        r#"<mc:Choice Requires="c14"><w:t>one</w:t></mc:Choice>"#,
     ))
     .unwrap();
 
-    assert_eq!(root.text(), "one");
+    assert!(root.children.is_empty());
+}
+
+#[test]
+fn resolves_nested_alternate_content_on_its_own() {
+    let text = alternate_text(
+        r#"<mc:Choice Requires="wps"><mc:AlternateContent><mc:Choice Requires="c14"><w:t>inner new</w:t></mc:Choice><mc:Fallback><w:t>inner old</w:t></mc:Fallback></mc:AlternateContent></mc:Choice><mc:Fallback><w:t>outer old</w:t></mc:Fallback>"#,
+    );
+
+    assert_eq!(text, "inner old");
 }
 
 #[test]

@@ -10,7 +10,11 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 
 - The reader is a pipeline of a ZIP reader, an XML reader that builds a small tree with resolved namespaces, a package reader that follows relationships, style and numbering resolvers, a body reader that builds an internal document model, and a Markdown renderer.
 - The strict and transitional namespaces of ECMA-376 read the same.
-- Of alternate content, the fallback is read, or the first choice when there is no fallback.
+- Of alternate content, the first choice whose required namespaces are all understood is read.
+- A namespace prefix in a choice's requirements is looked up where the choice is declared.
+- A prefix with no declaration there is not understood.
+- When no choice is understood, the fallback is read.
+- When there is no fallback either, the alternate content is dropped.
 - Run content that a producer placed directly in a paragraph, hyperlink, or other inline container, such as a break or text, is read as if it were in a run with no properties.
 - A paragraph is a heading when its own outline level, its style's name `heading N`, or the outline level of its style chain says so, and levels past six become six.
 - A paragraph in the `Title` style is the document title, kept apart from headings in the model.
