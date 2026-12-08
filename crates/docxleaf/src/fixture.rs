@@ -72,6 +72,9 @@ pub(crate) fn docx_with(document_body: &str, parts: &[(&str, &str)]) -> Vec<u8> 
             }
         }
     }
+    for (name, xml) in parts.iter().filter(|(name, _)| name.starts_with("word/")) {
+        files.push(((*name).to_string(), (*xml).to_string()));
+    }
     relationships.push_str(part("rels").unwrap_or_default());
     let content_types = r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/></Types>"#;
     let package_rels = format!(

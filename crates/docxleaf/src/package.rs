@@ -139,6 +139,14 @@ impl Part {
         Some(resolve(&self.folder, &relationship.target))
     }
 
+    pub(crate) fn related_part_names(&self, kind: PartKind) -> Vec<String> {
+        self.relationships
+            .iter()
+            .filter(|relationship| !relationship.external && relationship.is(kind.suffix()))
+            .map(|relationship| resolve(&self.folder, &relationship.target))
+            .collect()
+    }
+
     pub(crate) fn hyperlink(&self, id: &str) -> Option<&str> {
         self.relationship(id, "hyperlink")
             .map(|relationship| relationship.target.as_str())
@@ -165,6 +173,8 @@ pub(crate) enum PartKind {
     Settings,
     Header,
     Footer,
+    DiagramData,
+    Chart,
 }
 
 impl PartKind {
@@ -179,6 +189,8 @@ impl PartKind {
             Self::Settings => "settings",
             Self::Header => "header",
             Self::Footer => "footer",
+            Self::DiagramData => "diagramData",
+            Self::Chart => "chart",
         }
     }
 }

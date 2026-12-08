@@ -19,6 +19,8 @@ pub(crate) enum Ns {
     Rels,
     Wp,
     A,
+    Diagram,
+    Chart,
     Wps,
     Vml,
     Office,
@@ -41,6 +43,10 @@ impl Ns {
             | "http://purl.oclc.org/ooxml/drawingml/wordprocessingDrawing" => Self::Wp,
             "http://schemas.openxmlformats.org/drawingml/2006/main"
             | "http://purl.oclc.org/ooxml/drawingml/main" => Self::A,
+            "http://schemas.openxmlformats.org/drawingml/2006/diagram"
+            | "http://purl.oclc.org/ooxml/drawingml/diagram" => Self::Diagram,
+            "http://schemas.openxmlformats.org/drawingml/2006/chart"
+            | "http://purl.oclc.org/ooxml/drawingml/chart" => Self::Chart,
             "http://schemas.microsoft.com/office/word/2010/wordprocessingShape" => Self::Wps,
             "urn:schemas-microsoft-com:vml" => Self::Vml,
             "urn:schemas-microsoft-com:office:office" => Self::Office,
