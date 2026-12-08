@@ -14,7 +14,7 @@ Report it through [GitHub private vulnerability reporting](https://github.com/ma
 
 - the version or commit you tested,
 - the operating system,
-- the query, the database file, or the code that shows the problem, and
+- the DOCX file, or the smallest one you can make, that shows the problem, and
 - what an attacker can do with it.
 
 The maintainer aims to acknowledge a report within 7 days and to share an assessment within 30 days.
