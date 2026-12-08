@@ -19,3 +19,23 @@ fn a_report_from_the_word_template_of_python_docx_reads_as_markdown() {
         expected
     );
 }
+
+#[test]
+fn a_libreoffice_export_with_a_table_of_contents_reads_as_markdown() {
+    let expected = String::from_utf8(fixture("libreoffice.md")).unwrap();
+
+    assert_eq!(
+        docxleaf::to_markdown(&fixture("libreoffice.docx")).unwrap(),
+        expected
+    );
+}
+
+#[test]
+fn a_reviewed_draft_with_comments_and_sections_reads_as_markdown() {
+    let expected = String::from_utf8(fixture("review.md")).unwrap();
+
+    assert_eq!(
+        docxleaf::to_markdown(&fixture("review.docx")).unwrap(),
+        expected
+    );
+}
