@@ -10,7 +10,7 @@ readme = "README.md"
 documentation = "https://docs.rs/docxleaf"
 keywords = ["docx", "word", "markdown", "ooxml", "text-extraction"]
 categories = ["parser-implementations", "text-processing"]
-include = ["src/**/*", "!src/**/*.test.rs", "!src/fixture.rs", "examples/**/*", "LICENSE-*", "README.md", "Cargo.toml"]
+include = ["src/**/*", "!src/**/*.test.rs", "!src/fixture.rs", "examples/**/*", "LICENSE-*", "/README.md", "Cargo.toml"]
 
 [lints]
 workspace = true

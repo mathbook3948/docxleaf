@@ -20,7 +20,7 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 - SmartArt text reads as a bulleted list and charts read as their title and a table of series values, after the paragraph that holds them, including in headers, footers, notes, and comments.
 - Characters in the `Symbol` font and common glyphs of the `Wingdings` and `Wingdings 2` fonts, such as check boxes, arrows, and bullets, read as their Unicode characters, in `sym` elements and in runs set in those fonts, and private-use characters no longer leak from other fonts.
 - Links to bookmarks, such as table of contents entries, land on an `<a id>` anchor where the bookmark starts, and a link to a bookmark that does not exist keeps only its text.
-- Equations render as LaTeX math, `$...$` inside text and `$$` blocks for display equations, and a display equation outside any paragraph is no longer dropped.
+- Equations render as LaTeX math, `$...$` inside text and `$$` blocks for display equations, replacing the plain text of 0.0.1, and a display equation outside any paragraph is no longer dropped.
 - Superscript and subscript render as `<sup>` and `<sub>`, all-caps text reads in capitals, quote styles render as block quotes, and code styles render as code spans and fenced code blocks.
 - Page numbers follow each section's number format and restarts and a field's own format switch, `SECTIONPAGES` shows the pages of its section, and text watermarks and WordArt show their text.
 - A list label in the `numberInDash` format reads `- N -`.
@@ -32,9 +32,13 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 - `to_markdown_with` takes `&Options` instead of `&Limits`: pass `&Options::default().limits(limits)`. `Options` is the new public type, `#[non_exhaustive]` with `limits` and `embed_images` builder methods, and the public API is `to_markdown`, `to_markdown_with`, `Options`, `Limits`, `Error`, and `ErrorKind`.
 - Alternate content now follows Word: the first choice whose required namespaces are understood is read, else the fallback.
-- The public API is only `to_markdown`, `to_markdown_with`, `Limits`, `Error`, and `ErrorKind`. The document model is internal, and `read`, `read_with`, and the model types are removed.
 - `Limits` is `#[non_exhaustive]`: start from `Limits::default()` and set fields, so a bound added later is not a breaking change.
+- Parsing keeps the XML in one flat tree, so peak memory on large documents drops by about three quarters on a table-heavy file.
 - In Markdown a table cell that spans rows repeats a short one-line label in each row it covers, a table keeps only columns where a cell starts, and a body row ends at its last cell.
+
+### Removed
+
+- `read`, `read_with`, and the document model types. The document model is internal.
 
 ### Fixed
 
