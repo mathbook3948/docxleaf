@@ -1,6 +1,6 @@
 # Benchmarks
 
-Compares docxleaf with [mammoth.js](https://github.com/mwilliamson/mammoth.js) and [markitdown](https://github.com/microsoft/markitdown) on speed and peak memory, converting DOCX to Markdown.
+Compares docxleaf with other DOCX to Markdown tools on speed, peak memory, and output quality.
 
 Run it with one command from the repository root.
 
@@ -8,12 +8,27 @@ Run it with one command from the repository root.
 python3 bench/run.py
 ```
 
-It needs Python 3, Node.js with npm, and a Rust toolchain. It creates `bench/.venv`, runs `npm ci`, builds `docxleaf-bench` in release mode, generates the inputs, runs every tool, prints Markdown tables, and writes them to `bench/results.md`.
+It needs Python 3, Node.js with npm, a Rust toolchain, and network access for the first run. It creates `bench/.venv` and `bench/.venv-docling`, runs `npm ci`, downloads the pinned pandoc release into `bench/tools`, builds `docxleaf-bench` in release mode, generates the inputs, runs every tool, and writes the tables to `bench/results.md`. The first run installs docling, which pulls several GiB of Python packages, so it takes a few minutes. A full run takes about 20 minutes.
+
+## Tools
+
+| Tool | What it is | How it runs |
+| --- | --- | --- |
+| docxleaf | Rust library, built from the checked-out commit | in process |
+| mammoth.js | JavaScript library, `convertToMarkdown` | in process |
+| markitdown | Python library, DOCX through mammoth for Python | in process |
+| pandoc | Haskell binary, `pandoc -f docx -t gfm` | whole process, no loop is possible |
+| docx2python | Python library, its own text output | in process |
+| docling | Python library, DOCX backend, `export_to_markdown` | in process |
+| python-docx | a plain-text reader written for this benchmark | in process |
+
+The python-docx row is not a converter. It walks paragraphs and tables in body order and writes plain text, with `#` headings from Heading styles and tab-separated table rows. It shows what a bare parser costs and what a reader gets before anyone writes conversion code.
 
 ## What is measured
 
-- **Speed.** Each tool reads the file once, then converts it many times inside one process. The table shows the median and the minimum of those runs. One untimed run of the whole process warms the file cache first, and a probe run sets the run count so the loop takes about 2 seconds, with at least 5 runs. Inside each process one untimed conversion runs before the loop, so loading code and warming a JIT are not timed.
-- **Peak memory.** Each tool converts the file once in a separate process. The process reports its own peak resident set size, and the table shows the median of 3 processes. The same table lists the peak of a process that only starts the runtime and loads the library.
+- **Speed.** Each in-process tool reads the file once, then converts it many times inside one process. The table shows the median and the minimum of those runs. One untimed run of the whole process warms the file cache first, and a probe run sets the run count so the loop takes about 2 seconds, with at least 5 runs. Inside each process one untimed conversion runs before the loop, so loading code and warming a JIT are not timed. Pandoc is timed the same way, except that each run is a whole process.
+- **Whole process time.** Every tool is also run once in a fresh process, and the table shows the median of 3. This includes runtime start, library load, reading the file, and one conversion with no warm-up. It is the one column where pandoc and the others can be compared directly.
+- **Peak memory.** Each tool converts the file once in a separate process. The process reports its own peak resident set size, and the table shows the median of 3 processes. Pandoc cannot report one, so the script samples its `VmHWM` from `/proc` as fast as it can until the process exits, which can miss growth in the last instant. The same table lists the peak of a process that only starts the runtime and loads the library, and for pandoc that is `pandoc --version`.
 - **Output size.** The Markdown the tool wrote, in KiB.
 
 ## Inputs
@@ -24,17 +39,49 @@ It needs Python 3, Node.js with npm, and a Rust toolchain. It creates `bench/.ve
 - `tables.docx` has 200 tables of 8 x 30 cells.
 - `small.docx` has one page with a heading, three paragraphs, a short list, and a small table.
 
+## Output quality
+
+`bench/quality.py` writes one small file per feature into `bench/inputs/quality/`, from a fixed seed and fixed timestamps. python-docx builds what it can, and the footnote, endnote, hyperlink, numbering, text box, tracked change, and field parts are written as XML.
+
+The features are heading levels 1 to 6, bold, italic, nested bullets, nested numbers, a numbered list that starts at 4, a simple table, a table with merged cells, hyperlinks, footnotes, endnotes, a header, a footer, comments, image alt text, text boxes, tracked insertions, tracked deletions, and fields.
+
+Each feature has checks on the Markdown a tool writes, and the feature passes only when every check passes. The matrix shows pass, or fail with the count of checks that passed, and `bench/results.md` lists every check.
+
+- Text checks look for the words, with Markdown escapes and emphasis marks ignored.
+- A heading must be an ATX heading with the right number of `#`, a setext heading for levels 1 and 2, or an HTML heading of the right level.
+- Bold and italic accept `*`, `_`, and the HTML tags.
+- A list item must keep its number, and a nested item must sit deeper than its parent. A `-`, `*`, or `+` bullet and a `.` or `)` number are all fine.
+- A table is a pipe table or an HTML table. Cells are read into a grid with spans expanded, and every cell with text must sit in its row and column. A merged cell may repeat its text, stay blank, or span, and a tool that drops a cell and shifts the rest fails.
+- A link is an inline link, a reference link, or an HTML anchor with the right text and URL.
+- An image carries its alt text in Markdown or HTML image syntax.
+- Tracked changes are scored as accepted, so inserted text must be present and deleted text absent.
+- A field keeps the result Word saved, here page 1 of 1, and does not print its instruction.
+- Comments, headers, footers, and text boxes pass when their text is present, because a tool that drops them loses content.
+
+`python3 bench/quality.py selftest` feeds the checks valid renderings in several syntaxes and invalid ones, and `run.py` runs it before scoring.
+
+Each tool runs with its default options. The Markdown each tool wrote for each feature is kept in `bench/work/quality/`.
+
 ## Pinned versions
 
-- mammoth.js 1.13.1, in `package.json` and `package-lock.json`.
-- markitdown 0.1.10 with the `docx` extra, and python-docx 1.2.0, in `requirements.txt`.
+- mammoth.js in `package.json` and `package-lock.json`.
+- markitdown with the `docx` extra, python-docx, and docx2python in `requirements.txt`.
+- docling in `requirements-docling.txt`, installed into its own virtual environment.
+- pandoc as a release binary, downloaded and checked against a SHA-256 in `run.py`. On a platform without that binary the script uses the pandoc on the path and records its version.
 - docxleaf at the checked-out commit, and the Rust toolchain pinned by `mise.toml`.
+
+`bench/results.md` records the version of every tool in the run that wrote it.
 
 ## Caveats
 
-- Process start is not in the speed column. Node and Python pay for loading their libraries once per process, and the Rust binary pays almost nothing. The baseline table shows the cost in memory only.
+- Process start is not in the in-process speed column. Node and Python pay for loading their libraries once per process, and the Rust binary pays almost nothing. The whole process column and the baseline table show that cost.
+- Pandoc is timed per process, so its speed column includes process start, and the in-process columns of the others do not. Compare it in the whole process column.
 - markitdown converts DOCX through mammoth for Python internally, so its numbers include its own layer on top of that.
 - mammoth.js marks its Markdown output as deprecated and recommends its HTML output. The benchmark uses Markdown because that is what the other tools produce.
-- The tools keep different things. Tables, lists, headings, and emphasis come out differently, so the output sizes differ. This compares cost, not quality.
-- On Linux each process reports its own peak from `VmHWM` in `/proc/self/status`. Elsewhere the script falls back to `ru_maxrss` from `os.wait4`, which also counts memory the child held from the script before it started the tool.
+- docling is built for PDFs and images, and its DOCX backend does not use the layout models, so it downloads none. It still imports a large machine learning stack, which shows in its memory.
+- docling writes heading level n as level n + 1, because a single `#` is kept for the document title, so its heading checks fail on level alone.
+- docx2python has no Markdown output, so it is scored on its text, which has no heading, table, or emphasis syntax.
+- The tools keep different things, so output sizes differ, and the quality matrix is the place to compare what each keeps.
+- The quality set was written by the docxleaf authors, who also wrote the reader, so it can favor what they thought of. It is small and made for this benchmark. It shows which features a tool handles, not how it does on any other collection of files.
+- On Linux each in-process tool reports its own peak from `VmHWM` in `/proc/self/status`. Elsewhere the script falls back to `ru_maxrss` from `os.wait4`, which also counts memory the child held from the script before it started the tool.
 - Results depend on the machine and are not comparable across machines. `bench/results.md` records the machine, the date, and the tool versions of the run that wrote it.

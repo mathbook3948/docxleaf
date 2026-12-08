@@ -87,15 +87,45 @@ docxleaf is in early development, and its API may change before 1.0.
 
 ## Performance
 
-Converting the same generated files to Markdown on one machine, in one process after a warm-up, with peak memory of a separate process that converts once:
+Converting the same generated files to Markdown on one machine. Speed is the median after a warm-up, in one process, and memory is the peak of a separate process that converts once. Each other tool shows how many times slower it is than docxleaf, and its peak memory.
 
-| Input | docxleaf | mammoth.js | markitdown |
-| --- | --- | --- | --- |
-| One page | 4.0 ms, 3.6 MiB | 8.2 x slower, 77 MiB | 25 x slower, 107 MiB |
-| 300-page report | 38 ms, 11 MiB | 12 x slower, 243 MiB | 79 x slower, 173 MiB |
-| 200 tables | 121 ms, 39 MiB | 13 x slower, 735 MiB | 112 x slower, 391 MiB |
+| Input | docxleaf | mammoth.js | markitdown | pandoc | docx2python | docling |
+| --- | --- | --- | --- | --- | --- | --- |
+| One page | 4.4 ms, 3.6 MiB | 7.6 x slower, 77 MiB | 26 x slower, 108 MiB | 20 x slower, 125 MiB | 1.0 x slower, 24 MiB | 3.8 x slower, 908 MiB |
+| 300-page report | 42 ms, 11.5 MiB | 8.5 x slower, 241 MiB | 67 x slower, 173 MiB | 44 x slower, 250 MiB | 42 x slower, 77 MiB | 76 x slower, 969 MiB |
+| 200 tables | 127 ms, 38.5 MiB | 11 x slower, 649 MiB | 99 x slower, 392 MiB | 37 x slower, 532 MiB | 66 x slower, 246 MiB | 54 x slower, 1041 MiB |
+| One page, a fresh process | 6 ms | 148 ms | 417 ms | 82 ms | 70 ms | 2794 ms |
 
-The full results, the machine, and the method are in [bench/results.md](https://github.com/mathbook3948/docxleaf/blob/main/bench/results.md) and [bench/README.md](https://github.com/mathbook3948/docxleaf/blob/main/bench/README.md). Rerun them with `python3 bench/run.py`. The tools keep different things, so this compares cost, not output quality.
+Pandoc cannot run in a loop inside one process, so its speed rows time whole processes, and the last row is the fair place to compare it. The results also list a python-docx plain-text reader as a baseline for the cost of parsing alone.
+
+Speed and memory say nothing about whether the Markdown is right, so the same run converts a set of small files, one per feature, each with a known right answer, and checks each tool's output. A check accepts any valid Markdown for the feature, and a feature passes only when all its checks do.
+
+| Feature | docxleaf | mammoth.js | markitdown | pandoc | python-docx | docx2python | docling |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| headings 1 to 6 | pass | pass | pass | pass | pass | fail | fail |
+| bold | pass | pass | pass | pass | fail | fail | pass |
+| italic | pass | pass | pass | pass | fail | fail | pass |
+| nested bullets | pass | pass | pass | pass | fail | fail | pass |
+| nested numbers | pass | pass | pass | pass | fail | pass | fail |
+| numbered list start | pass | fail | fail | pass | fail | pass | pass |
+| simple table | pass | fail | fail | pass | fail | fail | pass |
+| merged cells | pass | fail | fail | pass | fail | fail | pass |
+| hyperlinks | pass | pass | pass | pass | fail | pass | pass |
+| footnotes | pass | pass | pass | pass | fail | pass | fail |
+| endnotes | pass | pass | pass | pass | fail | pass | fail |
+| header | pass | fail | fail | fail | fail | pass | fail |
+| footer | pass | fail | fail | fail | fail | pass | fail |
+| comments | pass | fail | fail | fail | fail | fail | fail |
+| image alt text | pass | pass | pass | pass | fail | fail | fail |
+| text boxes | pass | pass | pass | fail | fail | pass | pass |
+| tracked insertions | pass | pass | pass | pass | fail | pass | pass |
+| tracked deletions | pass | pass | pass | pass | pass | pass | pass |
+| fields | pass | fail | fail | fail | fail | pass | pass |
+| **Features passed** | **19 of 19** | **12 of 19** | **12 of 19** | **14 of 19** | **2 of 19** | **11 of 19** | **11 of 19** |
+
+The python-docx column is a plain-text reader written for the benchmark, not a converter. docling writes heading level n as level n + 1, so its heading row fails on level alone. The set was written by the docxleaf authors, so read it as a map of which features each tool handles, not as a ranking. Every check and the Markdown each tool wrote are in the results.
+
+The full results, the machine, the tool versions, and the method are in [bench/results.md](https://github.com/mathbook3948/docxleaf/blob/main/bench/results.md) and [bench/README.md](https://github.com/mathbook3948/docxleaf/blob/main/bench/README.md). Rerun them with `python3 bench/run.py`.
 
 ## License
 
