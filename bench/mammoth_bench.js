@@ -1,0 +1,44 @@
+const fs = require("fs");
+const mammoth = require("mammoth");
+
+const [mode, file, runsArg] = process.argv.slice(2);
+
+async function convert(buffer) {
+  const result = await mammoth.convertToMarkdown({ buffer });
+  return Buffer.byteLength(result.value);
+}
+
+function median(sorted) {
+  const middle = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+async function main() {
+  if (mode === "noop") return;
+  const buffer = fs.readFileSync(file);
+  if (mode === "once") {
+    await convert(buffer);
+  } else if (mode === "time") {
+    const runs = Number(runsArg);
+    const millis = [];
+    let outputBytes = 0;
+    for (let i = 0; i < runs; i++) {
+      const start = process.hrtime.bigint();
+      outputBytes = await convert(buffer);
+      millis.push(Number(process.hrtime.bigint() - start) / 1e6);
+    }
+    millis.sort((a, b) => a - b);
+    console.log(
+      JSON.stringify({
+        median_ms: Number(median(millis).toFixed(3)),
+        min_ms: Number(millis[0].toFixed(3)),
+        output_bytes: outputBytes,
+      }),
+    );
+  } else {
+    console.error("usage: mammoth_bench.js time <file.docx> <runs> | once <file.docx> | noop");
+    process.exit(2);
+  }
+}
+
+main();
