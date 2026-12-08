@@ -20,6 +20,8 @@ use crate::model::TextStyle;
 use crate::model::Vertical;
 use crate::numbering::format_number;
 
+const REPEAT_ALLOWANCE: usize = 16 * 1024;
+
 const MAX_GRID_COLUMNS: usize = 1024;
 const MAX_COLUMNS: usize = 64;
 const MAX_LABEL_CHARS: usize = 64;
@@ -198,17 +200,21 @@ pub(crate) fn render(document: &Document) -> String {
     let mut out = Blocks::default();
     let mut body_bytes = 0usize;
     let mut previous_section = None;
+    let shown = pages.iter().filter(|page| !page.text.is_empty()).count();
     for (index, (page, info)) in pages.iter().zip(&infos).enumerate() {
+        let section = document.sections.get(page.section);
+        let first_of_section = previous_section != Some(page.section);
+        previous_section = Some(page.section);
+        if page.text.is_empty() && (shown > 0 || index > 0) {
+            continue;
+        }
         body_bytes = body_bytes.saturating_add(page.text.len());
-        if count > 1 {
+        if shown > 1 {
             out.push(
                 &format!("<!-- page {} -->", index.saturating_add(1)),
                 Kind::Other,
             );
         }
-        let section = document.sections.get(page.section);
-        let first_of_section = previous_section != Some(page.section);
-        previous_section = Some(page.section);
         let choose = |slots: fn(&Section) -> Slots| {
             let slots = section.map(slots)?;
             if first_of_section && section.is_some_and(|section| section.title_page) {
@@ -318,42 +324,36 @@ fn body_pages(document: &Document, lists: &mut Layout) -> Vec<Page> {
     let mut current = Blocks::default();
     let mut section = 0usize;
     let mut page_section = 0usize;
-    let mut break_pending = false;
     let mut has_content = false;
-    let mut any_content = false;
     for block in &document.blocks {
-        match block {
+        let starts_page = match block {
             Block::SectionEnd => {
                 section = section.saturating_add(1);
                 continue;
             }
-            Block::PageBreak => {
-                if has_content {
-                    break_pending = true;
-                    has_content = false;
-                }
-                continue;
-            }
-            Block::Paragraph(_) | Block::Table(_) | Block::Math(_) => {}
-        }
-        let Some((text, kind)) = render_block(block, lists) else {
-            continue;
+            Block::PageBreak => has_content,
+            Block::ManualPageBreak => true,
+            Block::Paragraph(_) | Block::Table(_) | Block::Math(_) => false,
         };
-        if break_pending {
+        if starts_page {
             lists.open.clear();
             pages.push(Page {
                 section: page_section,
                 text: current.take(),
             });
             current = Blocks::default();
-            break_pending = false;
             page_section = section;
-        } else if !any_content {
+            has_content = false;
+            continue;
+        }
+        let Some((text, kind)) = render_block(block, lists) else {
+            continue;
+        };
+        if !has_content {
             page_section = section;
         }
         current.push(&text, kind);
         has_content = true;
-        any_content = true;
     }
     pages.push(Page {
         section: page_section,
@@ -529,7 +529,7 @@ impl Running {
         let part = self.parts.get_mut(index)?.as_mut()?;
         if part.shown {
             let repeated = self.repeated_bytes.saturating_add(part.size(filler));
-            if repeated > body_bytes {
+            if repeated > body_bytes.saturating_add(REPEAT_ALLOWANCE) {
                 return None;
             }
             self.repeated_bytes = repeated;
@@ -562,7 +562,7 @@ fn render_block(block: &Block, lists: &mut Layout) -> Option<(String, Kind)> {
             (!text.is_empty()).then_some((text, Kind::Other))
         }
         Block::Math(latex) => Some((format!("$$\n{latex}\n$$"), Kind::Other)),
-        Block::PageBreak | Block::SectionEnd => None,
+        Block::PageBreak | Block::ManualPageBreak | Block::SectionEnd => None,
     };
     if rendered
         .as_ref()
@@ -862,7 +862,7 @@ fn cell_text(cell: &Cell) -> String {
             },
             Block::Table(table) => nested_table_text(table),
             Block::Math(latex) => math_atom(latex, true),
-            Block::PageBreak | Block::SectionEnd => continue,
+            Block::PageBreak | Block::ManualPageBreak | Block::SectionEnd => continue,
         };
         if !part.is_empty() {
             parts.push(part);
