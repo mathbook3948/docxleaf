@@ -496,7 +496,7 @@ def launcher_check(tools, floor):
         "launcher's value is higher because the process's resident set grows during interpreter "
         "shutdown, after the report. Checked on `small.docx`, with the same command each way. "
         "A run that ends with `os._exit(0)`, which skips shutdown, reports the same peak "
-        "through `wait4` as it reports itself, and a normal exit adds about 114 MiB. Docling "
+        "through `wait4` as it reports itself, and a normal exit adds the gap. Docling "
         "does start child processes, but they do not explain the gap. `strace -f` shows two, "
         "`ldconfig -p` and `uname -p`, both started with `vfork` and `exec` during import, "
         "with 3 ms of user CPU between them, and a run that skips shutdown shows them adding nothing. "
