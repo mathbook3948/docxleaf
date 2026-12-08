@@ -1,6 +1,6 @@
 # docxleaf
 
-A Rust library that reads DOCX files into structured, Markdown-like text.
+A Rust library that reads DOCX files into Markdown.
 
 ## Working rules
 

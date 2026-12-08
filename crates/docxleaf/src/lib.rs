@@ -1,4 +1,4 @@
-//! Reads DOCX files into structured, Markdown-like text.
+//! Reads DOCX files into Markdown.
 //!
 //! [`to_markdown`] reads a DOCX file and renders its headings, paragraphs, lists, tables, links,
 //! images, and notes as CommonMark with GitHub tables and footnotes. [`to_markdown_with`] does the
