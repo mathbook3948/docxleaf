@@ -21,7 +21,7 @@ fn the_font_name_ignores_case_and_surrounding_space() {
 #[test]
 fn an_unknown_font_maps_nothing() {
     assert_eq!(to_unicode("Calibri", 0xF061), None);
-    assert!(!is_symbol_font("Wingdings 2"));
+    assert!(!is_symbol_font("Wingdings 3"));
     assert!(is_symbol_font("Symbol"));
 }
 
@@ -63,4 +63,28 @@ fn text_converts_character_by_character() {
         "\u{3b1}\u{3b2}\u{20ac}"
     );
     assert_eq!(convert_text("Calibri", "ab"), "ab");
+}
+
+#[test]
+fn spaces_between_glyphs_stay() {
+    assert_eq!(
+        convert_text("Wingdings", "\u{fc} \u{fc}\u{f020}\u{fe}"),
+        "\u{2713} \u{2713} \u{2611}"
+    );
+}
+
+#[test]
+fn wingdings_2_check_boxes_and_bullets_read() {
+    assert_eq!(to_unicode("Wingdings 2", 0xF052), Some('\u{2611}'));
+    assert_eq!(to_unicode("Wingdings 2", 0x54), Some('\u{2612}'));
+    assert_eq!(to_unicode("Wingdings", 0x9F), Some('\u{2022}'));
+}
+
+#[test]
+fn private_use_characters_leave_text_in_other_fonts() {
+    assert_eq!(
+        without_private_use("a\u{f0b7}b\u{e000}c".to_string()),
+        "abc"
+    );
+    assert_eq!(without_private_use("plain".to_string()), "plain");
 }
