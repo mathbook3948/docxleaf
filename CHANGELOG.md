@@ -4,6 +4,8 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ## Unreleased
 
+## 0.1.0
+
 ### Added
 
 - Lists in a table cell keep their structure as single-line inline HTML: `<ul>` for bullets, `<ol>` with `start` for numbers, `<li>` nested for deeper levels, and other labels as text, also in nested tables, instead of `- item` text joined with `<br>`.
