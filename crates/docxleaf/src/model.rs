@@ -126,6 +126,8 @@ pub(crate) enum Inline {
         /// The linked content.
         inlines: Vec<Inline>,
     },
+    /// The start of a bookmark that a link in the document points to.
+    Anchor(String),
     /// A line break inside the paragraph.
     LineBreak,
     /// A reference to the note at this index of [`Document::notes`].

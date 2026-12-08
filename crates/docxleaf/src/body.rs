@@ -2,6 +2,8 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::mem;
 
+use crate::anchors;
+use crate::anchors::is_anchor_name;
 use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::math;
@@ -113,14 +115,16 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
             }
         }
     }
-    Ok(Document {
+    let mut document = Document {
         blocks,
         notes,
         comments,
         running,
         sections,
         even_and_odd_headers,
-    })
+    };
+    anchors::resolve(&mut document);
+    Ok(document)
 }
 
 fn load_sections(
@@ -585,6 +589,17 @@ impl<'e> Reader<'_, 'e> {
                     self.inlines(element, style, content);
                 }
                 (Ns::Math, "oMath" | "oMathPara") => self.equation(element, content),
+                (Ns::W, "bookmarkStart") => {
+                    if let Some(name) = element
+                        .attribute(Ns::W, "name")
+                        .filter(|name| is_anchor_name(name))
+                    {
+                        content.push(
+                            &mut self.fields,
+                            Piece::Inline(Inline::Anchor(name.to_string())),
+                        );
+                    }
+                }
                 _ => {}
             }
         }
@@ -1087,7 +1102,7 @@ fn has_text(inlines: &[Inline]) -> bool {
         | Inline::Page(_)
         | Inline::Math { .. }
         | Inline::Image { .. } => true,
-        Inline::LineBreak => false,
+        Inline::LineBreak | Inline::Anchor(_) => false,
     })
 }
 

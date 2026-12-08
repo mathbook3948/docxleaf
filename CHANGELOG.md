@@ -6,6 +6,7 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ### Added
 
+- Links to bookmarks, such as table of contents entries, land on an `<a id>` anchor where the bookmark starts, and a link to a bookmark that does not exist keeps only its text.
 - Equations render as LaTeX math, `$...$` inside text and `$$` blocks for display equations, and a display equation outside any paragraph is no longer dropped.
 - Superscript and subscript render as `<sup>` and `<sub>`, all-caps text reads in capitals, quote styles render as block quotes, and code styles render as code spans and fenced code blocks.
 - Page numbers follow each section's number format and restarts and a field's own format switch, `SECTIONPAGES` shows the pages of its section, and text watermarks and WordArt show their text.

@@ -16,6 +16,7 @@
 
 #![warn(missing_docs)]
 
+mod anchors;
 mod body;
 mod error;
 #[cfg(test)]
