@@ -14,11 +14,33 @@ pub(crate) struct Document {
     pub(crate) sections: Vec<Section>,
     /// Whether even-numbered pages use their own headers and footers.
     pub(crate) even_and_odd_headers: bool,
+    /// The pictures that [`ImageTarget::Embedded`] points at, each part once.
+    pub(crate) pictures: Vec<Picture>,
+}
+
+/// A picture part that the Markdown embeds as a data URI.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Picture {
+    /// The part name in the package.
+    pub(crate) part: String,
+    /// The MIME type of its data URI.
+    pub(crate) mime: &'static str,
+}
+
+/// Where an image's picture is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ImageTarget {
+    /// A URL outside the package.
+    External(String),
+    /// A part in the package, by name.
+    Part(String),
+    /// The picture at this index of [`Document::pictures`], which the Markdown embeds.
+    Embedded(usize),
 }
 
 impl Document {
     /// Renders the document as CommonMark with GitHub tables and footnotes.
-    pub(crate) fn to_markdown(&self) -> String {
+    pub(crate) fn to_markdown(&self) -> crate::markdown::Rendered {
         crate::markdown::render(self)
     }
 }
@@ -188,9 +210,9 @@ pub(crate) enum Inline {
     Image {
         /// The alternative text the author gave it, or its title when it has none, or empty.
         alt: String,
-        /// The image's part name in the package, such as `word/media/image1.png`, or its URL when
+        /// Its picture: a part name in the package, such as `word/media/image1.png`, or a URL when
         /// the file links to an external picture. `None` for a chart or shape with no picture.
-        target: Option<String>,
+        target: Option<ImageTarget>,
     },
 }
 

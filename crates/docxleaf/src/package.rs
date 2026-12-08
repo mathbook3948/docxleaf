@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::limits::Limits;
+use crate::model::ImageTarget;
 use crate::xml;
 use crate::xml::Element;
 use crate::xml::Ns;
@@ -11,6 +12,7 @@ use crate::xml::TreeBudget;
 use crate::zip::Archive;
 
 const PACKAGE_RELATIONSHIPS: &str = "_rels/.rels";
+const CONTENT_TYPES: &str = "[Content_Types].xml";
 
 #[derive(Debug)]
 pub(crate) struct Package<'a> {
@@ -19,6 +21,13 @@ pub(crate) struct Package<'a> {
     budget: TreeBudget,
     main_part: String,
     relationships: Vec<Relationship>,
+    content_types: Option<ContentTypes>,
+}
+
+#[derive(Debug, Default)]
+struct ContentTypes {
+    defaults: HashMap<String, String>,
+    overrides: HashMap<String, String>,
 }
 
 #[derive(Debug)]
@@ -65,6 +74,7 @@ impl<'a> Package<'a> {
             budget,
             main_part,
             relationships,
+            content_types: None,
         })
     }
 
@@ -91,6 +101,35 @@ impl<'a> Package<'a> {
         };
         let name = resolve(directory(&self.main_part), &relationship.target);
         self.load(&name)
+    }
+
+    pub(crate) fn has_part(&self, name: &str) -> bool {
+        self.archive.contains(name)
+    }
+
+    pub(crate) fn part_bytes(&mut self, name: &str) -> Result<Option<Vec<u8>>, Error> {
+        self.archive.read(name)
+    }
+
+    pub(crate) fn content_type(&mut self, name: &str) -> Result<Option<String>, Error> {
+        if self.content_types.is_none() {
+            let types = match self.archive.read(CONTENT_TYPES)? {
+                Some(bytes) => parse_content_types(&bytes, &self.limits, &mut self.budget)?,
+                None => ContentTypes::default(),
+            };
+            self.content_types = Some(types);
+        }
+        let Some(types) = &self.content_types else {
+            return Ok(None);
+        };
+        let wanted = name.trim_start_matches('/').to_ascii_lowercase();
+        if let Some(declared) = types.overrides.get(&wanted) {
+            return Ok(Some(declared.clone()));
+        }
+        Ok(wanted
+            .rsplit_once('.')
+            .and_then(|(_, extension)| types.defaults.get(extension))
+            .cloned())
     }
 
     pub(crate) fn part_named(&mut self, name: &str) -> Result<Option<Part>, Error> {
@@ -157,12 +196,12 @@ impl Part {
             .map(|relationship| relationship.target.as_str())
     }
 
-    pub(crate) fn image(&self, id: &str) -> Option<String> {
+    pub(crate) fn image(&self, id: &str) -> Option<ImageTarget> {
         let relationship = self.relationship(id, "image")?;
         Some(if relationship.external {
-            relationship.target.clone()
+            ImageTarget::External(relationship.target.clone())
         } else {
-            resolve(&self.folder, &relationship.target)
+            ImageTarget::Part(resolve(&self.folder, &relationship.target))
         })
     }
 }
@@ -233,6 +272,28 @@ fn parse_relationships(
                 .is_some_and(|mode| mode.eq_ignore_ascii_case("External")),
         })
         .collect())
+}
+
+fn parse_content_types(
+    bytes: &[u8],
+    limits: &Limits,
+    budget: &mut TreeBudget,
+) -> Result<ContentTypes, Error> {
+    let tree = xml::parse_within(bytes, limits, budget)?;
+    let mut types = ContentTypes::default();
+    for element in tree.root().elements() {
+        let declared = attribute(element, "ContentType");
+        if element.is(Ns::ContentTypes, "Default") {
+            let extension = attribute(element, "Extension").to_ascii_lowercase();
+            types.defaults.entry(extension).or_insert(declared);
+        } else if element.is(Ns::ContentTypes, "Override") {
+            let name = attribute(element, "PartName")
+                .trim_start_matches('/')
+                .to_ascii_lowercase();
+            types.overrides.entry(name).or_insert(declared);
+        }
+    }
+    Ok(types)
 }
 
 fn attribute(element: Element<'_>, name: &str) -> String {

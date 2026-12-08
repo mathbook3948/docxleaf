@@ -77,13 +77,19 @@ impl<'a> Archive<'a> {
         })
     }
 
-    pub(crate) fn read(&mut self, name: &str) -> Result<Option<Vec<u8>>, Error> {
+    pub(crate) fn contains(&self, name: &str) -> bool {
+        self.find(name).is_some()
+    }
+
+    fn find(&self, name: &str) -> Option<&Entry> {
         let wanted = name.trim_start_matches('/');
-        let Some(entry) = self
-            .entries
+        self.entries
             .iter()
             .find(|entry| entry.name.eq_ignore_ascii_case(wanted))
-        else {
+    }
+
+    pub(crate) fn read(&mut self, name: &str) -> Result<Option<Vec<u8>>, Error> {
+        let Some(entry) = self.find(name) else {
             return Ok(None);
         };
         let data = self.extract(entry)?;

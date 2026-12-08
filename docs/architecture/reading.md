@@ -64,6 +64,12 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A drawing or picture with no alternative text and no picture is dropped, and in Markdown an image is `![alt](target)` and inside a link it sits in the link text.
 - A drawing or group member marked decorative by the 2017 `decorative` extension with value 1 or true gives no image, while its text boxes are still read.
 - Every picture in a drawing or VML group becomes its own image in document order, where a lone picture takes the drawing's alternative text before its own and a picture among several takes the nearest alternative text from itself up through its groups to the drawing.
+- By default an image is not embedded, and only the `embed_images` option writes the picture itself into the Markdown.
+- An embedded picture is a reference-style image `![alt][image-N]` at each use and one `[image-N]: data:<type>;base64,<data>` definition after the notes and comments, numbered in the order of first use in the Markdown.
+- A picture part is embedded only when it is in the package and its type is known, from its declared content type or else its extension, as png, jpeg, gif, bmp, tiff, webp, svg+xml, emf, or wmf, and any other image keeps its path.
+- An external picture keeps its URL, and a picture part that is missing keeps its path.
+- A picture part is read and encoded once however many times it is used, and a header or footer that shows on every page repeats only the reference.
+- The bytes of an embedded picture count against the decompressed bytes of `Limits` like those of any other part, and a picture that nothing in the Markdown uses is not read.
 - Footnotes and endnotes share one numbering in the order of their first reference.
 - A page marker is an HTML comment `<!-- page N -->` that counts only pages holding content, and once a document has a second page every page, the first included, starts with one.
 - A page break the author typed always starts a page, so two in a row leave a blank page.

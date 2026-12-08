@@ -41,6 +41,7 @@ pub(crate) enum Ns {
     W,
     R,
     Rels,
+    ContentTypes,
     Wp,
     A,
     Diagram,
@@ -63,6 +64,7 @@ impl Ns {
             "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
             | "http://purl.oclc.org/ooxml/officeDocument/relationships" => Self::R,
             "http://schemas.openxmlformats.org/package/2006/relationships" => Self::Rels,
+            "http://schemas.openxmlformats.org/package/2006/content-types" => Self::ContentTypes,
             "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
             | "http://purl.oclc.org/ooxml/drawingml/wordprocessingDrawing" => Self::Wp,
             "http://schemas.openxmlformats.org/drawingml/2006/main"

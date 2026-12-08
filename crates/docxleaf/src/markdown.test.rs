@@ -95,6 +95,10 @@ fn doc(blocks: Vec<Block>) -> Document {
     }
 }
 
+fn render(document: &Document) -> String {
+    super::render(document).text
+}
+
 fn render_blocks(blocks: Vec<Block>) -> String {
     render(&doc(blocks))
 }
@@ -924,7 +928,7 @@ fn a_long_span_over_the_whole_grid_stays_linear() {
 fn image(alt: &str, target: Option<&str>) -> Inline {
     Inline::Image {
         alt: alt.to_string(),
-        target: target.map(str::to_string),
+        target: target.map(|target| ImageTarget::Part(target.to_string())),
     }
 }
 

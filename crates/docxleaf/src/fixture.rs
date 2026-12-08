@@ -29,6 +29,15 @@ pub(crate) fn docx(document_body: &str) -> Vec<u8> {
 }
 
 pub(crate) fn docx_with(document_body: &str, parts: &[(&str, &str)]) -> Vec<u8> {
+    docx_with_media(document_body, parts, &[], "")
+}
+
+pub(crate) fn docx_with_media(
+    document_body: &str,
+    parts: &[(&str, &str)],
+    media: &[(&str, &[u8])],
+    content_types: &str,
+) -> Vec<u8> {
     let part = |short: &str| {
         parts
             .iter()
@@ -76,7 +85,9 @@ pub(crate) fn docx_with(document_body: &str, parts: &[(&str, &str)]) -> Vec<u8> 
         files.push(((*name).to_string(), (*xml).to_string()));
     }
     relationships.push_str(part("rels").unwrap_or_default());
-    let content_types = r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/></Types>"#;
+    let content_types = format!(
+        r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>{content_types}</Types>"#
+    );
     let package_rels = format!(
         r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{RELATIONSHIP_TYPE}/officeDocument" Target="word/document.xml"/></Relationships>"#
     );
@@ -95,6 +106,7 @@ pub(crate) fn docx_with(document_body: &str, parts: &[(&str, &str)]) -> Vec<u8> 
     for (name, xml) in &files {
         entries.push((name, xml.as_bytes()));
     }
+    entries.extend_from_slice(media);
     zip_deflated(&entries)
 }
 

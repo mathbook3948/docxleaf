@@ -12,6 +12,7 @@ use crate::model::Block;
 use crate::model::Cell;
 use crate::model::Comment;
 use crate::model::Document;
+use crate::model::ImageTarget;
 use crate::model::Inline;
 use crate::model::Marker;
 use crate::model::Note;
@@ -145,6 +146,7 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
         running,
         sections,
         even_and_odd_headers,
+        pictures: Vec::new(),
     };
     anchors::resolve(&mut document);
     Ok(document)
@@ -1694,7 +1696,7 @@ fn collect_text_paths(element: Element<'_>, texts: &mut Vec<String>) {
     }
 }
 
-fn image(alt: String, target: Option<String>) -> Option<Inline> {
+fn image(alt: String, target: Option<ImageTarget>) -> Option<Inline> {
     (!alt.is_empty() || target.is_some()).then_some(Inline::Image { alt, target })
 }
 
