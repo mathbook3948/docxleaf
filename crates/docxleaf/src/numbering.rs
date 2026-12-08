@@ -171,6 +171,12 @@ impl Numbering {
         Self { abstracts, nums }
     }
 
+    pub(crate) fn list_of(&self, num_id: &str) -> Option<&str> {
+        let num = self.nums.get(num_id.trim())?;
+        let declared = self.abstracts.get(&num.abstract_id)?;
+        Some(declared.source.as_str())
+    }
+
     pub(crate) fn indent(&self, num_id: &str, level: u8) -> Option<i64> {
         let num = self.nums.get(num_id.trim())?;
         let declared = self.abstracts.get(&num.abstract_id)?;
