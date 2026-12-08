@@ -1874,3 +1874,23 @@ fn levels_compare_only_within_one_list_definition() {
         "1. top\n   - level one\n   - other list\n   - level one again\n   - other again\n"
     );
 }
+
+#[test]
+fn bookmarks_around_tables_and_cross_references_link_up() {
+    let body = r#"<w:p><w:r><w:t xml:space="preserve">See </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> REF _Ref200 \h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>Table 1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:t xml:space="preserve"> and </w:t></w:r><w:hyperlink w:anchor="본문"><w:r><w:t>본문</w:t></w:r></w:hyperlink><w:r><w:t xml:space="preserve"> and </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> REF _Ref300 </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>plain</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p><w:bookmarkStart w:id="1" w:name="_Ref200"/><w:tbl><w:tr><w:tc><w:p><w:r><w:t>cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:bookmarkEnd w:id="1"/><w:p><w:bookmarkStart w:id="2" w:name="본문"/><w:r><w:t>Body</w:t></w:r></w:p>"#;
+
+    assert_eq!(
+        markdown(body),
+        "See [Table 1](#_Ref200) and [본문](#본문) and plain\n\n<a id=\"_Ref200\"></a>\n\n| cell |\n| --- |\n\n<a id=\"본문\"></a>Body\n"
+    );
+}
+
+#[test]
+fn a_table_of_contents_entry_drops_its_page_number() {
+    let body = r#"<w:p><w:hyperlink w:anchor="_Toc1"><w:r><w:t>Intro</w:t></w:r><w:r><w:tab/></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGEREF _Toc1 \h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>3</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:hyperlink></w:p><w:p><w:hyperlink w:anchor="_Toc1"><w:r><w:t xml:space="preserve">Step	two</w:t></w:r></w:hyperlink></w:p><w:p><w:bookmarkStart w:id="1" w:name="_Toc1"/><w:r><w:t>Intro</w:t></w:r></w:p>"#;
+
+    assert_eq!(
+        markdown(body),
+        "[Intro](#_Toc1)\n\n[Step\ttwo](#_Toc1)\n\n<a id=\"_Toc1\"></a>Intro\n"
+    );
+}
