@@ -8,7 +8,7 @@ Run it with one command from the repository root.
 python3 bench/run.py
 ```
 
-It needs Python 3, Node.js with npm, a Rust toolchain, and network access for the first run. It creates `bench/.venv` and `bench/.venv-docling`, runs `npm ci`, downloads the pinned pandoc release into `bench/tools`, builds `docxleaf-bench` in release mode, generates the inputs, runs every tool, and writes the tables to `bench/results.md`. The first run installs docling, which pulls several GiB of Python packages, so it takes a few minutes. A full run takes about 40 minutes.
+It needs Python 3, Node.js with npm, a Rust toolchain, and network access for the first run. It creates `bench/.venv` and `bench/.venv-docling`, installs the Python packages with the hash-checked pins in `bench/constraints.txt` and `bench/constraints-docling.txt`, runs `npm ci`, downloads the pinned pandoc release into `bench/tools`, builds `docxleaf-bench` in release mode, generates the inputs, runs every tool, and writes the tables to `bench/results.md`. The first run installs docling, which pulls several GiB of Python packages, so it takes a few minutes. A full run takes about 40 minutes. `python3 bench/run.py --quality-only` skips speed and memory, runs only the output quality part for every tool, and writes the tables to `bench/work/quality-only.md` and leaves `bench/results.md` alone.
 
 ## Tools
 
@@ -26,10 +26,19 @@ The python-docx row is not a converter. It walks paragraphs and tables in body o
 
 ## What is measured
 
-- **Speed.** Each in-process tool reads the file once, then converts it many times inside one process. The table shows the median and the minimum of those runs. One untimed run of the whole process warms the file cache first, and a probe run sets the run count so the loop takes about 2 seconds, with at least 5 runs. Inside each process one untimed conversion runs before the loop, so loading code and warming a JIT are not timed. Pandoc cannot loop inside a process, so each of its runs is a whole process, and the table shows "n/a (whole process only)" where it would show a ratio against an in-process time.
-- **Whole process time.** Every tool is also run in a fresh process that reads the file, converts it once, and writes the Markdown to a pipe, and the table shows the median of 3. This includes runtime start, library load, reading the file, and one conversion with no warm-up. It is the only column where pandoc and the others are measured the same way, so it carries a ratio against docxleaf for every tool.
-- **Peak memory.** Each tool converts the file once in a separate process, and the table shows the median of 3 processes. An in-process tool reports its own peak resident set size. Pandoc cannot, so `bench/spawn.py` starts it as a child and reads the child's `ru_maxrss` from `wait4` once it exits. The launcher is a Python process started with `-S -E`, and its own peak, about 12 MiB, is a floor under every value it reports, because a child that is executed keeps the larger of its own peak and the peak of the process it replaced. A value at the floor is shown as "at most". Pandoc's own peaks on the inputs here are far above it. The results include a method check that measures three tools both ways. Two of them agree within 1 MiB and docling differs by about 110 MiB, which was not investigated, and pandoc is not among the three because it cannot report its own peak. The same table lists the peak of a process that only starts the runtime and loads the library, and for pandoc that is `pandoc --version`.
+- **Speed in process.** Each in-process tool reads the file once, then converts it many times inside one process. The table shows the median and the minimum of those runs. A probe run sets the run count so the loop takes about 2 seconds, with at least 5 runs. Inside each process one untimed conversion runs before the loop, so loading code and warming a JIT are not timed. Pandoc cannot loop inside a process, so its in-process cells read "n/a (whole process only)" and it has no ratio there.
+- **Whole process time.** Every tool is run as a fresh process that reads the file, converts it once, and writes the Markdown to a pipe. One untimed run comes first to warm the file cache, then the table shows the median of 10 timed runs. This includes runtime start, library load, reading the file, and one conversion with no warm-up. It is the only speed figure for pandoc, it is measured once and shown everywhere as that single value, and it is the column where every tool is measured the same way, so it carries a ratio against docxleaf for every tool.
+- **Peak memory.** Each tool converts the file once in a separate process, and the table shows the median of 3 processes. An in-process tool reports its own peak resident set size. Pandoc cannot, so `bench/spawn.py` starts it as a child and reads the child's `ru_maxrss` from `wait4` once it exits. The launcher is a Python process started with `-S -E`, and its own peak, about 12 MiB, is a floor under every value it reports, because a child that is executed keeps the larger of its own peak and the peak of the process it replaced. A value at the floor is shown as "at most". Pandoc's own peaks on the inputs here are far above it. The results include a method check that measures three tools both ways. Two of them agree within 1 MiB and docling differs by about 110 MiB, which is explained below, and pandoc is not among the three because it cannot report its own peak. The same table lists the peak of a process that only starts the runtime and loads the library, and for pandoc that is `pandoc --version`.
 - **Output size.** The Markdown the tool wrote, in KiB.
+
+### The docling memory gap
+
+Docling's own peak and the launcher's differ by about 110 MiB on `small.docx`, and this is what was checked, with the same command measured each way.
+
+- The gap is not child processes. `strace -f` on a conversion shows two, `ldconfig -p` and `uname -p`, each started with `vfork` and `exec` during import. `RUSAGE_CHILDREN` in the docling process shows them with 3 ms of user CPU and a peak of 595 MiB, below the process's own 663 MiB. A run that skips interpreter shutdown with `os._exit(0)` reports the same peak through `wait4` as it reports itself, so the children add nothing.
+- The gap comes after docling's own report. A normal exit adds about 114 MiB to what `wait4` reads, and the process's resident set grows during interpreter shutdown, after the report is printed. Markitdown does not do this. The cause of the growth was not investigated.
+- Threads are not the reason. Docling uses 10 threads at most, and they belong to one process, so they are already in its own peak.
+- The launcher value is the peak of the whole process including its shutdown, and the self-reported one stops before it. Both are published.
 
 ## Inputs
 
@@ -58,6 +67,9 @@ A feature passes only when every check passes. The matrix shows pass, or fail wi
 - Tracked changes are scored as accepted, so inserted text must be present and deleted text absent.
 - A field keeps the result Word saved, here page 1 of 1, and does not print its instruction.
 - Comments, headers, footers, and text boxes pass when their text is present, because a tool that drops them loses content.
+- A cell with blocks passes when one table cell holds the text of both paragraphs and a `ul` or `ol` whose `li` items are the two bullet texts, so a list written after the table, in another cell, or as `-` or bullet characters in the text fails.
+- Highlight passes when the phrase is the text of a `mark` element, or of a span whose class is `mark` or contains `highlight`, or whose style names `highlight` or `background`. The `==phrase==` form is not CommonMark and reads as plain text, so it fails.
+- An equation passes when TeX math, between `$` or `$$`, in the GitHub forms `` $`...`$ `` and a `math` code fence, in a `math`-class span, or in a `math` element, holds the symbols of the equation, a fraction of `p` over `q`, and `x` to the power `2`. The fraction may be `\frac`, `\dfrac`, `\tfrac`, `\cfrac`, or `{p \over q}`, with braces optional around a single symbol, and the power may use braces or not. A MathML `mfrac` with `p` and `q` and an `msup` with `x` and `2` also pass. Math in a code span or a code block does not count, and neither does a slash fraction, a subscript, or a swapped fraction.
 - The symbol check expects the Unicode character for a Symbol font alpha and for a Wingdings check mark.
 
 `python3 bench/quality.py selftest` feeds the checks valid and invalid renderings in several syntaxes, and `run.py` runs it before scoring. Among the invalid ones are the cases a pattern match gets wrong, such as a one-space nested bullet, a heading, list, table, link, or image inside a code fence, an HTML comment, an escaped marker, a link reference with no definition, a note with no link, and a picture that does not decode to the right pixels.
@@ -66,10 +78,13 @@ Each tool runs with its default options, with one exception described below, and
 
 ### Where the features come from
 
-The first 19 features are the ones docxleaf was built for. The rest were added after a review that pointed out the set favored docxleaf, and they come from what other tools advertise. The results table has an origin column, and its totals are split into the first 19 and the added ones.
+The first 19 features are the ones docxleaf was built for. The rest were added after a review that pointed out the set favored docxleaf, and they come from what other tools advertise. The results table has an origin column, and its totals are split into the first 19 and the added ones. A second review added cell lists and paragraphs, highlight, and equations.
 
 - From the mammoth.js README list of supported features: tables, which led to the nested table; images; bold, italics, underlines, strikethrough, superscript and subscript; links, which led to the bookmark link; lists, which led to numbering restart; and line breaks.
 - From the pandoc manual: `--extract-media` for the embedded image, the `--track-changes` option, which the tracked changes and comments features already cover, and the small caps construct. The manual describes the Markdown, HTML, and list and table constructs that the docx reader produces, which is where the nested table, numbering restart, and bookmark link checks come from.
+- From the mammoth.js README style map section and the pandoc manual, both of which name highlighting, the highlight feature. The mammoth.js README matches highlighted runs in a style map, and the pandoc manual describes the `mark` extension and the `mark` class.
+- From the pandoc manual and the mammoth.js README on tables, the cell lists and paragraphs feature. The pandoc manual says the cells of grid tables may hold arbitrary block elements and the cells of pipe tables cannot, and the mammoth.js README lists tables and lists without saying how they combine.
+- From the pandoc manual and ECMA-376, the equations feature. The pandoc manual describes the TeX math forms, such as `tex_math_dollars`, that the output is checked for, and ECMA-376 defines Office Math, `m:oMath` with `m:f` and `m:sSup`. The mammoth.js README lists no equation support.
 - From ECMA-376 and Word's behavior, because neither tool names them: a heading set only by an outline level, `w:sym` characters, and a table header row.
 - Added features that docxleaf leaves out on purpose are kept and shown. It writes small caps as plain text, because Markdown has no syntax for them, so that feature fails. Underline as `<u>`, a nested table as inline HTML, and an embedded picture with `Options::embed_images(true)` pass.
 - The set is still a map and not a ranking. Other tools advertise more than is here, such as style maps in mammoth.js and citations in pandoc, and a feature that cannot be checked objectively from output alone was left out.
@@ -95,6 +110,7 @@ The picture is a PNG that python-docx embeds unchanged. A tool may re-encode it,
 - mammoth.js in `package.json` and `package-lock.json`.
 - markitdown with the `docx` extra, python-docx, docx2python, markdown-it-py, and mdit-py-plugins in `requirements.txt`.
 - docling in `requirements-docling.txt`, installed into its own virtual environment.
+- Every installed Python package, dependencies included, at an exact version with SHA-256 hashes of its files in `bench/constraints.txt` and `bench/constraints-docling.txt`, which pip enforces when `run.py` installs. They were written from `pip freeze` in each environment and hashed with `uv pip compile --generate-hashes --no-deps` for Linux x86_64 and Python 3.13, and the hashes cover every wheel of each version, torch included. On another platform or Python version `run.py` installs from the requirements files alone and the results say the packages were not hash-checked.
 - pandoc as a release binary, downloaded and checked against a SHA-256 in `run.py`. On a platform without that binary the script uses the pandoc on the path and records its version.
 - docxleaf at the checked-out commit, and the Rust toolchain pinned by `mise.toml`.
 
@@ -103,11 +119,12 @@ The picture is a PNG that python-docx embeds unchanged. A tool may re-encode it,
 ## Caveats
 
 - Process start is not in the in-process speed column. Node and Python pay for loading their libraries once per process, and the Rust binary pays almost nothing. The whole process column and the baseline table show that cost.
-- Pandoc is timed per process, so its speed cannot be compared with the in-process medians of the others, and the tables say so instead of showing a ratio. Compare it in the whole process column, where every tool runs the same way.
+- Pandoc is timed per process, so its speed cannot be compared with the in-process medians of the others, and the tables say so instead of showing a ratio. It has one speed figure, the whole process median of 10 runs, and the whole process column is where every tool runs the same way.
 - Pandoc's peak memory comes from a Python launcher, and the launcher's own peak is a floor under every value it reports.
+- Docling's launcher peak is about 110 MiB above its own report, because its resident set grows during interpreter shutdown. See the section on the docling memory gap.
 - markitdown converts DOCX through mammoth for Python internally, so its numbers include its own layer on top of that.
 - mammoth.js marks its Markdown output as deprecated and recommends its HTML output. The benchmark uses Markdown because that is what the other tools produce, and several mammoth.js features, such as strikethrough, are only in its HTML output.
-- docling is built for PDFs and images, and its DOCX backend does not use the layout models, so it downloads none. It still imports a large machine learning stack, which shows in its memory.
+- docling is built for PDFs and images, and its DOCX backend does not use the layout models, so it downloads none. This was checked by running a conversion with `HF_HUB_OFFLINE=1` and an empty Hugging Face home, which succeeds without opening any network connection, so there is no model revision to pin. It still imports a large machine learning stack, which shows in its memory.
 - docling writes heading level n as level n + 1, because a single `#` is kept for the document title, so its heading checks fail on level alone.
 - docx2python has no Markdown output by default, so it is scored on its text, which has no heading, table, or emphasis syntax. It has an HTML option that this benchmark does not use.
 - The tools keep different things, so output sizes differ, and the quality matrix is the place to compare what each keeps.

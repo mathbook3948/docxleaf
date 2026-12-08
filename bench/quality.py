@@ -571,6 +571,123 @@ def between(before, symbols, after):
     return lambda doc: bool(pattern.search(doc.text))
 
 
+def cell_list(paragraphs, items):
+    def check(doc):
+        for cell in doc.find("td", "th"):
+            text = cell.text()
+            if not all(norm(paragraph) in text for paragraph in paragraphs):
+                continue
+            for container in cell.find("ul", "ol"):
+                entries = [
+                    child.text(skip=("ul", "ol"))
+                    for child in container.children
+                    if isinstance(child, Node) and child.tag == "li"
+                ]
+                if entries == [norm(item) for item in items]:
+                    return True
+        return False
+
+    return check
+
+
+def cell_text(paragraphs):
+    return lambda doc: any(
+        all(norm(paragraph) in cell.text() for paragraph in paragraphs)
+        for cell in doc.find("td", "th")
+    )
+
+
+def highlighted(text):
+    def marked(node):
+        if node.tag == "mark":
+            return True
+        classes = node.attrs.get("class", "").lower().split()
+        style = node.attrs.get("style", "").lower()
+        return (
+            any(name == "mark" or "highlight" in name for name in classes)
+            or "highlight" in style
+            or "background" in style
+        )
+
+    return lambda doc: any(
+        node.text() == norm(text) and marked(node) for node in doc.find("mark", "span")
+    )
+
+
+DOLLAR_DISPLAY = re.compile(r"\$\$(.+?)\$\$")
+DOLLAR_INLINE = re.compile(r"\$([^$]+?)\$")
+
+
+def math_regions(doc):
+    text = doc.root.text(skip=("pre", "code"))
+    regions = DOLLAR_DISPLAY.findall(text)
+    regions += DOLLAR_INLINE.findall(DOLLAR_DISPLAY.sub(" ", text))
+    for node in doc.find("span", "div"):
+        if "math" in node.attrs.get("class", "").lower().split():
+            regions.append(node.text())
+    for node in doc.find("code"):
+        siblings = node.parent.children
+        position = next(i for i, child in enumerate(siblings) if child is node)
+        if node.parent.tag == "pre":
+            if "language-math" in node.attrs.get("class", "").split():
+                regions.append(node.text())
+        elif (
+            0 < position < len(siblings) - 1
+            and isinstance(siblings[position - 1], str)
+            and isinstance(siblings[position + 1], str)
+            and siblings[position - 1].endswith("$")
+            and siblings[position + 1].startswith("$")
+        ):
+            regions.append(node.text())
+    return regions
+
+
+def operand(symbol):
+    return r"(?:\{\s*" + re.escape(symbol) + r"\s*\}|" + re.escape(symbol) + ")"
+
+
+def tex_fraction(top, bottom):
+    pattern = re.compile(
+        r"\\[dtc]?frac\s*" + operand(top) + r"\s*" + operand(bottom)
+        + r"|\{?\s*" + operand(top) + r"\s*\\over\s*" + operand(bottom) + r"\s*\}?"
+    )
+    return pattern
+
+
+def tex_power(base, exponent):
+    return re.compile(operand(base) + r"\s*\^\s*" + operand(exponent))
+
+
+def mathml_pair(doc, tag, first, second):
+    for node in doc.find(tag):
+        parts = [child for child in node.children if isinstance(child, Node)]
+        if (
+            len(parts) == 2
+            and parts[0].text() == first
+            and parts[1].text() == second
+            and any(a.tag == "math" for a in node.ancestors())
+        ):
+            return True
+    return False
+
+
+def equation_has(pattern, tag, first, second):
+    return lambda doc: any(pattern.search(region) for region in math_regions(doc)) or mathml_pair(
+        doc, tag, first, second
+    )
+
+
+def equation_symbols(*symbols):
+    def check(doc):
+        if any(all(symbol in region for symbol in symbols) for region in math_regions(doc)):
+            return True
+        return any(
+            all(symbol in node.text() for symbol in symbols) for node in doc.find("math")
+        )
+
+    return check
+
+
 def png(rng, size=8):
     rows = b"".join(
         b"\x00" + bytes(rng.randrange(256) for _ in range(size * 3)) for _ in range(size)
@@ -1042,6 +1159,47 @@ def build_bookmark_link(rng):
     return document
 
 
+CELL_PARAGRAPHS = ["First paragraph in cell.", "Second paragraph in cell."]
+CELL_ITEMS = ["bullet one", "bullet two"]
+CELL_TABLE = {(0, 0): "Name", (0, 1): "Notes", (1, 0): "Alpha"}
+
+
+def build_cell_blocks(rng):
+    document = start(rng)
+    table = document.add_table(rows=2, cols=2)
+    table.style = "Table Grid"
+    for (r, c), text in CELL_TABLE.items():
+        table.cell(r, c).text = text
+    cell = table.cell(1, 1)
+    cell.text = CELL_PARAGRAPHS[0]
+    cell.add_paragraph(CELL_PARAGRAPHS[1])
+    for item in CELL_ITEMS:
+        cell.add_paragraph(item, style="List Bullet")
+    return document
+
+
+HIGHLIGHT_PHRASE = "Quokka highlighted phrase"
+MATH_NAMESPACE = "http://schemas.openxmlformats.org/officeDocument/2006/math"
+
+
+def math_run(text):
+    return f"<m:r><m:t>{text}</m:t></m:r>"
+
+
+def build_equation(rng):
+    equation = (
+        f'<m:oMath xmlns:m="{MATH_NAMESPACE}">'
+        + math_run("z=")
+        + "<m:f><m:num>" + math_run("p") + "</m:num><m:den>" + math_run("q") + "</m:den></m:f>"
+        + math_run("+")
+        + "<m:sSup><m:e>" + math_run("x") + "</m:e><m:sup>" + math_run("2") + "</m:sup></m:sSup>"
+        + "</m:oMath>"
+    )
+    document = start(rng)
+    raw_paragraph(document, run("The relation ") + equation + run(" holds."))
+    return document
+
+
 @dataclass
 class Feature:
     name: str
@@ -1323,6 +1481,35 @@ FEATURES = [
         ],
         LISTS,
     ),
+    Feature(
+        "cell lists and paragraphs",
+        build_cell_blocks,
+        [
+            check("table cells stay in place", table_cells(CELL_TABLE)),
+            check("the cell keeps both paragraphs", cell_text(CELL_PARAGRAPHS)),
+            check(
+                "the cell holds a real list of both items",
+                cell_list(CELL_PARAGRAPHS, CELL_ITEMS),
+            ),
+        ],
+        LISTS,
+    ),
+    Feature(
+        "highlight",
+        build_styled('<w:highlight w:val="yellow"/>', HIGHLIGHT_PHRASE),
+        [check("phrase is marked as highlighted", highlighted(HIGHLIGHT_PHRASE))],
+        LISTS,
+    ),
+    Feature(
+        "equations",
+        build_equation,
+        [
+            check("the equation is written as math", equation_symbols("z", "p", "q", "x", "2")),
+            check("the fraction has p over q", equation_has(tex_fraction("p", "q"), "mfrac", "p", "q")),
+            check("the power is x to the 2", equation_has(tex_power("x", "2"), "msup", "x", "2")),
+        ],
+        "pandoc manual, ECMA-376",
+    ),
 ]
 
 
@@ -1550,6 +1737,42 @@ ACCEPTED = {
         "[Jump to the pangolin target](#PangolinMark)\n\n"
         '<a id="PangolinMark"></a>Pangolin target paragraph',
     ],
+    "cell lists and paragraphs": [
+        "| Name | Notes |\n| --- | --- |\n| Alpha | First paragraph in cell.<br>Second paragraph in cell."
+        "<ul><li>bullet one</li><li>bullet two</li></ul> |",
+        "<table><thead><tr><th>Name</th><th>Notes</th></tr></thead><tbody><tr><td>Alpha</td>"
+        "<td><p>First paragraph in cell.</p><p>Second paragraph in cell.</p>"
+        "<ul><li>bullet one</li><li>bullet two</li></ul></td></tr></tbody></table>",
+        "<table><tr><td>Name</td><td>Notes</td></tr><tr><td>Alpha</td><td>First paragraph in cell."
+        "<br>Second paragraph in cell.<ol><li><p>bullet one</p></li><li><p>bullet two</p></li></ol>"
+        "</td></tr></table>",
+        "<table><tr><th>Name</th><th>Notes</th></tr><tr><td>Alpha</td><td><div>First paragraph "
+        "in cell.</div><div>Second paragraph in cell.</div><ul><li>bullet one</li>"
+        "<li>bullet two</li></ul></td></tr></table>",
+    ],
+    "highlight": [
+        "Before <mark>Quokka highlighted phrase</mark> after.",
+        'Before <span class="highlight">Quokka highlighted phrase</span> after.',
+        'Before <span class="mark">Quokka highlighted phrase</span> after.',
+        'Before <span style="background-color: yellow">Quokka highlighted phrase</span> after.',
+        'Before <span style="background:yellow;">Quokka highlighted phrase</span> after.',
+        'Before <span class="highlighted yellow">Quokka highlighted phrase</span> after.',
+    ],
+    "equations": [
+        "The relation $z = \\frac{p}{q} + x^{2}$ holds.",
+        "The relation\n\n$$\nz = \\dfrac{p}{q} + x^2\n$$",
+        "The relation $z = {p \\over q} + {x}^{2}$ holds.",
+        "The relation $z=\\frac pq+x^{ 2 }$ holds.",
+        "The relation $z = \\tfrac{ p }{ q } + x ^ 2$ holds.",
+        "The relation $`z = \\frac{p}{q} + x^{2}`$ holds.",
+        "The relation\n\n```math\nz = \\frac{p}{q} + x^{2}\n```",
+        "The relation <math><mi>z</mi><mo>=</mo><mfrac><mi>p</mi><mi>q</mi></mfrac><mo>+</mo>"
+        "<msup><mi>x</mi><mn>2</mn></msup></math> holds.",
+        'The relation <span class="math inline">\\(z = \\frac{p}{q} + x^{2}\\)</span> holds.',
+        'The relation <math><semantics><mrow><mi>z</mi><mo>=</mo><mfrac><mrow><mi>p</mi></mrow>'
+        "<mrow><mi>q</mi></mrow></mfrac><mo>+</mo><msup><mi>x</mi><mn>2</mn></msup></mrow>"
+        "</semantics></math> holds.",
+    ],
 }
 
 REJECTED = {
@@ -1718,6 +1941,63 @@ REJECTED = {
         '<span id="PangolinMark">Pangolin target paragraph</span>',
         "[Jump to the pangolin target](#PangolinMark) "
         '<span id="PangolinMark">Pangolin target paragraph</span>',
+    ],
+    "cell lists and paragraphs": [
+        "| Name | Notes |\n| --- | --- |\n| Alpha | First paragraph in cell.<br>Second paragraph in cell."
+        "<br>- bullet one<br>- bullet two |",
+        "| Name | Notes |\n| --- | --- |\n| Alpha | First paragraph in cell.<br>Second paragraph in cell."
+        "<br>• bullet one<br>• bullet two |",
+        "| Name | Notes |\n| --- | --- |\n| Alpha | First paragraph in cell.<br>Second paragraph in cell."
+        " |\n\n- bullet one\n- bullet two",
+        "<table><tr><td>Name</td><td>Notes</td></tr><tr><td>Alpha</td><td><p>First paragraph in cell."
+        "</p><ul><li>bullet one</li><li>bullet two</li></ul></td></tr></table>",
+        "<table><tr><td>Name</td><td>Notes</td></tr><tr><td>Alpha</td><td><p>First paragraph in cell."
+        "</p><p>Second paragraph in cell.</p><ul><li>bullet one</li></ul></td></tr></table>",
+        "<table><tr><td>Name</td><td>Notes</td></tr><tr><td>Alpha</td><td><p>First paragraph in cell."
+        "</p><p>Second paragraph in cell.</p><ul><li>bullet one</li><li>bullet other</li></ul>"
+        "</td></tr></table>",
+        "<table><tr><td>Name</td><td>Notes</td></tr><tr><td>Alpha<ul><li>bullet one</li>"
+        "<li>bullet two</li></ul></td><td>First paragraph in cell.<br>Second paragraph in cell."
+        "</td></tr></table>",
+        "```\n<table><tr><td>Name</td><td>Notes</td></tr><tr><td>Alpha</td><td>First paragraph in "
+        "cell.<br>Second paragraph in cell.<ul><li>bullet one</li><li>bullet two</li></ul></td></tr>"
+        "</table>\n```",
+        "Name Notes Alpha First paragraph in cell. Second paragraph in cell. bullet one bullet two",
+    ],
+    "highlight": [
+        "Before Quokka highlighted phrase after.",
+        "Before ==Quokka highlighted phrase== after.",
+        "Before **Quokka highlighted phrase** after.",
+        "Before <mark>Quokka</mark> highlighted phrase after.",
+        "Before <mark>Quokka highlighted phrase and more</mark> after.",
+        'Before <span class="smallcaps">Quokka highlighted phrase</span> after.',
+        'Before <span style="color: yellow">Quokka highlighted phrase</span> after.',
+        'Before <span class="marker">Quokka highlighted phrase</span> after.',
+        "```\nBefore <mark>Quokka highlighted phrase</mark> after.\n```",
+        "Before `<mark>Quokka highlighted phrase</mark>` after.",
+    ],
+    "equations": [
+        "The relation z = p q x 2 holds.",
+        "The relation z = p/q + x2 holds.",
+        "The relation z = \\frac{p}{q} + x^{2} holds.",
+        "The relation $z = p / q + x^{2}$ holds.",
+        "The relation $z = \\frac{q}{p} + x^{2}$ holds.",
+        "The relation $z = \\frac{p}{q} + x_{2}$ holds.",
+        "The relation $z = \\frac{p}{q} + 2^{x}$ holds.",
+        "The relation $z = \\frac{p}{q}$ holds, and x^{2} follows.",
+        "The relation $z = x^{2}$ holds.",
+        "The relation $z = \\frac{pq}{r} + x^{2}$ holds.",
+        "The relation `$z = \\frac{p}{q} + x^{2}$` holds.",
+        "```\n$z = \\frac{p}{q} + x^{2}$\n```",
+        "```\nz = \\frac{p}{q} + x^{2}\n```",
+        "The relation `z = \\frac{p}{q} + x^{2}` holds.",
+        "The relation $`z = \\frac{q}{p} + x^{2}`$ holds.",
+        "The relation $ `z = \\frac{p}{q} + x^{2}` $ holds.",
+        "```python\nz = \\frac{p}{q} + x^{2}\n```",
+        "The relation <math><mi>z</mi><mo>=</mo><mfrac><mi>q</mi><mi>p</mi></mfrac><mo>+</mo>"
+        "<msup><mi>x</mi><mn>2</mn></msup></math> holds.",
+        "<mfrac><mi>p</mi><mi>q</mi></mfrac><msup><mi>x</mi><mn>2</mn></msup>",
+        "The relation $z = \\frac{p}{q}$ holds, and $x^{2}$ follows.",
     ],
 }
 

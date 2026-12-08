@@ -37,7 +37,8 @@ PANDOC_SHA256 = "3252c5fd8234925f46973f4f17f852ccda64777a0c631d5735861c7eb4d6913
 TARGET_SECONDS = 2.0
 MINIMUM_RUNS = 5
 MEMORY_SAMPLES = 3
-COLD_SAMPLES = 3
+WHOLE_PROCESS_RUNS = 10
+QUALITY_ONLY_RESULTS = WORK / "quality-only.md"
 PROCESS_TIMEOUT = 1800
 INPUT_NAMES = ["small", "report", "tables"]
 
@@ -74,8 +75,19 @@ def capture(command, **options):
     ).stdout.strip()
 
 
-def pip_install(python, requirements):
-    run([str(python), "-m", "pip", "install", "--quiet", "-r", str(requirements)])
+def hashes_apply():
+    return (
+        sys.platform.startswith("linux")
+        and platform.machine() in ("x86_64", "AMD64")
+        and sys.version_info[:2] == (3, 13)
+    )
+
+
+def pip_install(python, requirements, constraints):
+    command = [str(python), "-m", "pip", "install", "--quiet", "-r", str(requirements)]
+    if hashes_apply():
+        command += ["-c", str(constraints)]
+    run(command)
 
 
 def prepare_pandoc():
@@ -109,7 +121,7 @@ def prepare_docling():
     try:
         if not PYTHON_DOCLING.exists():
             run([sys.executable, "-m", "venv", str(VENV_DOCLING)])
-        pip_install(PYTHON_DOCLING, BENCH / "requirements-docling.txt")
+        pip_install(PYTHON_DOCLING, BENCH / "requirements-docling.txt", BENCH / "constraints-docling.txt")
         return ""
     except (subprocess.CalledProcessError, OSError) as error:
         return f"docling did not install ({error})"
@@ -118,16 +130,17 @@ def prepare_docling():
 def bootstrap():
     if not PYTHON.exists():
         run([sys.executable, "-m", "venv", str(VENV)])
-    pip_install(PYTHON, BENCH / "requirements.txt")
+    pip_install(PYTHON, BENCH / "requirements.txt", BENCH / "constraints.txt")
     if Path(sys.prefix).resolve() != VENV.resolve():
         os.execv(str(PYTHON), [str(PYTHON), *sys.argv])
 
 
-def prepare():
+def prepare(quality_only):
     if not (BENCH / "node_modules").exists():
         run(["npm", "ci", "--no-audit", "--no-fund"], cwd=BENCH)
     run(["cargo", "build", "--release", "-p", "bench"], cwd=ROOT)
-    run([str(PYTHON), str(BENCH / "generate.py")])
+    if not quality_only:
+        run([str(PYTHON), str(BENCH / "generate.py")])
     run([str(PYTHON), str(BENCH / "quality.py"), "generate", str(QUALITY_INPUTS)])
     return prepare_pandoc(), prepare_docling()
 
@@ -204,42 +217,15 @@ def timed(command, path, runs):
     )
 
 
-def spread(millis, output_bytes):
-    millis = sorted(millis)
-    return {
-        "median_ms": statistics.median(millis),
-        "min_ms": millis[0],
-        "output_bytes": output_bytes,
-    }
-
-
-def whole_process_runs(command, path, runs):
-    millis = []
-    output_bytes = 0
-    for _ in range(runs):
-        start = time.perf_counter()
-        output = subprocess.run(
-            [*command, str(path)], check=True, capture_output=True, timeout=PROCESS_TIMEOUT
-        ).stdout
-        millis.append((time.perf_counter() - start) * 1000)
-        output_bytes = len(output)
-    return spread(millis, output_bytes)
-
-
 def runs_for(probe_ms):
     return max(MINIMUM_RUNS, math.ceil(TARGET_SECONDS * 1000 / max(probe_ms, 0.001)))
 
 
 def measure_speed(tool, path):
-    if tool.in_process:
-        timed(tool.command, path, 1)
-        probe = timed(tool.command, path, 1)["median_ms"]
-        runs = runs_for(probe)
-        return runs, timed(tool.command, path, runs)
-    whole_process_runs(tool.command, path, 1)
-    probe = whole_process_runs(tool.command, path, 1)["median_ms"]
+    timed(tool.command, path, 1)
+    probe = timed(tool.command, path, 1)["median_ms"]
     runs = runs_for(probe)
-    return runs, whole_process_runs(tool.command, path, runs)
+    return runs, timed(tool.command, path, runs)
 
 
 def launched_peak_rss_mib(command):
@@ -275,14 +261,19 @@ def launcher_floor_mib():
     return median_peak_rss_mib([true], False)
 
 
-def whole_process_ms(tool, path):
+def whole_process(tool, path):
     command = tool.convert_command(path)
+    subprocess.run(command, check=True, capture_output=True, timeout=PROCESS_TIMEOUT)
     samples = []
-    for _ in range(COLD_SAMPLES):
+    output_bytes = 0
+    for _ in range(WHOLE_PROCESS_RUNS):
         start = time.perf_counter()
-        subprocess.run(command, check=True, capture_output=True, timeout=PROCESS_TIMEOUT)
+        output = subprocess.run(
+            command, check=True, capture_output=True, timeout=PROCESS_TIMEOUT
+        ).stdout
         samples.append((time.perf_counter() - start) * 1000)
-    return statistics.median(samples)
+        output_bytes = len(output)
+    return statistics.median(samples), output_bytes
 
 
 def cpu_model():
@@ -308,6 +299,16 @@ def machine_header(tools):
         f"- rustc: {capture(['rustc', '--version'])}",
         f"- node: {capture(['node', '--version'])}",
         f"- python: {platform.python_version()}",
+        "- python packages: "
+        + (
+            "installed with the hash-checked pins in `bench/constraints.txt` and "
+            "`bench/constraints-docling.txt`"
+            if hashes_apply()
+            else "not hash-checked, because the pins were recorded on Linux x86_64 with Python 3.13"
+        ),
+        "- docling models: none. The DOCX backend loads no model, and a conversion with "
+        "`HF_HUB_OFFLINE=1` and an empty Hugging Face home succeeds without opening a network "
+        "connection, so there is no model revision to record",
         "",
         "Tool versions:",
         "",
@@ -334,29 +335,39 @@ def format_speed(median, baseline):
 def input_section(name, path, tools):
     rows = []
     for tool in tools:
-        runs, result = measure_speed(tool, path)
+        speed = measure_speed(tool, path) if tool.in_process else None
         command = [*tool.command, "once", str(path)] if tool.in_process else [*tool.command, str(path)]
         rss = median_peak_rss_mib(command, tool.in_process)
-        whole = whole_process_ms(tool, path)
-        rows.append((tool, runs, result, rss, whole))
-        print(f"{name} {tool.name}: {result['median_ms']:.1f} ms over {runs} runs", file=sys.stderr)
-    baseline = rows[0][2]["median_ms"]
-    baseline_whole = rows[0][4]
+        whole, whole_bytes = whole_process(tool, path)
+        rows.append((tool, speed, rss, whole, whole_bytes))
+        print(f"{name} {tool.name}: {whole:.0f} ms whole process", file=sys.stderr)
+    baseline = rows[0][1][1]["median_ms"]
+    baseline_whole = rows[0][3]
     lines = [
         f"## {name}.docx ({path.stat().st_size / 1024:.0f} KiB)",
         "",
-        "| Tool | Version | Timing | Median ms | Speed vs docxleaf | Min ms | Runs "
-        "| Whole process ms | Whole process vs docxleaf | Peak RSS MiB | Output KiB |",
-        "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| Tool | Version | In-process median ms | Speed vs docxleaf | Min ms | Runs "
+        f"| Whole process median ms ({WHOLE_PROCESS_RUNS} runs) | Whole process vs docxleaf "
+        "| Peak RSS MiB | Output KiB |",
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
-    for tool, runs, result, rss, whole in rows:
-        timing = "in process" if tool.in_process else "whole process"
-        speed = format_speed(result["median_ms"], baseline) if tool.in_process else NOT_COMPARABLE
+    for tool, speed, rss, whole, whole_bytes in rows:
+        if speed is None:
+            cells = [NOT_COMPARABLE, NOT_COMPARABLE, "n/a", "n/a"]
+            output_bytes = whole_bytes
+        else:
+            runs, result = speed
+            cells = [
+                f"{result['median_ms']:.1f}",
+                format_speed(result["median_ms"], baseline),
+                f"{result['min_ms']:.1f}",
+                str(runs),
+            ]
+            output_bytes = result["output_bytes"]
         lines.append(
-            f"| {tool.name} | {tool.version} | {timing} | {result['median_ms']:.1f} "
-            f"| {speed} | {result['min_ms']:.1f} "
-            f"| {runs} | {whole:.0f} | {format_speed(whole, baseline_whole)} "
-            f"| {rss:.1f} | {result['output_bytes'] / 1024:.1f} |"
+            f"| {tool.name} | {tool.version} | {cells[0]} | {cells[1]} | {cells[2]} | {cells[3]} "
+            f"| {whole:.0f} | {format_speed(whole, baseline_whole)} "
+            f"| {rss:.1f} | {output_bytes / 1024:.1f} |"
         )
     return [*lines, ""]
 
@@ -391,6 +402,18 @@ def launcher_check(tools, floor):
         "launcher floor is allowed for.",
         "",
         f"The launcher floor, the peak it reports for `true`, is {floor:.1f} MiB.",
+        "",
+        "Docling differs by about 110 MiB. Its own peak is read just before it exits, and the "
+        "launcher's value is higher because the process's resident set grows during interpreter "
+        "shutdown, after the report. Checked on `small.docx`, with the same command each way. "
+        "A run that ends with `os._exit(0)`, which skips shutdown, reports the same peak "
+        "through `wait4` as it reports itself, and a normal exit adds about 114 MiB. Docling "
+        "does start child processes, but they do not explain the gap. `strace -f` shows two, "
+        "`ldconfig -p` and `uname -p`, both started with `vfork` and `exec` during import, "
+        "with 3 ms of user CPU between them, and a run that skips shutdown shows them adding nothing. "
+        "It uses 10 threads at most, which belong to the one process and are already in its "
+        "own peak. The cause of the growth at shutdown was not investigated. The launcher "
+        "value includes that growth, and the self-reported one does not.",
         "",
         "| Tool | Self-reported MiB | Through the launcher MiB |",
         "| --- | ---: | ---: |",
@@ -507,14 +530,16 @@ def caveats(tools):
     lines = [
         "## Caveats",
         "",
-        "- Pandoc has no in-process loop, so its in-process speed ratio is not shown. Its "
-        "median is the wall time of whole `pandoc -f docx -t gfm` processes. The "
-        "whole process column runs every tool the same way, one fresh process that reads the "
+        "- Pandoc has no in-process loop, so its in-process cells are not shown. Its one speed "
+        f"figure is the whole process median of {WHOLE_PROCESS_RUNS} runs after one untimed run. "
+        "The whole process column runs every tool the same way, one fresh process that reads the "
         "file, converts once, and writes the Markdown to a pipe, and it is the like-for-like "
         "column.",
         "- Pandoc's peak memory is the `ru_maxrss` that a small launcher reads from `wait4` "
         "after starting it, because pandoc cannot report its own. The launcher is a Python "
         "process, and its own peak is a floor under every value it reports.",
+        "- Docling's launcher peak is about 110 MiB above its own report, because its resident "
+        "set grows during interpreter shutdown. See the method check above.",
         "- The python-docx row is a plain-text reader written for this benchmark. It is a "
         "baseline for the cost of parsing the file, not a converter.",
         "- docx2python is used with its own text output, which is plain text.",
@@ -532,24 +557,29 @@ def caveats(tools):
     return [*lines, ""]
 
 
-def main():
-    pandoc, docling_problem = prepare()
+def main(quality_only):
+    pandoc, docling_problem = prepare(quality_only)
     tools = build_tools(pandoc, docling_problem)
     active = [tool for tool in tools if not tool.skipped]
     problems = quality.selftest()
     if problems:
         sys.exit("quality checks failed their self-test:\n" + "\n".join(problems))
     lines = machine_header(tools)
-    for name in INPUT_NAMES:
-        lines += input_section(name, INPUTS / f"{name}.docx", active)
-    floor = launcher_floor_mib()
-    lines += baseline_section(active, floor)
-    lines += launcher_check(active, floor)
+    if not quality_only:
+        for name in INPUT_NAMES:
+            lines += input_section(name, INPUTS / f"{name}.docx", active)
+        floor = launcher_floor_mib()
+        lines += baseline_section(active, floor)
+        lines += launcher_check(active, floor)
     lines += quality_section(active)
     lines += caveats(tools)
     text = "\n".join(lines)
     print(text)
-    RESULTS.write_text(text)
+    if quality_only:
+        QUALITY_ONLY_RESULTS.parent.mkdir(exist_ok=True)
+        QUALITY_ONLY_RESULTS.write_text(text)
+    else:
+        RESULTS.write_text(text)
 
 
 if __name__ == "__main__":
@@ -558,4 +588,4 @@ if __name__ == "__main__":
     bootstrap()
     import quality
 
-    main()
+    main("--quality-only" in sys.argv[1:])

@@ -7,6 +7,10 @@
 - rustc: rustc 1.100.0 (0ef1bc386 2026-11-09)
 - node: v22.23.5
 - python: 3.13.18
+- python packages: installed with the hash-checked pins in `bench/constraints.txt` and `bench/constraints-docling.txt`
+- docling models: none. The DOCX backend loads no model, and a conversion with `HF_HUB_OFFLINE=1` and an empty Hugging Face home succeeds without opening a network connection, so there is no model revision to record
+
+The speed and memory tables and the quality matrix below were written by the run before two changes, the single whole process figure for pandoc and the three added features, and the next full run replaces them. The method text and caveats are current.
 
 Tool versions:
 
@@ -73,6 +77,8 @@ Peak RSS of a process that starts the runtime and loads the library, then exits.
 Pandoc cannot report its own peak, so its memory comes from a small launcher, `bench/spawn.py`, that starts the process and reads the child's `ru_maxrss` from `wait4`. Every other tool reports its own `VmHWM`. To check the launcher, each tool below is measured both ways on `small.docx`, and the two should agree once the launcher floor is allowed for.
 
 The launcher floor, the peak it reports for `true`, is 12.1 MiB.
+
+Docling differs by about 110 MiB. Its own peak is read just before it exits, and the launcher's value is higher because the process's resident set grows during interpreter shutdown, after the report. Checked on `small.docx`, with the same command each way. A run that ends with `os._exit(0)`, which skips shutdown, reports the same peak through `wait4` as it reports itself, and a normal exit adds about 114 MiB. Docling does start child processes, but they do not explain the gap. `strace -f` shows two, `ldconfig -p` and `uname -p`, both started with `vfork` and `exec` during import, with 3 ms of user CPU between them, and a run that skips shutdown shows them adding nothing. It uses 10 threads at most, which belong to the one process and are already in its own peak. The cause of the growth at shutdown was not investigated. The launcher value includes that growth, and the self-reported one does not.
 
 | Tool | Self-reported MiB | Through the launcher MiB |
 | --- | ---: | ---: |
@@ -198,11 +204,13 @@ Each tool's Markdown is parsed with markdown-it-py (CommonMark with tables, stri
 
 ## Caveats
 
-- Pandoc has no in-process loop, so its in-process speed ratio is not shown. Its median is the wall time of whole `pandoc -f docx -t gfm` processes. The whole process column runs every tool the same way, one fresh process that reads the file, converts once, and writes the Markdown to a pipe, and it is the like-for-like column.
+- Pandoc has no in-process loop, so its in-process cells are not shown. Its one speed figure is the whole process median of 10 runs after one untimed run. The whole process column runs every tool the same way, one fresh process that reads the file, converts once, and writes the Markdown to a pipe, and it is the like-for-like column.
 - Pandoc's peak memory is the `ru_maxrss` that a small launcher reads from `wait4` after starting it, because pandoc cannot report its own. The launcher is a Python process, and its own peak is a floor under every value it reports.
+- Docling's launcher peak is about 110 MiB above its own report, because its resident set grows during interpreter shutdown. See the method check above.
 - The python-docx row is a plain-text reader written for this benchmark. It is a baseline for the cost of parsing the file, not a converter.
 - docx2python is used with its own text output, which is plain text.
 - markitdown converts DOCX through mammoth for Python internally.
 - mammoth.js marks its Markdown output as deprecated and recommends its HTML output.
 - The tools keep different things, so output sizes differ.
 - Quality checks parse what each tool writes with default options and accept any valid Markdown or HTML for a feature. The one exception is the embedded image feature, which runs each tool with its own documented way of keeping pictures. Tracked changes are scored as accepted, so inserted text must be present and deleted text absent.
+
