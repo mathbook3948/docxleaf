@@ -32,14 +32,27 @@ fn time(bytes: &[u8], runs: usize) -> Result<String, docxleaf::Error> {
     ))
 }
 
+fn peak() -> Option<String> {
+    let status = fs::read_to_string("/proc/self/status").ok()?;
+    let kib = status
+        .lines()
+        .find_map(|line| line.strip_prefix("VmHWM:"))?
+        .trim()
+        .trim_end_matches("kB")
+        .trim()
+        .parse::<u64>()
+        .ok()?;
+    Some(format!("{{\"peak_rss_kib\":{kib}}}"))
+}
+
 fn run(arguments: &[String]) -> Result<Option<String>, String> {
     let read = |path: &String| fs::read(path).map_err(|error| format!("{path}: {error}"));
     let failed = |error: docxleaf::Error| error.to_string();
     match arguments {
-        [mode] if mode == "noop" => Ok(None),
+        [mode] if mode == "noop" => Ok(peak()),
         [mode, path] if mode == "once" => {
             convert(&read(path)?).map_err(failed)?;
-            Ok(None)
+            Ok(peak())
         }
         [mode, path, runs] if mode == "time" => {
             let runs = runs

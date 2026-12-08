@@ -14,8 +14,20 @@ def convert(converter, data):
     return len(result.markdown.encode())
 
 
+def peak():
+    try:
+        with open("/proc/self/status") as status:
+            for line in status:
+                if line.startswith("VmHWM:"):
+                    kib = int(line.split()[1])
+                    print(json.dumps({"peak_rss_kib": kib}, separators=(",", ":")))
+    except OSError:
+        pass
+
+
 def main(args):
     if args == ["noop"]:
+        peak()
         return 0
     if len(args) not in (2, 3) or args[0] not in ("once", "time"):
         print(USAGE, file=sys.stderr)
@@ -25,6 +37,7 @@ def main(args):
         data = file.read()
     if args[0] == "once":
         convert(converter, data)
+        peak()
         return 0
     millis = []
     output_bytes = 0

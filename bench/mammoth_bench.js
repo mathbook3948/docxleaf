@@ -13,11 +13,19 @@ function median(sorted) {
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
+function peak() {
+  try {
+    const match = /^VmHWM:\s+(\d+) kB$/m.exec(fs.readFileSync("/proc/self/status", "utf8"));
+    if (match) console.log(JSON.stringify({ peak_rss_kib: Number(match[1]) }));
+  } catch {}
+}
+
 async function main() {
-  if (mode === "noop") return;
+  if (mode === "noop") return peak();
   const buffer = fs.readFileSync(file);
   if (mode === "once") {
     await convert(buffer);
+    peak();
   } else if (mode === "time") {
     const runs = Number(runsArg);
     const millis = [];

@@ -75,10 +75,17 @@ def measure_speed(command, path):
 
 
 def peak_rss_mib(command):
-    child = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    child = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    output = child.stdout.read()
     _, status, usage = os.wait4(child.pid, 0)
+    child.stdout.close()
     if os.waitstatus_to_exitcode(status) != 0:
         raise RuntimeError(f"{command} failed")
+    for line in output.splitlines():
+        if line.startswith("{"):
+            reported = json.loads(line).get("peak_rss_kib")
+            if reported is not None:
+                return reported / 1024
     scale = 1 if sys.platform == "darwin" else 1024
     return usage.ru_maxrss * scale / 1024 / 1024
 
@@ -145,7 +152,6 @@ def input_section(name, path, versions_by_tool):
 
 def baseline_section():
     commands = {
-        "empty process (sh -c :)": ["sh", "-c", ":"],
         "docxleaf": [str(RUST_BINARY), "noop"],
         "mammoth.js": ["node", str(BENCH / "mammoth_bench.js"), "noop"],
         "markitdown": [str(PYTHON), str(BENCH / "markitdown_bench.py"), "noop"],
@@ -153,8 +159,7 @@ def baseline_section():
     lines = [
         "## Runtime start without converting",
         "",
-        "Peak RSS of a process that starts the runtime and loads the library, then exits. "
-        "The empty process shows the floor that every row inherits from this script's own memory at fork.",
+        "Peak RSS of a process that starts the runtime and loads the library, then exits.",
         "",
         "| Tool | Peak RSS MiB |",
         "| --- | ---: |",

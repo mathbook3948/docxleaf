@@ -13,7 +13,7 @@ It needs Python 3, Node.js with npm, and a Rust toolchain. It creates `bench/.ve
 ## What is measured
 
 - **Speed.** Each tool reads the file once, then converts it many times inside one process. The table shows the median and the minimum of those runs. One untimed run of the whole process warms the file cache first, and a probe run sets the run count so the loop takes about 2 seconds, with at least 5 runs. The first conversion in a process is part of the loop, and the median discards it.
-- **Peak memory.** Each tool converts the file once in a separate process. The script reads that process's peak resident set size with `os.wait4`, as the median of 3 processes. The same table lists the peak of a process that only starts the runtime and loads the library.
+- **Peak memory.** Each tool converts the file once in a separate process. The process reports its own peak resident set size, and the table shows the median of 3 processes. The same table lists the peak of a process that only starts the runtime and loads the library.
 - **Output size.** The Markdown the tool wrote, in KiB.
 
 ## Inputs
@@ -35,5 +35,5 @@ It needs Python 3, Node.js with npm, and a Rust toolchain. It creates `bench/.ve
 - Process start is not in the speed column. Node and Python pay for loading their libraries once per process, and the Rust binary pays almost nothing. The baseline table shows the cost in memory only.
 - markitdown converts DOCX through mammoth for Python internally, so its numbers include its own layer on top of that.
 - The tools keep different things. Tables, lists, headings, and emphasis come out differently, so the output sizes differ. This compares cost, not quality.
-- Every peak memory figure includes a floor inherited from the memory of the process that started it. The empty process row shows it.
+- On Linux each process reports its own peak from `VmHWM` in `/proc/self/status`. Elsewhere the script falls back to `ru_maxrss` from `os.wait4`, which also counts memory the child held from the script before it started the tool.
 - Results depend on the machine and are not comparable across machines. `bench/results.md` records the machine, the date, and the tool versions of the run that wrote it.

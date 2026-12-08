@@ -12,33 +12,32 @@
 
 | Tool | Version | Median ms | Speed vs docxleaf | Min ms | Runs | Peak RSS MiB | Output KiB |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| docxleaf | 0.0.1 | 8.3 | 1.0 x (baseline) | 8.0 | 186 | 15.4 | 1.4 |
-| mammoth.js | 1.13.1 | 58.2 | 7.0 x slower | 46.2 | 18 | 77.6 | 1.3 |
-| markitdown | 0.1.10 | 175.5 | 21.2 x slower | 162.0 | 13 | 121.7 | 1.4 |
+| docxleaf | 0.0.1 | 5.8 | 1.0 x (baseline) | 5.6 | 259 | 6.9 | 1.4 |
+| mammoth.js | 1.13.1 | 54.7 | 9.4 x slower | 38.2 | 14 | 77.2 | 1.3 |
+| markitdown | 0.1.10 | 164.5 | 28.3 x slower | 98.8 | 15 | 121.9 | 1.4 |
 
 ## report.docx (189 KiB)
 
 | Tool | Version | Median ms | Speed vs docxleaf | Min ms | Runs | Peak RSS MiB | Output KiB |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| docxleaf | 0.0.1 | 88.1 | 1.0 x (baseline) | 66.4 | 24 | 36.7 | 588.8 |
-| mammoth.js | 1.13.1 | 485.3 | 5.5 x slower | 462.4 | 5 | 248.3 | 577.2 |
-| markitdown | 0.1.10 | 4033.0 | 45.8 x slower | 3287.5 | 5 | 187.3 | 583.4 |
+| docxleaf | 0.0.1 | 61.6 | 1.0 x (baseline) | 58.9 | 19 | 36.7 | 588.8 |
+| mammoth.js | 1.13.1 | 475.8 | 7.7 x slower | 435.5 | 5 | 243.6 | 577.2 |
+| markitdown | 0.1.10 | 3472.2 | 56.4 x slower | 3324.7 | 5 | 187.3 | 583.4 |
 
 ## tables.docx (253 KiB)
 
 | Tool | Version | Median ms | Speed vs docxleaf | Min ms | Runs | Peak RSS MiB | Output KiB |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| docxleaf | 0.0.1 | 236.7 | 1.0 x (baseline) | 226.9 | 8 | 137.8 | 786.2 |
-| mammoth.js | 1.13.1 | 2091.6 | 8.8 x slower | 1951.2 | 5 | 738.8 | 717.8 |
-| markitdown | 0.1.10 | 16843.6 | 71.2 x slower | 15701.6 | 5 | 405.9 | 791.3 |
+| docxleaf | 0.0.1 | 213.3 | 1.0 x (baseline) | 210.1 | 6 | 137.8 | 786.2 |
+| mammoth.js | 1.13.1 | 2219.0 | 10.4 x slower | 1976.9 | 5 | 741.9 | 717.8 |
+| markitdown | 0.1.10 | 14469.5 | 67.8 x slower | 13954.2 | 5 | 406.0 | 791.3 |
 
 ## Runtime start without converting
 
-Peak RSS of a process that starts the runtime and loads the library, then exits. The empty process shows the floor that every row inherits from this script's own memory at fork.
+Peak RSS of a process that starts the runtime and loads the library, then exits.
 
 | Tool | Peak RSS MiB |
 | --- | ---: |
-| empty process (sh -c :) | 15.7 |
-| docxleaf | 15.7 |
-| mammoth.js | 48.2 |
-| markitdown | 83.2 |
+| docxleaf | 2.2 |
+| mammoth.js | 48.4 |
+| markitdown | 82.8 |
