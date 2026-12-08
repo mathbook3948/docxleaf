@@ -43,9 +43,9 @@ pub(super) fn diagram_blocks(root: &Element) -> Vec<Block> {
         .filter(|element| element.is(Ns::Diagram, "pt"));
     for element in listed {
         let kind = match element.attribute(Ns::None, "type") {
-            None | Some("node") => PointKind::Content,
             Some("doc") => PointKind::Root,
-            Some(_) => PointKind::Other,
+            Some("pres" | "parTrans" | "sibTrans") => PointKind::Other,
+            _ => PointKind::Content,
         };
         let text = element
             .child(Ns::Diagram, "t")
@@ -296,13 +296,44 @@ fn indexed_values(container: &Element) -> Vec<(u64, String)> {
             .elements()
             .find(|element| element.ns == Ns::Chart && element.name.ends_with("Cache")),
     };
-    let cache = match cache {
-        Some(cache) if cache.name == "multiLvlStrCache" => cache.child(Ns::Chart, "lvl"),
-        other => other,
+    match cache {
+        Some(cache) if cache.name == "multiLvlStrCache" => levelled_values(cache),
+        other => other.map(points_of).unwrap_or_default(),
+    }
+}
+
+fn levelled_values(cache: &Element) -> Vec<(u64, String)> {
+    let levels: Vec<&Element> = cache
+        .elements()
+        .filter(|element| element.is(Ns::Chart, "lvl"))
+        .collect();
+    let Some((inner, outer)) = levels.split_first() else {
+        return Vec::new();
     };
-    cache
+    let mut leaves = points_of(inner);
+    leaves.sort_by_key(|(index, _)| *index);
+    let mut prefixes: Vec<Vec<String>> = vec![Vec::new(); leaves.len()];
+    for level in outer.iter().rev() {
+        for (index, label) in points_of(level) {
+            let first = leaves.partition_point(|(leaf, _)| *leaf < index);
+            if let Some(prefix) = prefixes.get_mut(first) {
+                prefix.push(label);
+            }
+        }
+    }
+    leaves
         .into_iter()
-        .flat_map(Element::elements)
+        .zip(prefixes)
+        .map(|((index, leaf), mut prefix)| {
+            prefix.push(leaf);
+            (index, prefix.join(" / "))
+        })
+        .collect()
+}
+
+fn points_of(container: &Element) -> Vec<(u64, String)> {
+    container
+        .elements()
         .filter(|element| element.is(Ns::Chart, "pt"))
         .filter_map(|point| {
             let index = point.attribute(Ns::None, "idx")?.trim().parse().ok()?;

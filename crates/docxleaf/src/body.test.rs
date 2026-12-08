@@ -2031,7 +2031,10 @@ fn a_diagram_becomes_a_nested_list_after_its_paragraph() {
         diagram_point("b", "node", "Beta"),
         diagram_point("c", "", "Gamma"),
         diagram_point("d", "", "Delta"),
+        diagram_point("e", "asst", "Aide"),
+        diagram_point("f", "future", "Kept"),
         diagram_point("t", "sibTrans", "Hidden"),
+        diagram_point("u", "parTrans", "Hidden"),
         diagram_point("p", "pres", "Hidden too"),
     ]
     .concat();
@@ -2041,7 +2044,10 @@ fn a_diagram_becomes_a_nested_list_after_its_paragraph() {
         connection("a", "c", "0"),
         connection("c", "d", "0"),
         connection("d", "a", "0"),
-        connection("a", "t", "1"),
+        connection("a", "e", "1"),
+        connection("b", "f", "0"),
+        connection("a", "t", "2"),
+        connection("a", "u", "3"),
         r#"<dgm:cxn srcId="a" destId="p" type="presOf" srcOrd="0"/>"#.to_string(),
     ]
     .concat();
@@ -2056,7 +2062,7 @@ fn a_diagram_becomes_a_nested_list_after_its_paragraph() {
             "word/diagrams/data1.xml",
             &part
         ),
-        "- Alpha\n  - Gamma\n    - Delta\n- Beta\n"
+        "- Alpha\n  - Gamma\n    - Delta\n  - Aide\n- Beta\n  - Kept\n"
     );
 }
 
@@ -2144,6 +2150,38 @@ fn a_bar_chart_becomes_a_title_and_a_table() {
             &part
         ),
         "**Revenue by region**\n\n|  | Sales | Series 2 |\n| --- | --- | --- |\n| North | 1.5 | 3 |\n| South | 2 |\n| West |  | 7 |\n"
+    );
+}
+
+#[test]
+fn a_multi_level_category_names_its_outer_group_on_the_first_leaf() {
+    let categories = [
+        "<c:lvl>",
+        &point("2", "NY"),
+        &point("0", "LA"),
+        &point("1", "SF"),
+        "</c:lvl><c:lvl>",
+        &point("0", "West"),
+        &point("2", "East"),
+        "</c:lvl><c:lvl>",
+        &point("0", "US"),
+        &point("9", "Lost"),
+        "</c:lvl>",
+    ]
+    .concat();
+    let part = chart_part(&format!(
+        r#"<c:plotArea><c:barChart><c:ser><c:cat><c:multiLvlStrRef><c:multiLvlStrCache>{categories}</c:multiLvlStrCache></c:multiLvlStrRef></c:cat><c:val><c:numRef><c:numCache>{}</c:numCache></c:numRef></c:val></c:ser></c:barChart></c:plotArea>"#,
+        point("0", "1") + &point("1", "2") + &point("2", "3")
+    ));
+
+    assert_eq!(
+        markdown_with_graphic(
+            &chart_drawing("rIdChart"),
+            CHART_RELATIONSHIP,
+            "word/charts/chart1.xml",
+            &part
+        ),
+        "|  | Series 1 |\n| --- | --- |\n| US / West / LA | 1 |\n| SF | 2 |\n| East / NY | 3 |\n"
     );
 }
 
