@@ -38,6 +38,7 @@ use crate::styles::Styles;
 use crate::styles::font_of;
 use crate::styles::toggle_is_on;
 use crate::styles::vertical_of;
+use crate::symbols;
 use crate::xml::Element;
 use crate::xml::Ns;
 use crate::xml::is_document_char;
@@ -703,9 +704,19 @@ impl<'e> Reader<'_, 'e> {
             return;
         }
         let style = self.run_style(properties, inherited);
+        let symbol_font = properties
+            .and_then(font_of)
+            .filter(|font| symbols::is_symbol_font(font));
         for element in run.elements() {
             match (element.ns, element.name.as_str()) {
-                (Ns::W, "t") => content.text(&mut self.fields, &element.text(), style),
+                (Ns::W, "t") => {
+                    let text = element.text();
+                    let text = match &symbol_font {
+                        Some(font) => symbols::convert_text(font, &text),
+                        None => symbols::without_private_use(text),
+                    };
+                    content.text(&mut self.fields, &text, style);
+                }
                 (Ns::W, "tab" | "ptab") => content.text(&mut self.fields, "\t", style),
                 (Ns::W, "noBreakHyphen") => content.text(&mut self.fields, "-", style),
                 (Ns::W, "sym") => {
@@ -1448,6 +1459,11 @@ fn image(alt: String, target: Option<String>) -> Option<Inline> {
 fn symbol(element: &Element) -> Option<char> {
     let code = element.attribute(Ns::W, "char")?;
     let code = u32::from_str_radix(code.trim(), 16).ok()?;
+    if let Some(font) = element.attribute(Ns::W, "font")
+        && symbols::is_symbol_font(font)
+    {
+        return symbols::to_unicode(font, code);
+    }
     if PRIVATE_USE.contains(&code) {
         return None;
     }
