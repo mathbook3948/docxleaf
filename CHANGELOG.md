@@ -6,6 +6,9 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ### Added
 
+- `Options::embed_images(true)` embeds pictures as data URIs: each picture part of a known type is one `[image-1]: data:...` definition at the end, numbered by first use, and every use is `![alt][image-1]`, also across the repeated pages of a header. The bytes of the pictures count against `Limits`. The default output is unchanged.
+- A table nested in a table cell keeps its structure as single-line inline HTML (`<table><tr><td>`), with merges as `colspan` and `rowspan`, instead of lines joined with `/` and `<br>`.
+- Underlined text renders as HTML `<u>`, except in hyperlinks, which already show as links.
 - Odd-page and even-page section breaks insert the blank page that reaches the right page number, and page numbers show the chapter from `chapStyle` and `chapSep`, as in `2-3`.
 - An `upload` example that reads a file within tighter `Limits` and explains each `ErrorKind`.
 - Benchmarks against mammoth.js and markitdown, rerun with `python3 bench/run.py`.
@@ -23,6 +26,7 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ### Changed
 
+- `to_markdown_with` takes `&Options` instead of `&Limits`: pass `&Options::default().limits(limits)`. `Options` is the new public type, `#[non_exhaustive]` with `limits` and `embed_images` builder methods, and the public API is `to_markdown`, `to_markdown_with`, `Options`, `Limits`, `Error`, and `ErrorKind`.
 - Alternate content now follows Word: the first choice whose required namespaces are understood is read, else the fallback.
 - The public API is only `to_markdown`, `to_markdown_with`, `Limits`, `Error`, and `ErrorKind`. The document model is internal, and `read`, `read_with`, and the model types are removed.
 - `Limits` is `#[non_exhaustive]`: start from `Limits::default()` and set fields, so a bound added later is not a breaking change.

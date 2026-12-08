@@ -11,7 +11,7 @@
 
 Lorem ipsum dolor sit amet, consectetur adipiscing elit.
 
-| Text before<br>Table<br>Between<br>Text after |
+| Text before<br><table><tr><th>Table</th></tr><tr><td>Between</td></tr></table><br>Text after |
 | --- |
 
 Donec semper facilisis metus finibus malesuada.

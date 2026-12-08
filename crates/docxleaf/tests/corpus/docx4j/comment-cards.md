@@ -15,5 +15,5 @@ End of the comment cards probe.
 [^c1]: **CR-068 base**: C1 the remark ~~withdrawn~~ is the word before this one.
 [^c2]: **CR-068 base**: C2 the remark  is the word before this one.
 [^c3]: **CR-068 base**: C3 the remark  is the word before this one.
-[^c4]: **CR-068 base**: C4 the remark added is the word before this one.
+[^c4]: **CR-068 base**: C4 the remark <u>added</u> is the word before this one.
 [^c5]: **CR-068 base**: C5 the remark added is the word before this one.

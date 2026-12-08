@@ -250,14 +250,22 @@ fn looks_up_internal_and_external_images_by_id() {
     let bytes = fixture::docx_with("<w:p/>", &[("rels", &rels)]);
     let part = open(&bytes).main_document().unwrap();
 
-    assert_eq!(part.image("rId1").as_deref(), Some("word/media/image1.png"));
     assert_eq!(
-        part.image("rId2").as_deref(),
-        Some("https://example.com/p.png")
+        part.image("rId1"),
+        Some(ImageTarget::Part("word/media/image1.png".to_string()))
+    );
+    assert_eq!(
+        part.image("rId2"),
+        Some(ImageTarget::External(
+            "https://example.com/p.png".to_string()
+        ))
     );
     assert_eq!(part.image("rId3"), None);
     assert_eq!(part.image("rId4"), None);
-    assert_eq!(part.image("rId5").as_deref(), Some("media/up.png"));
+    assert_eq!(
+        part.image("rId5"),
+        Some(ImageTarget::Part("media/up.png".to_string()))
+    );
     assert_eq!(part.image("rId9"), None);
 }
 
@@ -302,12 +310,12 @@ fn a_related_part_has_the_relationships_of_its_own_rels_part() {
         Some("https://footnote.example/")
     );
     assert_eq!(
-        document.image("rId2").as_deref(),
-        Some("word/media/doc.png")
+        document.image("rId2"),
+        Some(ImageTarget::Part("word/media/doc.png".to_string()))
     );
     assert_eq!(
-        footnotes.image("rId2").as_deref(),
-        Some("word/media/note.png")
+        footnotes.image("rId2"),
+        Some(ImageTarget::Part("word/media/note.png".to_string()))
     );
     assert_eq!(endnotes.hyperlink("rId1"), None);
     assert_eq!(endnotes.image("rId2"), None);
@@ -338,8 +346,14 @@ fn a_related_part_resolves_targets_from_its_own_folder() {
         .unwrap()
         .unwrap();
 
-    assert_eq!(part.image("rId1").as_deref(), Some("word/media/a.png"));
-    assert_eq!(part.image("rId2").as_deref(), Some("shared/b.png"));
+    assert_eq!(
+        part.image("rId1"),
+        Some(ImageTarget::Part("word/media/a.png".to_string()))
+    );
+    assert_eq!(
+        part.image("rId2"),
+        Some(ImageTarget::Part("shared/b.png".to_string()))
+    );
 }
 
 #[test]

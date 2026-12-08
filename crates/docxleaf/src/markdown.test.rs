@@ -95,6 +95,10 @@ fn doc(blocks: Vec<Block>) -> Document {
     }
 }
 
+fn render(document: &Document) -> String {
+    super::render(document).text
+}
+
 fn render_blocks(blocks: Vec<Block>) -> String {
     render(&doc(blocks))
 }
@@ -588,7 +592,7 @@ fn table_cell_does_not_escape_line_start_patterns() {
 }
 
 #[test]
-fn nested_table_renders_rows_joined_by_br() {
+fn a_nested_table_renders_as_inline_html_in_its_cell() {
     let inner = table(vec![
         row(vec![text_cell("a"), text_cell("b")]),
         row(vec![text_cell("c"), text_cell("d")]),
@@ -599,7 +603,7 @@ fn nested_table_renders_rows_joined_by_br() {
     ])]))];
     assert_eq!(
         render_blocks(blocks),
-        "| top<br>a / b<br>c / d | side |\n| --- | --- |\n"
+        "| top<br><table><tr><th>a</th><th>b</th></tr><tr><td>c</td><td>d</td></tr></table> | side |\n| --- | --- |\n"
     );
 }
 
@@ -859,7 +863,7 @@ fn rows_span_beyond_the_table_is_harmless() {
 }
 
 #[test]
-fn nested_table_repeats_row_spans() {
+fn a_nested_table_keeps_its_merges_as_colspan_and_rowspan() {
     let inner = table(vec![
         row(vec![spanning("w", 2, 1)]),
         row(vec![spanning("t", 1, 2), text_cell("u")]),
@@ -869,7 +873,10 @@ fn nested_table_repeats_row_spans() {
         vec![Block::Table(inner)],
         1,
     )])]))];
-    assert_eq!(render_blocks(blocks), "| w<br>t / u<br>t / v |\n| --- |\n");
+    assert_eq!(
+        render_blocks(blocks),
+        "| <table><tr><th colspan=\"2\">w</th></tr><tr><td rowspan=\"2\">t</td><td>u</td></tr><tr><td>v</td></tr></table> |\n| --- |\n"
+    );
 }
 
 #[test]
@@ -904,7 +911,7 @@ fn a_span_with_several_lines_or_a_table_shows_once() {
     ]))];
     assert_eq!(
         render_blocks(blocks),
-        "| a<br>b |  | t |\n| --- | --- | --- |\n| c | d |\n"
+        "| a<br>b |  | <table><tr><th>t</th></tr></table> |\n| --- | --- | --- |\n| c | d |\n"
     );
 }
 
@@ -921,7 +928,7 @@ fn a_long_span_over_the_whole_grid_stays_linear() {
 fn image(alt: &str, target: Option<&str>) -> Inline {
     Inline::Image {
         alt: alt.to_string(),
-        target: target.map(str::to_string),
+        target: target.map(|target| ImageTarget::Part(target.to_string())),
     }
 }
 
@@ -1826,6 +1833,28 @@ fn superscript_and_subscript_nest_inside_emphasis() {
 }
 
 #[test]
+fn underline_sits_inside_emphasis_and_outside_raised_text() {
+    let both = TextStyle {
+        bold: true,
+        underline: true,
+        vertical: Vertical::Superscript,
+        ..TextStyle::default()
+    };
+    let only = TextStyle {
+        underline: true,
+        ..TextStyle::default()
+    };
+
+    let text = render_blocks_of(vec![body_of(vec![
+        styled("a", only),
+        plain(" "),
+        styled("b", both),
+    ])]);
+
+    assert_eq!(text, "<u>a</u> **<u><sup>b</sup></u>**\n");
+}
+
+#[test]
 fn a_quote_prefixes_every_line_and_joins_with_a_bare_marker_line() {
     let text = render_blocks_of(vec![
         paragraph(Role::Quote, vec![plain("a"), Inline::LineBreak, plain("b")]),
@@ -1958,4 +1987,107 @@ fn an_equation_in_a_code_line_is_its_latex() {
     )]);
 
     assert_eq!(text, "```\nx = \\frac{a}{b}\n```\n");
+}
+
+fn nested(rows: Vec<Row>) -> Block {
+    Block::Table(table(rows))
+}
+
+fn in_a_cell(blocks: Vec<Block>) -> String {
+    render_blocks(vec![Block::Table(table(vec![row(vec![cell(blocks, 1)])]))])
+}
+
+#[test]
+fn nested_cells_join_paragraphs_with_br_and_escape_html_and_pipes() {
+    let cell_of_two = cell(vec![body("a|b"), body("<i> & c")], 1);
+    let text = in_a_cell(vec![nested(vec![row(vec![cell_of_two])])]);
+
+    assert_eq!(
+        text,
+        "| <table><tr><th>a\\|b<br>\\<i\\> & c</th></tr></table> |\n| --- |\n"
+    );
+}
+
+#[test]
+fn nested_cells_keep_their_inline_markup() {
+    let bold = TextStyle {
+        bold: true,
+        ..TextStyle::default()
+    };
+    let inner = cell(
+        vec![body_of(vec![
+            styled("x", bold),
+            Inline::LineBreak,
+            plain("y"),
+        ])],
+        1,
+    );
+
+    assert_eq!(
+        in_a_cell(vec![nested(vec![row(vec![inner])])]),
+        "| <table><tr><th>**x**<br>y</th></tr></table> |\n| --- |\n"
+    );
+}
+
+#[test]
+fn a_table_nested_two_levels_deep_recurses_the_same_way() {
+    let innermost = nested(vec![row(vec![text_cell("deep")])]);
+    let middle = nested(vec![row(vec![text_cell("m"), cell(vec![innermost], 1)])]);
+
+    assert_eq!(
+        in_a_cell(vec![middle]),
+        "| <table><tr><th>m</th><th><table><tr><th>deep</th></tr></table></th></tr></table> |\n| --- |\n"
+    );
+}
+
+#[test]
+fn a_nested_rowspan_past_the_last_row_is_cut_to_the_table() {
+    let inner = nested(vec![row(vec![spanning("t", 1, u32::MAX)])]);
+
+    assert_eq!(
+        in_a_cell(vec![inner]),
+        "| <table><tr><th>t</th></tr></table> |\n| --- |\n"
+    );
+}
+
+#[test]
+fn a_nested_table_with_no_text_renders_nothing() {
+    let inner = nested(vec![row(vec![text_cell(""), text_cell("")])]);
+
+    assert_eq!(in_a_cell(vec![body("x"), inner]), "| x |\n| --- |\n");
+}
+
+#[test]
+fn a_top_level_table_stays_a_github_table() {
+    let text = render_blocks(vec![nested(vec![
+        row(vec![text_cell("h")]),
+        row(vec![text_cell("v")]),
+    ])]);
+
+    assert_eq!(text, "| h |\n| --- |\n| v |\n");
+}
+
+#[test]
+fn a_nested_table_in_a_note_is_inline_html() {
+    let document = Document {
+        blocks: vec![body_of(vec![plain("x"), Inline::NoteRef(0)])],
+        notes: vec![note(vec![Block::Table(table(vec![row(vec![cell(
+            vec![nested(vec![row(vec![text_cell("n")])])],
+            1,
+        )])]))])],
+        ..Document::default()
+    };
+
+    assert!(render(&document).contains("<table><tr><th>n</th></tr></table>"));
+}
+
+#[test]
+fn nested_tables_render_each_cell_once() {
+    let width = 2000;
+    let cells: Vec<Cell> = (0..width).map(|_| text_cell("c")).collect();
+    let inner = nested(vec![row(cells)]);
+    let text = in_a_cell(vec![inner]);
+
+    assert_eq!(text.matches("<th>c</th>").count(), width);
+    assert!(text.len() < width * "<th>c</th>".len() + 100);
 }

@@ -26,6 +26,8 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - Ruby text, such as furigana, renders as HTML `<ruby>` with its reading in `<rt>`, and ruby without a reading is its base text.
 - The base and reading of ruby take the text, tabs, hyphens, and symbols of their runs, read as in any run.
 - A run raised or lowered with `vertAlign` renders inside `<sup>` or `<sub>`, innermost of its emphasis.
+- A run underlined with `u` in any style but `none` renders inside `<u>`, outside any `<sup>` or `<sub>` and inside bold, italic, and strikethrough.
+- A run in a hyperlink, a link field, or the `Hyperlink` character style gets no `<u>`, since the link already shows.
 - Text in `caps` is read in capital letters.
 - A paragraph whose style chain has a quote style name, `Quote`, `Intense Quote`, Word's `Block Text`, or LibreOffice's `Block Quotation` or `Quotations`, is a block quote, and consecutive quote paragraphs form one quote.
 - A paragraph is a line of code when its style chain has a known code style name, such as `HTML Preformatted` or `Source Code`, or a monospace font, and consecutive code lines form one fenced code block.
@@ -62,6 +64,12 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A drawing or picture with no alternative text and no picture is dropped, and in Markdown an image is `![alt](target)` and inside a link it sits in the link text.
 - A drawing or group member marked decorative by the 2017 `decorative` extension with value 1 or true gives no image, while its text boxes are still read.
 - Every picture in a drawing or VML group becomes its own image in document order, where a lone picture takes the drawing's alternative text before its own and a picture among several takes the nearest alternative text from itself up through its groups to the drawing.
+- By default an image is not embedded, and only the `embed_images` option writes the picture itself into the Markdown.
+- An embedded picture is a reference-style image `![alt][image-N]` at each use and one `[image-N]: data:<type>;base64,<data>` definition after the notes and comments, numbered in the order of first use in the Markdown.
+- A picture part is embedded only when it is in the package and its type is known, from its declared content type or else its extension, as png, jpeg, gif, bmp, tiff, webp, svg+xml, emf, or wmf, and any other image keeps its path.
+- An external picture keeps its URL, and a picture part that is missing keeps its path.
+- A picture part is read and encoded once however many times it is used, and a header or footer that shows on every page repeats only the reference.
+- The bytes of an embedded picture count against the decompressed bytes of `Limits` like those of any other part, and a picture that nothing in the Markdown uses is not read.
 - Footnotes and endnotes share one numbering in the order of their first reference.
 - A page marker is an HTML comment `<!-- page N -->` that counts only pages holding content, and once a document has a second page every page, the first included, starts with one.
 - A page break the author typed always starts a page, so two in a row leave a blank page.
@@ -78,6 +86,10 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A table's first row is the Markdown header row.
 - The model keeps a table as a grid of cells with spans, like HTML `rowspan` and `colspan`, and a cell that continues a vertical merge is not a cell of its row.
 - Markdown shows a cell once in its first column, leaves the other columns it spans empty, and repeats it in the first column of each further row it spans only when it is a label of one line, at most 64 characters, and no nested table.
+- A table inside a table cell is single-line inline HTML in the outer cell, `<table><tr><td>` with `<th>` for its first row, as the first row of a Markdown table is its header.
+- A nested cell keeps its merges as `colspan` and `rowspan`, joins its paragraphs with `<br>`, and escapes its text and pipes as the outer cell does.
+- A table nested deeper renders the same way inside its cell, each cell once, within the nesting depth that `Limits` allows.
+- A nested table with no text renders nothing, and a top-level table is always a Markdown table.
 - Markdown keeps only grid columns where some cell starts, folds cells past 64 columns into the last column, and ends each body row at its last cell, so every byte of a table's output traces back to a cell in its XML.
 - Headers and footers appear on every page the way Word shows them, the header between `<!-- header -->` and `<!-- /header -->` after the page marker and the footer between `<!-- footer -->` and `<!-- /footer -->` at the end of the page.
 - A page uses the headers and footers of the section its first block is in, where a section without a header or footer of a kind inherits it from the section before.
