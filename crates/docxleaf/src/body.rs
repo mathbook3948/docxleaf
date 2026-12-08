@@ -6,7 +6,6 @@ use std::slice;
 use crate::anchors;
 use crate::anchors::is_anchor_name;
 use crate::error::Error;
-use crate::error::ErrorKind;
 use crate::math;
 use crate::model::Block;
 use crate::model::Cell;
@@ -51,7 +50,10 @@ use crate::xml::Element;
 use crate::xml::Ns;
 use crate::xml::is_document_char;
 
+use self::locate::MainBody;
+
 mod graphics;
+mod locate;
 
 const MAX_LIST_DEPTH: usize = 9;
 const MAX_CHAPTER_CHARS: usize = 64;
@@ -81,11 +83,8 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
                 .map(toggle_is_on)
         })
         .unwrap_or(false);
-    let body = document
-        .root()
-        .child(Ns::W, "body")
-        .ok_or_else(|| Error::new(ErrorKind::MissingPart, "the main document has no body"))?;
-    let (running_parts, sections) = load_sections(package, &document, body)?;
+    let main = locate::locate(&document)?;
+    let (running_parts, sections) = load_sections(package, &document, &main)?;
 
     let graphics = load_graphics(
         package,
@@ -123,7 +122,7 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
         paragraph_runs: HashMap::new(),
         paragraph_facts: HashMap::new(),
     };
-    let mut blocks = break_sections(reader.blocks(body), &sections);
+    let mut blocks = break_sections(reader.blocks(main.elements.iter().copied()), &sections);
     reader.ends_sections = false;
     let mut running: Vec<Vec<Block>> = running_parts
         .iter()
@@ -183,11 +182,11 @@ fn load_graphics<'p>(
 fn load_sections(
     package: &mut Package<'_>,
     document: &Part,
-    body: Element<'_>,
+    main: &MainBody<'_>,
 ) -> Result<(Vec<Part>, Vec<Section>), Error> {
     let mut properties = Vec::new();
-    section_properties(body, &mut properties);
-    properties.extend(body.child(Ns::W, "sectPr"));
+    section_properties(main.elements.iter().copied(), &mut properties);
+    properties.extend(main.section);
     let mut indices: HashMap<String, usize> = HashMap::new();
     let mut parts: Vec<Part> = Vec::new();
     let mut sections: Vec<Section> = Vec::new();
@@ -272,8 +271,11 @@ fn inherit(slots: Slots, previous: Slots) -> Slots {
     }
 }
 
-fn section_properties<'e>(container: Element<'e>, found: &mut Vec<Element<'e>>) {
-    for element in container.elements() {
+fn section_properties<'e>(
+    elements: impl Iterator<Item = Element<'e>>,
+    found: &mut Vec<Element<'e>>,
+) {
+    for element in elements {
         if element.ns() != Ns::W {
             continue;
         }
@@ -285,10 +287,12 @@ fn section_properties<'e>(container: Element<'e>, found: &mut Vec<Element<'e>>) 
             ),
             "sdt" => {
                 if let Some(content) = element.child(Ns::W, "sdtContent") {
-                    section_properties(content, found);
+                    section_properties(content.elements(), found);
                 }
             }
-            "customXml" | "ins" | "moveTo" | "smartTag" => section_properties(element, found),
+            "customXml" | "ins" | "moveTo" | "smartTag" => {
+                section_properties(element.elements(), found);
+            }
             _ => {}
         }
     }
@@ -570,10 +574,12 @@ impl Content {
 }
 
 impl<'e> Reader<'_, 'e> {
-    fn blocks(&mut self, container: Element<'e>) -> Vec<Block> {
+    fn blocks(&mut self, elements: impl Iterator<Item = Element<'e>>) -> Vec<Block> {
         let outer_drop_cap = mem::take(&mut self.drop_cap);
         let mut blocks = Vec::new();
-        self.collect_blocks(container, &mut blocks);
+        for element in elements {
+            self.collect_block(element, &mut blocks);
+        }
         self.flush_drop_cap(&mut blocks);
         self.drop_cap = outer_drop_cap;
         blocks
@@ -590,42 +596,46 @@ impl<'e> Reader<'_, 'e> {
 
     fn collect_blocks(&mut self, container: Element<'e>, blocks: &mut Vec<Block>) {
         for element in container.elements() {
-            if element.is(Ns::Math, "oMathPara") || element.is(Ns::Math, "oMath") {
-                let latex = math::display(element);
-                if !latex.is_empty() {
-                    blocks.push(Block::Math(latex));
-                }
-                continue;
+            self.collect_block(element, blocks);
+        }
+    }
+
+    fn collect_block(&mut self, element: Element<'e>, blocks: &mut Vec<Block>) {
+        if element.is(Ns::Math, "oMathPara") || element.is(Ns::Math, "oMath") {
+            let latex = math::display(element);
+            if !latex.is_empty() {
+                blocks.push(Block::Math(latex));
             }
-            if element.ns() != Ns::W {
-                continue;
+            return;
+        }
+        if element.ns() != Ns::W {
+            return;
+        }
+        match element.name() {
+            "p" => self.paragraph(element, blocks),
+            "tbl" => {
+                self.flush_drop_cap(blocks);
+                self.open_lists.clear();
+                let anchors = table_anchors(element);
+                if !anchors.is_empty() {
+                    blocks.push(anchor_paragraph(anchors));
+                }
+                blocks.push(Block::Table(self.table(element)));
             }
-            match element.name() {
-                "p" => self.paragraph(element, blocks),
-                "tbl" => {
-                    self.flush_drop_cap(blocks);
-                    self.open_lists.clear();
-                    let anchors = table_anchors(element);
-                    if !anchors.is_empty() {
-                        blocks.push(anchor_paragraph(anchors));
-                    }
-                    blocks.push(Block::Table(self.table(element)));
+            "bookmarkStart" => {
+                if let Some(anchor) = anchor_of(element) {
+                    blocks.push(anchor_paragraph(vec![anchor]));
                 }
-                "bookmarkStart" => {
-                    if let Some(anchor) = anchor_of(element) {
-                        blocks.push(anchor_paragraph(vec![anchor]));
-                    }
-                }
-                "sdt" => {
-                    if let Some(content) = element.child(Ns::W, "sdtContent") {
-                        self.collect_blocks(content, blocks);
-                    }
-                }
-                "customXml" | "ins" | "moveTo" | "smartTag" => {
-                    self.collect_blocks(element, blocks);
-                }
-                _ => {}
             }
+            "sdt" => {
+                if let Some(content) = element.child(Ns::W, "sdtContent") {
+                    self.collect_blocks(content, blocks);
+                }
+            }
+            "customXml" | "ins" | "moveTo" | "smartTag" => {
+                self.collect_blocks(element, blocks);
+            }
+            _ => {}
         }
     }
 
@@ -1227,7 +1237,7 @@ impl<'e> Reader<'_, 'e> {
         let outer_lists = mem::take(&mut self.open_lists);
         let outer_part = mem::replace(&mut self.part, part);
         let outer_ends = mem::replace(&mut self.ends_sections, false);
-        let blocks = self.blocks(container);
+        let blocks = self.blocks(container.elements());
         self.ends_sections = outer_ends;
         self.part = outer_part;
         self.fields = outer_fields;

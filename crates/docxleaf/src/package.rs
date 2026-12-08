@@ -83,7 +83,7 @@ impl<'a> Package<'a> {
             .archive
             .read(&self.main_part)?
             .ok_or_else(|| missing(format!("the package has no {} part", self.main_part)))?;
-        let tree = xml::parse_within(&bytes, &self.limits, &mut self.budget)?;
+        let tree = xml::parse_main(&bytes, &self.limits, &mut self.budget)?;
         Ok(Part::new(
             tree,
             directory(&self.main_part),
@@ -154,6 +154,10 @@ impl<'a> Package<'a> {
 impl Part {
     pub(crate) fn root(&self) -> Element<'_> {
         self.tree.root()
+    }
+
+    pub(crate) fn top_level(&self) -> impl Iterator<Item = Element<'_>> {
+        self.tree.top_level()
     }
 
     fn new(tree: Tree, folder: &str, relationships: Vec<Relationship>) -> Self {
