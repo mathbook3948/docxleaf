@@ -136,6 +136,43 @@ fn the_first_duplicate_entry_wins() {
 }
 
 #[test]
+fn the_first_duplicate_wins_among_many_and_across_cases() {
+    let bytes = fixture::zip(&[
+        ("x.txt", b"other"),
+        ("Dir/A.txt", b"first"),
+        ("dir/a.TXT", b"second"),
+        ("DIR/A.TXT", b"third"),
+    ]);
+    let mut archive = Archive::open(&bytes, &Limits::default()).unwrap();
+
+    assert_eq!(archive.read("/dir/a.txt").unwrap().unwrap(), b"first");
+    assert_eq!(archive.read("DIR/A.TXT").unwrap().unwrap(), b"first");
+    assert_eq!(archive.index.len(), 2);
+}
+
+#[test]
+fn finding_a_part_does_not_scan_the_entries() {
+    let count = 2000;
+    let names: Vec<String> = (0..count).map(|n| format!("media/image{n}.png")).collect();
+    let parts: Vec<(&str, &[u8])> = names
+        .iter()
+        .map(|name| (name.as_str(), &b"x"[..]))
+        .collect();
+    let bytes = fixture::zip(&parts);
+    let mut archive = Archive::open(&bytes, &Limits::default()).unwrap();
+    assert_eq!(archive.index.len(), count);
+
+    for entry in &mut archive.entries {
+        entry.name.clear();
+    }
+
+    for n in [0, count / 2, count - 1] {
+        assert!(archive.contains(&format!("MEDIA/image{n}.png")));
+    }
+    assert!(!archive.contains("media/image2000.png"));
+}
+
+#[test]
 fn a_flipped_data_byte_fails_the_crc_check() {
     let mut bytes = fixture::zip(&[("a.txt", b"hello world")]);
     let at = position(&bytes, b"hello world");

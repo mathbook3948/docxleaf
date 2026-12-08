@@ -75,7 +75,7 @@ End.
 - **Everything else in the text:** equations as LaTeX, text boxes, SmartArt as a list, charts as a table of their data, images by their alternative text and path, or as data URIs when you ask for them, ruby (furigana), and characters in the `Symbol` and `Wingdings` fonts as Unicode.
 - **Tracked changes** read as if accepted, and hidden text is left out.
 
-Colors, fonts, sizes and layout are left out on purpose, and so are the image files themselves unless you ask: `Options::embed_images(true)` writes each picture once at the end as a `data:` definition that every use of it refers to, as `![alt][image-1]`. Every decision about what is read and how is written down in [docs/architecture/reading.md](https://github.com/mathbook3948/docxleaf/blob/main/docs/architecture/reading.md).
+Colors, fonts, sizes and layout are left out on purpose, and so are the image files themselves unless you ask: `Options::embed_images(true)` writes each picture once at the end as a `data:` definition that every use of it refers to, as `![alt][image-1]`. Data URIs are meant for language models and your own renderer, and GitHub's Markdown preview does not show them. Every decision about what is read and how is written down in [docs/architecture/reading.md](https://github.com/mathbook3948/docxleaf/blob/main/docs/architecture/reading.md).
 
 ## Untrusted files
 
