@@ -335,17 +335,21 @@ fn with_parity_blanks(document: &Document, pages: Vec<Page>) -> Vec<Page> {
     let mut counter = Counter::default();
     let mut out = Vec::with_capacity(pages.len());
     for page in pages {
-        let mut number = counter.next(document, page.section);
-        if page.parity.is_some_and(|parity| !parity.holds_for(number)) {
-            counter.advance(page.section, number);
+        let wanted = counter.next(document, page.section);
+        let blank_after = out.last().map(|last: &Page| last.section);
+        if let Some(previous) = blank_after
+            && page.parity.is_some_and(|parity| !parity.holds_for(wanted))
+        {
+            let blank = counter.next(document, previous);
+            counter.advance(previous, blank);
             out.push(Page {
-                section: page.section,
+                section: previous,
                 text: String::new(),
                 chapter: None,
                 parity: None,
             });
-            number = counter.next(document, page.section);
         }
+        let number = counter.next(document, page.section);
         counter.advance(page.section, number);
         out.push(page);
     }

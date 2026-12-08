@@ -69,7 +69,8 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - Blank pages count in page numbers and the page count but are not rendered, and page markers appear when more than one page has content.
 - A section's break type says how that section starts, so the break between two sections follows the type of the section after it.
 - An odd-page or even-page section break inserts one blank page when the page that would start the section shows a number of the other parity, and that blank page counts in numbering and the page count but is not rendered.
-- Parity follows the displayed page number, so the page numbering restart of the section that starts decides it, and the blank page then takes the restart number.
+- Parity follows the displayed page number, so the page numbering restart of the section that starts decides it.
+- The blank page belongs to the previous section, continuing its numbering and counting in its section page count, and a restart applies only to the first real page of the new section.
 - A section that sets `chapStyle` to a heading level from one to six shows its `PAGE` fields as the chapter, the separator, and the page number, where `chapSep` picks a hyphen, period, colon, em dash, or en dash and anything else is a hyphen.
 - The chapter of a page is the list label of the first numbered heading of that level on the page, or of the latest one before the page, and a page with none shows only its number.
 - A chapter label drops its trailing periods and is cut to 64 characters, so page numbers stay bounded.
