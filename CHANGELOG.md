@@ -8,6 +8,10 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 - Small caps, from `w:smallCaps`, render as `<span style="font-variant: small-caps">`, and `w:caps` wins over them.
 
+### Fixed
+
+- Run formatting from a paragraph style and from the document defaults now applies to the runs of the paragraph, and a character style toggles bold, italic, strikethrough, caps, and small caps against the paragraph style instead of only adding to it. Headings, titles, quotes, and code lines take no emphasis from their paragraph style.
+
 ## 0.1.0
 
 ### Added

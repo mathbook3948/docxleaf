@@ -9,6 +9,12 @@ fn styles(body: &str) -> Styles {
     Styles::parse(tree.root())
 }
 
+fn run(styles: &Styles, id: &str) -> TextStyle {
+    styles
+        .paragraph_run(None, &Role::Body)
+        .apply(&styles.character(Some(id)))
+}
+
 fn paragraph_style(id: &str, name: &str, extra: &str) -> String {
     format!(
         r#"<w:style w:type="paragraph" w:styleId="{id}"><w:name w:val="{name}"/>{extra}</w:style>"#
@@ -92,7 +98,7 @@ fn based_on_cycle_terminates() {
 fn unknown_style_gives_default_facts() {
     let s = styles("");
     assert_eq!(s.paragraph("Nope"), ParagraphFacts::default());
-    assert_eq!(s.run("Nope"), TextStyle::default());
+    assert_eq!(run(&s, "Nope"), TextStyle::default());
 }
 
 #[test]
@@ -141,7 +147,7 @@ fn run_toggles() {
         <w:style w:type="character" w:styleId="Child"><w:basedOn w:val="Base"/><w:rPr><w:b w:val="0"/><w:strike/></w:rPr></w:style>"#,
     );
     assert_eq!(
-        s.run("Base"),
+        run(&s, "Base"),
         TextStyle {
             bold: true,
             italic: true,
@@ -150,7 +156,7 @@ fn run_toggles() {
         }
     );
     assert_eq!(
-        s.run("Child"),
+        run(&s, "Child"),
         TextStyle {
             bold: false,
             italic: true,
@@ -165,7 +171,7 @@ fn double_strike_counts_as_strike() {
     let s = styles(
         r#"<w:style w:type="character" w:styleId="D"><w:rPr><w:dstrike/></w:rPr></w:style>"#,
     );
-    assert!(s.run("D").strike);
+    assert!(run(&s, "D").strike);
 }
 
 #[test]
@@ -218,11 +224,11 @@ fn vertical_alignment_and_caps_resolve_through_based_on() {
         <w:style w:type="character" w:styleId="B"><w:basedOn w:val="A"/><w:rPr><w:caps w:val="0"/></w:rPr></w:style>
         <w:style w:type="character" w:styleId="C"><w:basedOn w:val="B"/><w:rPr><w:vertAlign w:val="baseline"/></w:rPr></w:style>"#,
     );
-    assert_eq!(s.run("A").vertical, Vertical::Subscript);
-    assert!(s.run("A").caps);
-    assert_eq!(s.run("B").vertical, Vertical::Subscript);
-    assert!(!s.run("B").caps);
-    assert_eq!(s.run("C").vertical, Vertical::Baseline);
+    assert_eq!(run(&s, "A").vertical, Vertical::Subscript);
+    assert!(run(&s, "A").caps);
+    assert_eq!(run(&s, "B").vertical, Vertical::Subscript);
+    assert!(!run(&s, "B").caps);
+    assert_eq!(run(&s, "C").vertical, Vertical::Baseline);
 }
 
 #[test]
@@ -274,9 +280,9 @@ fn code_runs_come_from_known_names_not_any_word_code() {
         character_style("H", "HTML Code", ""),
         character_style("P", "Postal Code", ""),
     ));
-    assert!(s.run("V").code);
-    assert!(s.run("H").code);
-    assert!(!s.run("P").code);
+    assert!(run(&s, "V").code);
+    assert!(run(&s, "H").code);
+    assert!(!run(&s, "P").code);
 }
 
 #[test]
@@ -299,8 +305,8 @@ fn a_monospace_style_font_is_code_unless_it_is_the_document_font() {
     ));
     assert!(s.paragraph("Listing").code);
     assert!(s.paragraph("Kid").code);
-    assert!(s.run("Term").code);
-    assert!(!s.run("Script").code);
+    assert!(run(&s, "Term").code);
+    assert!(!run(&s, "Script").code);
     assert!(s.is_code_font("Consolas"));
     assert!(s.is_code_font("D2Coding"));
     assert!(s.is_code_font("NanumGothicCoding"));
@@ -348,9 +354,9 @@ fn a_theme_font_hides_the_named_font() {
             r#"<w:rPr><w:rFonts w:hAnsiTheme="minorHAnsi" w:ascii="Consolas"/></w:rPr>"#
         ),
     ));
-    assert!(!s.run("A").code);
-    assert!(!s.run("H").code);
-    assert!(s.run("B").code);
+    assert!(!run(&s, "A").code);
+    assert!(!run(&s, "H").code);
+    assert!(run(&s, "B").code);
 }
 
 #[test]
@@ -362,11 +368,11 @@ fn underline_resolves_through_based_on_and_a_link_style_never_underlines() {
         <w:style w:type="character" w:styleId="Link1"><w:name w:val="Hyperlink"/><w:rPr><w:u w:val="single"/></w:rPr></w:style>
         <w:style w:type="character" w:styleId="Link2"><w:basedOn w:val="Link1"/><w:rPr><w:u w:val="single"/></w:rPr></w:style>"#,
     );
-    assert!(s.run("A").underline);
-    assert!(s.run("B").underline);
-    assert!(!s.run("C").underline);
-    assert!(!s.run("Link1").underline);
-    assert!(!s.run("Link2").underline);
+    assert!(run(&s, "A").underline);
+    assert!(run(&s, "B").underline);
+    assert!(!run(&s, "C").underline);
+    assert!(!run(&s, "Link1").underline);
+    assert!(!run(&s, "Link2").underline);
     assert!(s.is_link_style("Link2"));
     assert!(s.is_link_style("Hyperlink"));
     assert!(!s.is_link_style("A"));
