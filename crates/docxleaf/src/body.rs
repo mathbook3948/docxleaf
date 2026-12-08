@@ -772,6 +772,19 @@ impl<'e> Reader<'_, 'e> {
                     _ => content.push(&mut self.fields, Piece::Inline(Inline::LineBreak)),
                 },
                 (Ns::W, "cr") => content.push(&mut self.fields, Piece::Inline(Inline::LineBreak)),
+                (Ns::W, "ruby") => {
+                    let part_text =
+                        |name: &str| element.child(Ns::W, name).map(run_text).unwrap_or_default();
+                    let (base, reading) = (part_text("rubyBase"), part_text("rt"));
+                    if reading.trim().is_empty() {
+                        content.text(&mut self.fields, &base, style);
+                    } else if !base.is_empty() {
+                        content.push(
+                            &mut self.fields,
+                            Piece::Inline(Inline::Ruby { base, reading }),
+                        );
+                    }
+                }
                 (Ns::W, "lastRenderedPageBreak") => {
                     content.push(&mut self.fields, Piece::PageBreak);
                 }
@@ -1265,6 +1278,7 @@ fn has_text(inlines: &[Inline]) -> bool {
         | Inline::CommentRef(_)
         | Inline::Page(_)
         | Inline::Math { .. }
+        | Inline::Ruby { .. }
         | Inline::Image { .. } => true,
         Inline::LineBreak | Inline::Anchor(_) => false,
     })
@@ -1320,6 +1334,16 @@ fn empty_cell(columns: u32) -> Cell {
         columns,
         rows: 1,
     }
+}
+
+fn run_text(container: &Element) -> String {
+    let mut text = String::new();
+    for run in wrapped(container, "r") {
+        for part in run.elements().filter(|part| part.is(Ns::W, "t")) {
+            text.push_str(&part.text());
+        }
+    }
+    symbols::without_private_use(text)
 }
 
 fn is_drop_cap(properties: Option<&Element>) -> bool {

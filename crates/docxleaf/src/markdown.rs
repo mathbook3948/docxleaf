@@ -1010,6 +1010,7 @@ fn raw_text(inlines: &[Inline], out: &mut String) {
             }
             Inline::LineBreak => out.push('\n'),
             Inline::Anchor(_) => {}
+            Inline::Ruby { base, .. } => out.push_str(base),
             Inline::NoteRef(index) => out.push_str(&format!("[^{}]", index.saturating_add(1))),
             Inline::CommentRef(index) => {
                 out.push_str(&format!("[^c{}]", index.saturating_add(1)));
@@ -1049,6 +1050,15 @@ fn flatten(inlines: &[Inline], context: Context, in_link: bool, pieces: &mut Vec
         match inline {
             Inline::Text { text, style } => push_text(text, *style, pieces),
             Inline::LineBreak => pieces.push(Piece::Break),
+            Inline::Ruby { base, reading } => {
+                let in_table = context.mode == Mode::Cell;
+                let flat = |text: &str| escape(&text.replace(['\r', '\n'], " "), in_table, false);
+                pieces.push(Piece::Atom(format!(
+                    "<ruby>{}<rt>{}</rt></ruby>",
+                    flat(base),
+                    flat(reading)
+                )));
+            }
             Inline::Anchor(name) => pieces.push(Piece::Atom(format!("<a id=\"{name}\"></a>"))),
             Inline::NoteRef(index) => {
                 pieces.push(Piece::Atom(format!("[^{}]", index.saturating_add(1))));

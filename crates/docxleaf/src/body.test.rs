@@ -2223,3 +2223,24 @@ fn a_chart_in_a_header_is_read() {
         .unwrap();
     assert_eq!(table.rows.len(), 2);
 }
+
+#[test]
+fn ruby_text_shows_its_reading_guide() {
+    let ruby = |base: &str, reading: &str| {
+        format!(
+            r#"<w:r><w:ruby><w:rubyPr><w:hps w:val="11"/></w:rubyPr><w:rt><w:r><w:t>{reading}</w:t></w:r></w:rt><w:rubyBase><w:r><w:t>{base}</w:t></w:r></w:rubyBase></w:ruby></w:r>"#
+        )
+    };
+    let body = format!(
+        "<w:p>{}{}{}</w:p><w:tbl><w:tr><w:tc><w:p>{}</w:p></w:tc></w:tr></w:tbl>",
+        ruby("東京", "とうきょう"),
+        ruby("に", ""),
+        ruby("&lt;x&gt;", "*"),
+        ruby("a|b", "c"),
+    );
+
+    assert_eq!(
+        markdown(&body),
+        "<ruby>東京<rt>とうきょう</rt></ruby>に<ruby>\\<x\\><rt>\\*</rt></ruby>\n\n| <ruby>a\\|b<rt>c</rt></ruby> |\n| --- |\n"
+    );
+}
