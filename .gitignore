@@ -4,3 +4,6 @@
 /bench/.venv/
 /bench/inputs/
 /bench/work/
+/bench/.venv-docling/
+/bench/tools/
+__pycache__/

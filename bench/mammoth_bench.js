@@ -3,9 +3,12 @@ const mammoth = require("mammoth");
 
 const [mode, file, runsArg] = process.argv.slice(2);
 
+async function markdown(buffer) {
+  return (await mammoth.convertToMarkdown({ buffer })).value;
+}
+
 async function convert(buffer) {
-  const result = await mammoth.convertToMarkdown({ buffer });
-  return Buffer.byteLength(result.value);
+  return Buffer.byteLength(await markdown(buffer));
 }
 
 function median(sorted) {
@@ -23,7 +26,9 @@ function peak() {
 async function main() {
   if (mode === "noop") return peak();
   const buffer = fs.readFileSync(file);
-  if (mode === "once") {
+  if (mode === "convert") {
+    process.stdout.write(await markdown(buffer));
+  } else if (mode === "once") {
     await convert(buffer);
     peak();
   } else if (mode === "time") {
@@ -45,7 +50,7 @@ async function main() {
       }),
     );
   } else {
-    console.error("usage: mammoth_bench.js time <file.docx> <runs> | once <file.docx> | noop");
+    console.error("usage: mammoth_bench.js time <file.docx> <runs> | once <file.docx> | convert <file.docx> | noop");
     process.exit(2);
   }
 }

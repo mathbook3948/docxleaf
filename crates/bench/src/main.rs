@@ -51,6 +51,15 @@ fn run(arguments: &[String]) -> Result<Option<String>, String> {
     let failed = |error: docxleaf::Error| error.to_string();
     match arguments {
         [mode] if mode == "noop" => Ok(peak()),
+        [mode, path] if mode == "convert" => {
+            let markdown = docxleaf::to_markdown(&read(path)?).map_err(failed)?;
+            Ok(Some(markdown))
+        }
+        [mode, flag, path] if mode == "convert" && flag == "--embed-images" => {
+            let options = docxleaf::Options::default().embed_images(true);
+            let markdown = docxleaf::to_markdown_with(&read(path)?, &options).map_err(failed)?;
+            Ok(Some(markdown))
+        }
         [mode, path] if mode == "once" => {
             convert(&read(path)?).map_err(failed)?;
             Ok(peak())
@@ -63,7 +72,7 @@ fn run(arguments: &[String]) -> Result<Option<String>, String> {
                 .ok_or("runs must be a positive integer")?;
             time(&read(path)?, runs).map(Some).map_err(failed)
         }
-        _ => Err("usage: docxleaf-bench time <file.docx> <runs> | once <file.docx> | noop".into()),
+        _ => Err("usage: docxleaf-bench time <file.docx> <runs> | once <file.docx> | convert [--embed-images] <file.docx> | noop".into()),
     }
 }
 
