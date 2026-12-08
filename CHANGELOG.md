@@ -16,7 +16,7 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ### Changed
 
-- Each paragraph style is resolved once per document instead of once per paragraph, so a document with deep style chains converts about three times faster.
+- Each paragraph style is resolved once per document instead of once per paragraph. A document of 80,000 paragraphs whose style is based on 64 others converts in about a third of the time, and documents with shallow styles convert as before.
 
 ## 0.1.0
 
