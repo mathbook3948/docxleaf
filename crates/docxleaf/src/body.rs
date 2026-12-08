@@ -32,6 +32,7 @@ use crate::package::Part;
 use crate::package::PartKind;
 use crate::styles::NumberingRef;
 use crate::styles::Styles;
+use crate::styles::font_of;
 use crate::styles::toggle_is_on;
 use crate::styles::vertical_of;
 use crate::xml::Element;
@@ -678,6 +679,9 @@ impl<'e> Reader<'_, 'e> {
         }
         if let Some(element) = properties.child(Ns::W, "vertAlign") {
             style.vertical = vertical_of(element.attribute(Ns::W, "val"));
+        }
+        if let Some(font) = font_of(properties) {
+            style.code = style.code || self.styles.is_code_font(&font);
         }
         style
     }
