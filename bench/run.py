@@ -16,8 +16,6 @@ import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import quality
-
 BENCH = Path(__file__).resolve().parent
 ROOT = BENCH.parent
 VENV = BENCH / ".venv"
@@ -30,6 +28,7 @@ RESULTS = BENCH / "results.md"
 BIN = "Scripts" if os.name == "nt" else "bin"
 PYTHON = VENV / BIN / "python"
 PYTHON_DOCLING = VENV_DOCLING / BIN / "python"
+SPAWN = BENCH / "spawn.py"
 RUST_BINARY = ROOT / "target" / "release" / "docxleaf-bench"
 PANDOC_VERSION = "3.8.2"
 PANDOC_ARCHIVE = f"pandoc-{PANDOC_VERSION}-linux-amd64.tar.gz"
@@ -49,6 +48,7 @@ class Tool:
     version: str
     command: list
     in_process: bool = True
+    images: object = None
     note: str = ""
     skipped: str = ""
     extra: dict = field(default_factory=dict)
@@ -57,6 +57,11 @@ class Tool:
         if self.in_process:
             return [*self.command, "convert", str(path)]
         return [*self.command, str(path)]
+
+    def image_command(self, path, media):
+        if self.images is None:
+            return self.convert_command(path)
+        return self.images(str(path), media)
 
 
 def run(command, **options):
@@ -110,10 +115,15 @@ def prepare_docling():
         return f"docling did not install ({error})"
 
 
-def prepare():
+def bootstrap():
     if not PYTHON.exists():
         run([sys.executable, "-m", "venv", str(VENV)])
     pip_install(PYTHON, BENCH / "requirements.txt")
+    if Path(sys.prefix).resolve() != VENV.resolve():
+        os.execv(str(PYTHON), [str(PYTHON), *sys.argv])
+
+
+def prepare():
     if not (BENCH / "node_modules").exists():
         run(["npm", "ci", "--no-audit", "--no-fund"], cwd=BENCH)
     run(["cargo", "build", "--release", "-p", "bench"], cwd=ROOT)
@@ -135,12 +145,15 @@ def build_tools(pandoc, docling_problem):
     mammoth = json.loads((BENCH / "node_modules/mammoth/package.json").read_text())["version"]
     script = str(BENCH / "python_bench.py")
 
-    def python_tool(name, package, python=PYTHON, **options):
+    def python_tool(name, package, python=PYTHON, keeps_images=True, **options):
+        command = [str(python), script, name]
+        images = (
+            (lambda path, media: [*command, "convert-images", path, media])
+            if keeps_images
+            else None
+        )
         return Tool(
-            name,
-            package_version(python, package),
-            [str(python), script, name],
-            **options,
+            name, package_version(python, package), command, images=images, **options
         )
 
     tools = [
@@ -157,6 +170,9 @@ def build_tools(pandoc, docling_problem):
                 first.split()[-1],
                 [str(pandoc_path), "-f", "docx", "-t", "gfm"],
                 in_process=False,
+                images=lambda path, media: [
+                    str(pandoc_path), "-f", "docx", "-t", "gfm", f"--extract-media={media}", path
+                ],
                 note=pandoc_problem,
             )
         )
@@ -164,6 +180,7 @@ def build_tools(pandoc, docling_problem):
         python_tool(
             "python-docx",
             "python-docx",
+            keeps_images=False,
             note="plain-text baseline written for this benchmark, not a converter",
         )
     )
@@ -220,27 +237,9 @@ def measure_speed(tool, path):
     return runs, whole_process_runs(tool.command, path, runs)
 
 
-def status_peak_kib(pid):
-    try:
-        with open(f"/proc/{pid}/status") as status:
-            for line in status:
-                if line.startswith("VmHWM:"):
-                    return int(line.split()[1])
-    except OSError:
-        pass
-    return None
-
-
-def sampled_peak_rss_mib(command):
-    child = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    peak = 0
-    while child.poll() is None:
-        sample = status_peak_kib(child.pid)
-        if sample is not None:
-            peak = max(peak, sample)
-    if child.returncode != 0:
-        raise RuntimeError(f"{command} failed")
-    return peak / 1024
+def launched_peak_rss_mib(command):
+    output = capture([sys.executable, "-S", "-E", str(SPAWN), *command], timeout=PROCESS_TIMEOUT)
+    return json.loads(output.splitlines()[-1])["peak_rss_kib"] / 1024
 
 
 def reported_peak_rss_mib(command):
@@ -260,15 +259,19 @@ def reported_peak_rss_mib(command):
 
 
 def median_peak_rss_mib(command, reports_itself):
-    if reports_itself or not Path("/proc/self/status").exists():
-        measure = reported_peak_rss_mib
-    else:
-        measure = sampled_peak_rss_mib
+    measure = reported_peak_rss_mib if reports_itself else launched_peak_rss_mib
     return statistics.median(measure(command) for _ in range(MEMORY_SAMPLES))
 
 
+def launcher_floor_mib():
+    true = shutil.which("true")
+    if true is None:
+        return 0.0
+    return median_peak_rss_mib([true], False)
+
+
 def whole_process_ms(tool, path):
-    command = [*tool.command, "once", str(path)] if tool.in_process else [*tool.command, str(path)]
+    command = tool.convert_command(path)
     samples = []
     for _ in range(COLD_SAMPLES):
         start = time.perf_counter()
@@ -313,6 +316,9 @@ def machine_header(tools):
     return [*lines, ""]
 
 
+NOT_COMPARABLE = "n/a (whole process only)"
+
+
 def format_speed(median, baseline):
     if median == baseline:
         return "1.0 x (baseline)"
@@ -330,43 +336,73 @@ def input_section(name, path, tools):
         rows.append((tool, runs, result, rss, whole))
         print(f"{name} {tool.name}: {result['median_ms']:.1f} ms over {runs} runs", file=sys.stderr)
     baseline = rows[0][2]["median_ms"]
+    baseline_whole = rows[0][4]
     lines = [
         f"## {name}.docx ({path.stat().st_size / 1024:.0f} KiB)",
         "",
         "| Tool | Version | Timing | Median ms | Speed vs docxleaf | Min ms | Runs "
-        "| Whole process ms | Peak RSS MiB | Output KiB |",
-        "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| Whole process ms | Whole process vs docxleaf | Peak RSS MiB | Output KiB |",
+        "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for tool, runs, result, rss, whole in rows:
         timing = "in process" if tool.in_process else "whole process"
+        speed = format_speed(result["median_ms"], baseline) if tool.in_process else NOT_COMPARABLE
         lines.append(
             f"| {tool.name} | {tool.version} | {timing} | {result['median_ms']:.1f} "
-            f"| {format_speed(result['median_ms'], baseline)} | {result['min_ms']:.1f} "
-            f"| {runs} | {whole:.0f} | {rss:.1f} | {result['output_bytes'] / 1024:.1f} |"
+            f"| {speed} | {result['min_ms']:.1f} "
+            f"| {runs} | {whole:.0f} | {format_speed(whole, baseline_whole)} "
+            f"| {rss:.1f} | {result['output_bytes'] / 1024:.1f} |"
         )
     return [*lines, ""]
 
 
-def baseline_section(tools):
+def baseline_section(tools, floor):
     lines = [
         "## Runtime start without converting",
         "",
         "Peak RSS of a process that starts the runtime and loads the library, then exits. "
-        "For pandoc it is `pandoc --version`.",
+        "For pandoc it is `pandoc --version`. A value marked `at most` is at the launcher "
+        "floor, so the real peak is that or lower.",
         "",
         "| Tool | Peak RSS MiB |",
         "| --- | ---: |",
     ]
     for tool in tools:
         command = [*tool.command, "noop"] if tool.in_process else [tool.command[0], "--version"]
-        lines.append(f"| {tool.name} | {median_peak_rss_mib(command, tool.in_process):.1f} |")
+        value = median_peak_rss_mib(command, tool.in_process)
+        shown = f"at most {floor:.1f}" if not tool.in_process and value <= floor * 1.02 else f"{value:.1f}"
+        lines.append(f"| {tool.name} | {shown} |")
     return [*lines, ""]
 
 
-def convert_markdown(tool, path):
-    result = subprocess.run(
-        tool.convert_command(path), capture_output=True, timeout=PROCESS_TIMEOUT
-    )
+def launcher_check(tools, floor):
+    lines = [
+        "## Pandoc memory method check",
+        "",
+        "Pandoc cannot report its own peak, so its memory comes from a small launcher, "
+        "`bench/spawn.py`, that starts the process and reads the child's `ru_maxrss` from "
+        "`wait4`. Every other tool reports its own `VmHWM`. To check the launcher, each tool "
+        "below is measured both ways on `small.docx`, and the two should agree once the "
+        "launcher floor is allowed for.",
+        "",
+        f"The launcher floor, the peak it reports for `true`, is {floor:.1f} MiB.",
+        "",
+        "| Tool | Self-reported MiB | Through the launcher MiB |",
+        "| --- | ---: | ---: |",
+    ]
+    path = INPUTS / "small.docx"
+    for tool in tools:
+        if not tool.in_process or tool.name not in ("mammoth.js", "markitdown", "docling"):
+            continue
+        command = [*tool.command, "once", str(path)]
+        own = median_peak_rss_mib(command, True)
+        launched = median_peak_rss_mib(command, False)
+        lines.append(f"| {tool.name} | {own:.1f} | {launched:.1f} |")
+    return [*lines, ""]
+
+
+def run_in(command, cwd):
+    result = subprocess.run(command, capture_output=True, timeout=PROCESS_TIMEOUT, cwd=cwd)
     return result.stdout.decode("utf-8", errors="replace"), result.returncode == 0
 
 
@@ -382,39 +418,66 @@ def quality_section(tools):
     results = {}
     broken = []
     for tool in tools:
-        outputs = {}
+        docs = {}
+        folder = WORK / "quality" / tool.name
         for feature in quality.FEATURES:
-            path = QUALITY_INPUTS / f"{quality.slug(feature.name)}.docx"
-            markdown, ok = convert_markdown(tool, path)
+            name = quality.slug(feature.name)
+            path = QUALITY_INPUTS / f"{name}.docx"
+            folder.mkdir(parents=True, exist_ok=True)
+            media = f"{name}-media"
+            if feature.keeps_images:
+                if (folder / media).exists():
+                    shutil.rmtree(folder / media)
+                command = tool.image_command(path, media)
+            else:
+                command = tool.convert_command(path)
+            markdown, ok = run_in(command, folder)
             if not ok:
                 broken.append((tool.name, feature.name))
-            outputs[feature.name] = markdown
-            saved = WORK / "quality" / tool.name / f"{quality.slug(feature.name)}.md"
-            saved.parent.mkdir(parents=True, exist_ok=True)
-            saved.write_text(markdown)
-        results[tool.name] = quality.score(outputs)
+            (folder / f"{name}.md").write_text(markdown)
+            docs[feature.name] = quality.Doc(
+                markdown, base=folder if feature.keeps_images else None,
+                media=folder / media if feature.keeps_images else None,
+            )
+        results[tool.name] = quality.score(docs)
         print(f"quality {tool.name} done", file=sys.stderr)
     names = [tool.name for tool in tools]
     matrix = [
         "## Output quality",
         "",
-        f"Pass means every check for the feature passed on that tool's Markdown. "
-        f"A fail with a count shows how many of the feature's checks passed.",
+        "Each tool's Markdown is parsed with markdown-it-py (CommonMark with tables, "
+        "strikethrough, footnotes, and HTML on), and the checks read the parsed tree. "
+        "Pass means every check for the feature passed. A fail with a count shows how many "
+        "of the feature's checks passed. The origin column names the list a feature came from.",
         "",
-        "| Feature | " + " | ".join(names) + " |",
-        "| --- | " + " | ".join("---" for _ in names) + " |",
+        "| Feature | Origin | " + " | ".join(names) + " |",
+        "| --- | --- | " + " | ".join("---" for _ in names) + " |",
     ]
+    own = [f for f in quality.FEATURES if f.origin == quality.FEATURES[0].origin]
     totals = {name: 0 for name in names}
+    own_totals = {name: 0 for name in names}
     for feature in quality.FEATURES:
         cells = []
         for name in names:
             checks = results[name][feature.name]
             passed = sum(1 for _, ok in checks if ok)
             totals[name] += passed == len(checks)
+            own_totals[name] += passed == len(checks) and feature in own
             cells.append(cell(passed, len(checks)))
-        matrix.append(f"| {feature.name} | " + " | ".join(cells) + " |")
+        matrix.append(f"| {feature.name} | {feature.origin} | " + " | ".join(cells) + " |")
+    other = len(quality.FEATURES) - len(own)
     matrix.append(
-        "| **Features passed** | "
+        f"| **Docxleaf's own list** | | "
+        + " | ".join(f"**{own_totals[name]} of {len(own)}**" for name in names)
+        + " |"
+    )
+    matrix.append(
+        "| **Other tools' lists and the specification** | | "
+        + " | ".join(f"**{totals[name] - own_totals[name]} of {other}**" for name in names)
+        + " |"
+    )
+    matrix.append(
+        "| **All features** | | "
         + " | ".join(f"**{totals[name]} of {len(quality.FEATURES)}**" for name in names)
         + " |"
     )
@@ -439,20 +502,24 @@ def caveats(tools):
     lines = [
         "## Caveats",
         "",
-        "- Pandoc has no in-process loop, so its speed is whole-process wall time of "
-        "`pandoc -f docx -t gfm`, with process start, file read, and output write included. "
-        "Every table also lists whole-process time for the other tools, one conversion per fresh process.",
-        "- Pandoc's peak memory is the largest `VmHWM` read from `/proc` while the process "
-        "runs, sampled as fast as possible, because it cannot report its own.",
+        "- Pandoc has no in-process loop, so its in-process speed ratio is not shown. Its "
+        "median is the wall time of whole `pandoc -f docx -t gfm` processes. The "
+        "whole process column runs every tool the same way, one fresh process that reads the "
+        "file, converts once, and writes the Markdown to a pipe, and it is the like-for-like "
+        "column.",
+        "- Pandoc's peak memory is the `ru_maxrss` that a small launcher reads from `wait4` "
+        "after starting it, because pandoc cannot report its own. The launcher is a Python "
+        "process, and its own peak is a floor under every value it reports.",
         "- The python-docx row is a plain-text reader written for this benchmark. It is a "
         "baseline for the cost of parsing the file, not a converter.",
         "- docx2python is used with its own text output, which is plain text.",
         "- markitdown converts DOCX through mammoth for Python internally.",
         "- mammoth.js marks its Markdown output as deprecated and recommends its HTML output.",
         "- The tools keep different things, so output sizes differ.",
-        "- Quality checks score what each tool writes by default and accept any valid Markdown "
-        "for a feature. Tracked changes are scored as accepted, so inserted text must be "
-        "present and deleted text absent.",
+        "- Quality checks parse what each tool writes with default options and accept any valid "
+        "Markdown or HTML for a feature. The one exception is the embedded image feature, "
+        "which runs each tool with its own documented way of keeping pictures. Tracked changes "
+        "are scored as accepted, so inserted text must be present and deleted text absent.",
     ]
     for tool in tools:
         if tool.skipped:
@@ -470,7 +537,9 @@ def main():
     lines = machine_header(tools)
     for name in INPUT_NAMES:
         lines += input_section(name, INPUTS / f"{name}.docx", active)
-    lines += baseline_section(active)
+    floor = launcher_floor_mib()
+    lines += baseline_section(active, floor)
+    lines += launcher_check(active, floor)
     lines += quality_section(active)
     lines += caveats(tools)
     text = "\n".join(lines)
@@ -481,4 +550,7 @@ def main():
 if __name__ == "__main__":
     if shutil.which("node") is None or shutil.which("npm") is None:
         sys.exit("node and npm are required")
+    bootstrap()
+    import quality
+
     main()

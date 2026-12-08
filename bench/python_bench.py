@@ -1,12 +1,13 @@
 import io
 import json
+import os
 import statistics
 import sys
 import time
 
 USAGE = (
     "usage: python_bench.py <tool> time <file.docx> <runs> | once <file.docx> "
-    "| convert <file.docx> | noop"
+    "| convert <file.docx> | convert-images <file.docx> <directory> | noop"
 )
 TOOLS = ("markitdown", "python-docx", "docx2python", "docling")
 
@@ -15,8 +16,8 @@ def markitdown_converter():
     from markitdown import MarkItDown
 
     converter = MarkItDown()
-    return lambda data: converter.convert_stream(
-        io.BytesIO(data), file_extension=".docx"
+    return lambda data, media=None: converter.convert_stream(
+        io.BytesIO(data), file_extension=".docx", keep_data_uris=media is not None
     ).markdown
 
 
@@ -39,14 +40,14 @@ def python_docx_converter():
                 for row in Table(child, document).rows:
                     yield "\t".join(cell.text for cell in row.cells)
 
-    return lambda data: "\n\n".join(lines(Document(io.BytesIO(data))))
+    return lambda data, media=None: "\n\n".join(lines(Document(io.BytesIO(data))))
 
 
 def docx2python_converter():
     from docx2python import docx2python
 
-    def convert(data):
-        with docx2python(io.BytesIO(data)) as result:
+    def convert(data, media=None):
+        with docx2python(io.BytesIO(data), image_folder=media) as result:
             return result.text
 
     return convert
@@ -55,11 +56,19 @@ def docx2python_converter():
 def docling_converter():
     from docling.datamodel.base_models import DocumentStream
     from docling.document_converter import DocumentConverter
+    from docling_core.types.doc import ImageRefMode
 
     converter = DocumentConverter()
-    return lambda data: converter.convert(
-        DocumentStream(name="input.docx", stream=io.BytesIO(data))
-    ).document.export_to_markdown()
+
+    def convert(data, media=None):
+        document = converter.convert(
+            DocumentStream(name="input.docx", stream=io.BytesIO(data))
+        ).document
+        if media is None:
+            return document.export_to_markdown()
+        return document.export_to_markdown(image_mode=ImageRefMode.EMBEDDED)
+
+    return convert
 
 
 CONVERTERS = {
@@ -90,7 +99,8 @@ def main(args):
         CONVERTERS[tool]()
         peak()
         return 0
-    if mode not in ("once", "time", "convert") or len(rest) != (2 if mode == "time" else 1):
+    arity = {"time": 2, "convert-images": 2}.get(mode, 1)
+    if mode not in ("once", "time", "convert", "convert-images") or len(rest) != arity:
         print(USAGE, file=sys.stderr)
         return 2
     convert = CONVERTERS[tool]()
@@ -98,6 +108,10 @@ def main(args):
         data = file.read()
     if mode == "convert":
         sys.stdout.buffer.write(convert(data).encode())
+        return 0
+    if mode == "convert-images":
+        os.makedirs(rest[1], exist_ok=True)
+        sys.stdout.buffer.write(convert(data, rest[1]).encode())
         return 0
     if mode == "once":
         convert(data)
