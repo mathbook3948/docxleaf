@@ -4,7 +4,7 @@ Each `.docx` here is a test file of another DOCX library, copied unchanged under
 
 After a change to the output, write the `.md` again with `cargo run --example to_markdown -- <file>.docx > <file>.md` and review the difference by hand.
 
-`sweep.sh` clones every library below at its commit and reads every `.docx` in it, failing on a panic or a run past ten seconds.
+`sweep.sh` clones every library below at its commit and reads every `.docx` in it, failing on a panic or a run past ten seconds. The `corpus` workflow runs it in CI.
 
 ## Libraries
 
