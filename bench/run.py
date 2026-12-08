@@ -228,7 +228,26 @@ def measure_speed(tool, path):
     return runs, timed(tool.command, path, runs)
 
 
+def evict_from_page_cache(command):
+    """Drop the executable's cached pages so every sample starts from the same state.
+
+    A launched process's peak counts the mapped file pages of its binary, and how many get
+    mapped depends on how the file sits in the page cache. Pandoc is a 160 MiB binary, and
+    right after a long sequential read or write of it the same conversion reports about 50 MiB
+    more than when its pages are loaded on demand.
+    """
+    path = shutil.which(command[0])
+    if path is None or not hasattr(os, "posix_fadvise"):
+        return
+    descriptor = os.open(path, os.O_RDONLY)
+    try:
+        os.posix_fadvise(descriptor, 0, 0, os.POSIX_FADV_DONTNEED)
+    finally:
+        os.close(descriptor)
+
+
 def launched_peak_rss_mib(command):
+    evict_from_page_cache(command)
     output = capture([sys.executable, "-S", "-E", str(SPAWN), *command], timeout=PROCESS_TIMEOUT)
     return json.loads(output.splitlines()[-1])["peak_rss_kib"] / 1024
 
@@ -538,6 +557,10 @@ def caveats(tools):
         "- Pandoc's peak memory is the `ru_maxrss` that a small launcher reads from `wait4` "
         "after starting it, because pandoc cannot report its own. The launcher is a Python "
         "process, and its own peak is a floor under every value it reports.",
+        "- Pandoc's launcher peak counts the mapped pages of its 160 MiB binary, and how many are "
+        "mapped depends on how that file sits in the page cache: a sample right after a long sequential "
+        "read of the binary reads about 50 MiB higher on every input. The launcher therefore drops the "
+        "binary from the page cache before every sample, so each one starts from the same state.",
         "- Docling's launcher peak is about 110 MiB above its own report, because its resident "
         "set grows during interpreter shutdown. See the method check above.",
         "- The python-docx row is a plain-text reader written for this benchmark. It is a "

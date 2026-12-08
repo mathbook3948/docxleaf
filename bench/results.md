@@ -27,7 +27,7 @@ Tool versions:
 | docxleaf | 0.0.1 | 4.4 | 1.0 x (baseline) | 4.2 | 419 | 6 | 1.0 x (baseline) | 3.7 | 1.4 |
 | mammoth.js | 1.13.1 | 36.5 | 8.3 x slower | 33.0 | 35 | 157 | 24.4 x slower | 76.6 | 1.3 |
 | markitdown | 0.1.10 | 121.0 | 27.5 x slower | 98.1 | 16 | 421 | 65.5 x slower | 107.8 | 1.4 |
-| pandoc | 3.8.2 | n/a (whole process only) | n/a (whole process only) | n/a | n/a | 93 | 14.5 x slower | 168.3 | 1.5 |
+| pandoc | 3.8.2 | n/a (whole process only) | n/a (whole process only) | n/a | n/a | 93 | 14.5 x slower | 120.0 | 1.5 |
 | python-docx | 1.2.0 | 7.5 | 1.7 x slower | 7.1 | 216 | 90 | 14.0 x slower | 32.3 | 1.3 |
 | docx2python | 3.7.2 | 4.4 | 1.0 x slower | 4.1 | 456 | 63 | 9.9 x slower | 24.3 | 1.3 |
 | docling | 2.156.0 | 17.7 | 4.0 x slower | 16.5 | 114 | 3443 | 535.5 x slower | 663.2 | 1.5 |
@@ -39,7 +39,7 @@ Tool versions:
 | docxleaf | 0.0.1 | 42.5 | 1.0 x (baseline) | 40.7 | 48 | 50 | 1.0 x (baseline) | 11.6 | 588.8 |
 | mammoth.js | 1.13.1 | 504.6 | 11.9 x slower | 466.9 | 5 | 664 | 13.3 x slower | 247.0 | 577.2 |
 | markitdown | 0.1.10 | 2934.6 | 69.0 x slower | 2857.5 | 5 | 3614 | 72.3 x slower | 173.1 | 583.4 |
-| pandoc | 3.8.2 | n/a (whole process only) | n/a (whole process only) | n/a | n/a | 1816 | 36.3 x slower | 293.3 | 584.3 |
+| pandoc | 3.8.2 | n/a (whole process only) | n/a (whole process only) | n/a | n/a | 1816 | 36.3 x slower | 241.0 | 584.3 |
 | python-docx | 1.2.0 | 1335.7 | 31.4 x slower | 1301.3 | 5 | 1437 | 28.7 x slower | 50.7 | 553.3 |
 | docx2python | 3.7.2 | 1928.9 | 45.4 x slower | 1831.2 | 5 | 1975 | 39.5 x slower | 77.2 | 559.1 |
 | docling | 2.156.0 | 3530.7 | 83.0 x slower | 3108.7 | 5 | 6783 | 135.6 x slower | 724.7 | 654.8 |
@@ -51,7 +51,7 @@ Tool versions:
 | docxleaf | 0.0.1 | 132.2 | 1.0 x (baseline) | 130.2 | 15 | 152 | 1.0 x (baseline) | 38.5 | 786.2 |
 | mammoth.js | 1.13.1 | 2161.2 | 16.3 x slower | 1958.0 | 5 | 2067 | 13.6 x slower | 916.5 | 717.8 |
 | markitdown | 0.1.10 | 13889.8 | 105.0 x slower | 13329.0 | 5 | 14970 | 98.6 x slower | 391.5 | 791.3 |
-| pandoc | 3.8.2 | n/a (whole process only) | n/a (whole process only) | n/a | n/a | 4807 | 31.7 x slower | 573.2 | 784.6 |
+| pandoc | 3.8.2 | n/a (whole process only) | n/a (whole process only) | n/a | n/a | 4807 | 31.7 x slower | 522.7 | 784.6 |
 | python-docx | 1.2.0 | 1741.4 | 13.2 x slower | 1725.3 | 5 | 1882 | 12.4 x slower | 103.1 | 676.6 |
 | docx2python | 3.7.2 | 9914.6 | 75.0 x slower | 9325.6 | 5 | 9792 | 64.5 x slower | 246.0 | 717.6 |
 | docling | 2.156.0 | 6941.7 | 52.5 x slower | 6766.9 | 5 | 10298 | 67.9 x slower | 796.6 | 1238.1 |
@@ -65,7 +65,7 @@ Peak RSS of a process that starts the runtime and loads the library, then exits.
 | docxleaf | 2.2 |
 | mammoth.js | 47.5 |
 | markitdown | 91.6 |
-| pandoc | 46.8 |
+| pandoc | at most 12.2 |
 | python-docx | 26.3 |
 | docx2python | 23.2 |
 | docling | 657.4 |
@@ -214,6 +214,7 @@ Each tool's Markdown is parsed with markdown-it-py (CommonMark with tables, stri
 
 - Pandoc has no in-process loop, so its in-process cells are not shown. Its one speed figure is the whole process median of 10 runs after one untimed run. The whole process column runs every tool the same way, one fresh process that reads the file, converts once, and writes the Markdown to a pipe, and it is the like-for-like column.
 - Pandoc's peak memory is the `ru_maxrss` that a small launcher reads from `wait4` after starting it, because pandoc cannot report its own. The launcher is a Python process, and its own peak is a floor under every value it reports.
+- Pandoc's launcher peak counts the mapped pages of its 160 MiB binary, and how many are mapped depends on how that file sits in the page cache: a sample right after a long sequential read of the binary reads about 50 MiB higher on every input. The launcher therefore drops the binary from the page cache before every sample, so each one starts from the same state.
 - Docling's launcher peak is about 110 MiB above its own report, because its resident set grows during interpreter shutdown. See the method check above.
 - The python-docx row is a plain-text reader written for this benchmark. It is a baseline for the cost of parsing the file, not a converter.
 - docx2python is used with its own text output, which is plain text.

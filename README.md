@@ -97,14 +97,14 @@ The last three rows are the like-for-like comparison. Every tool runs as a fresh
 
 | Input | docxleaf | mammoth.js | markitdown | pandoc | docx2python | docling |
 | --- | --- | --- | --- | --- | --- | --- |
-| One page | 4.4 ms, 3.7 MiB | 8.3 x slower, 77 MiB | 28 x slower, 108 MiB | n/a (whole process only), 168 MiB | 1.0 x slower, 24 MiB | 4.0 x slower, 663 MiB |
-| 300-page report | 42.5 ms, 11.6 MiB | 12 x slower, 247 MiB | 69 x slower, 173 MiB | n/a (whole process only), 293 MiB | 45 x slower, 77 MiB | 83 x slower, 725 MiB |
-| 200 tables | 132.2 ms, 38.5 MiB | 16 x slower, 917 MiB | 105 x slower, 392 MiB | n/a (whole process only), 573 MiB | 75 x slower, 246 MiB | 53 x slower, 797 MiB |
+| One page | 4.4 ms, 3.7 MiB | 8.3 x slower, 77 MiB | 28 x slower, 108 MiB | n/a (whole process only), 120 MiB | 1.0 x slower, 24 MiB | 4.0 x slower, 663 MiB |
+| 300-page report | 42.5 ms, 11.6 MiB | 12 x slower, 247 MiB | 69 x slower, 173 MiB | n/a (whole process only), 241 MiB | 45 x slower, 77 MiB | 83 x slower, 725 MiB |
+| 200 tables | 132.2 ms, 38.5 MiB | 16 x slower, 917 MiB | 105 x slower, 392 MiB | n/a (whole process only), 523 MiB | 75 x slower, 246 MiB | 53 x slower, 797 MiB |
 | One page, a fresh process | 6 ms | 157 ms, 24 x slower | 421 ms, 66 x slower | 93 ms, 15 x slower | 63 ms, 9.9 x slower | 3443 ms, 536 x slower |
 | 300-page report, a fresh process | 50 ms | 664 ms, 13 x slower | 3614 ms, 72 x slower | 1816 ms, 36 x slower | 1975 ms, 40 x slower | 6783 ms, 136 x slower |
 | 200 tables, a fresh process | 152 ms | 2067 ms, 14 x slower | 14970 ms, 99 x slower | 4807 ms, 32 x slower | 9792 ms, 65 x slower | 10298 ms, 68 x slower |
 
-Pandoc's memory comes from a small launcher that starts it and reads the child's peak from `wait4`, because pandoc cannot report its own. The launcher itself peaks near 12 MiB, which is a floor under every value, and a check on three other tools shows the launcher agreeing with their own reports for two of them. Docling differs by about 110 MiB, because its resident set grows during interpreter shutdown, after it reports its own peak. The results also list a python-docx plain-text reader as a baseline for the cost of parsing alone.
+Pandoc's memory comes from a small launcher that starts it and reads the child's peak from `wait4`, because pandoc cannot report its own. The launcher itself peaks near 12 MiB, which is a floor under every value, and it drops the pandoc binary from the page cache before each sample so every sample starts from the same state, and a check on three other tools shows the launcher agreeing with their own reports for two of them. Docling differs by about 110 MiB, because its resident set grows during interpreter shutdown, after it reports its own peak. The results also list a python-docx plain-text reader as a baseline for the cost of parsing alone.
 
 Speed and memory say nothing about whether the Markdown is right, so the same run converts a set of small files, one per feature, each with a known right answer, and checks each tool's output. Each output is parsed with markdown-it-py as CommonMark with tables, strikethrough, footnotes, and HTML, and the checks read the parsed result, so a bullet indented one space under another counts as a sibling, a heading inside a code fence is code, and `4.` repeated reads as 4, 5, 6, as it does in any Markdown reader. A check accepts any valid Markdown or HTML for the feature, and a feature passes only when all its checks do.
 
