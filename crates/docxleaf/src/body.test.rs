@@ -1512,6 +1512,243 @@ fn a_symbol_for_a_control_character_shows_nothing() {
     assert_eq!(markdown(body), "a\tb\n");
 }
 
+const FORMAT_STYLES: &str = r#"<w:style w:type="character" w:styleId="Raised"><w:name w:val="Raised"/><w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style><w:style w:type="character" w:styleId="RaisedKid"><w:name w:val="Raised Kid"/><w:basedOn w:val="Raised"/></w:style><w:style w:type="character" w:styleId="Flat"><w:name w:val="Flat"/><w:basedOn w:val="Raised"/><w:rPr><w:vertAlign w:val="baseline"/></w:rPr></w:style><w:style w:type="character" w:styleId="Loud"><w:name w:val="Loud"/><w:rPr><w:caps/></w:rPr></w:style><w:style w:type="character" w:styleId="CodeChar"><w:name w:val="Code Char"/></w:style><w:style w:type="character" w:styleId="Decoder"><w:name w:val="Decoder"/></w:style><w:style w:type="character" w:styleId="HtmlCode"><w:name w:val="HTML Code"/></w:style><w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="quote"/></w:style><w:style w:type="paragraph" w:styleId="Sharp"><w:name w:val="Intense Quote"/><w:basedOn w:val="Quote"/></w:style><w:style w:type="paragraph" w:styleId="QuoteHead"><w:name w:val="Quote Head"/><w:basedOn w:val="Quote"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr></w:style><w:style w:type="paragraph" w:styleId="Code"><w:name w:val="Code"/></w:style><w:style w:type="paragraph" w:styleId="Source"><w:name w:val="Source Code"/></w:style><w:style w:type="paragraph" w:styleId="Pre"><w:name w:val="HTML Preformatted"/></w:style><w:style w:type="paragraph" w:styleId="PreKid"><w:name w:val="Listing"/><w:basedOn w:val="Pre"/></w:style><w:style w:type="paragraph" w:styleId="Encoder"><w:name w:val="Encoder"/></w:style>"#;
+
+fn formatted(body: &str) -> String {
+    markdown_with(body, &[("styles", FORMAT_STYLES)])
+}
+
+fn run(properties: &str, text: &str) -> String {
+    format!(r#"<w:r><w:rPr>{properties}</w:rPr><w:t xml:space="preserve">{text}</w:t></w:r>"#)
+}
+
+fn styled_paragraph(style: &str, content: &str) -> String {
+    format!(r#"<w:p><w:pPr><w:pStyle w:val="{style}"/></w:pPr>{content}</w:p>"#)
+}
+
+#[test]
+fn superscript_and_subscript_wrap_the_text() {
+    let body = format!(
+        "<w:p>{}{}{}{}</w:p>",
+        run("", "H"),
+        run(r#"<w:vertAlign w:val="subscript"/>"#, "2"),
+        run("", "O x"),
+        run(r#"<w:vertAlign w:val="superscript"/>"#, "2"),
+    );
+
+    assert_eq!(markdown(&body), "H<sub>2</sub>O x<sup>2</sup>\n");
+}
+
+#[test]
+fn superscript_nests_inside_bold_italic_and_strike() {
+    let body = format!(
+        "<w:p>{}</w:p>",
+        run(
+            r#"<w:b/><w:i/><w:strike/><w:vertAlign w:val="superscript"/>"#,
+            "n"
+        )
+    );
+
+    assert_eq!(markdown(&body), "~~***<sup>n</sup>***~~\n");
+}
+
+#[test]
+fn vertical_alignment_follows_the_character_style_chain() {
+    let body = format!(
+        "<w:p>{}{}{}{}</w:p>",
+        run(r#"<w:rStyle w:val="Raised"/>"#, "a"),
+        run(r#"<w:rStyle w:val="RaisedKid"/>"#, "b"),
+        run(r#"<w:rStyle w:val="Flat"/>"#, "c"),
+        run(
+            r#"<w:rStyle w:val="Raised"/><w:vertAlign w:val="subscript"/>"#,
+            "d"
+        ),
+    );
+
+    assert_eq!(formatted(&body), "<sup>ab</sup>c<sub>d</sub>\n");
+}
+
+#[test]
+fn baseline_and_unknown_alignment_turn_it_off() {
+    let body = format!(
+        "<w:p>{}{}{}</w:p>",
+        run(r#"<w:vertAlign w:val="baseline"/>"#, "a"),
+        run(r#"<w:vertAlign w:val="sideways"/>"#, "b"),
+        run(
+            r#"<w:rStyle w:val="Raised"/><w:vertAlign w:val="baseline"/>"#,
+            "c"
+        ),
+    );
+
+    assert_eq!(formatted(&body), "abc\n");
+}
+
+#[test]
+fn alignment_shows_in_headings_cells_and_links() {
+    let heading = format!(
+        r#"<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr>{}</w:p>"#,
+        run(r#"<w:vertAlign w:val="superscript"/>"#, "1st")
+    );
+    let cell = format!(
+        "<w:tbl><w:tr><w:tc><w:p>{}</w:p></w:tc></w:tr></w:tbl>",
+        run(r#"<w:vertAlign w:val="subscript"/>"#, "i")
+    );
+    let link = format!(
+        r##"<w:p><w:hyperlink w:anchor="top">{}</w:hyperlink></w:p>"##,
+        run(r#"<w:vertAlign w:val="superscript"/>"#, "up")
+    );
+
+    let text = markdown_with(&(heading + &cell + &link), &[("styles", STYLES)]);
+
+    assert!(text.starts_with("# <sup>1st</sup>\n"), "{text}");
+    assert!(text.contains("<sub>i</sub>"), "{text}");
+    assert!(text.contains("[<sup>up</sup>](#top)"), "{text}");
+}
+
+#[test]
+fn caps_show_upper_case_text_and_small_caps_change_nothing() {
+    let body = format!(
+        "<w:p>{}{}{}{}</w:p>",
+        run("<w:caps/>", "straße "),
+        run("<w:smallCaps/>", "small "),
+        run(r#"<w:rStyle w:val="Loud"/>"#, "loud "),
+        run(r#"<w:rStyle w:val="Loud"/><w:caps w:val="0"/>"#, "quiet"),
+    );
+
+    assert_eq!(formatted(&body), "STRASSE small LOUD quiet\n");
+}
+
+#[test]
+fn caps_inside_a_link_are_upper_case() {
+    let body = format!(
+        r##"<w:p><w:hyperlink w:anchor="here">{}</w:hyperlink></w:p>"##,
+        run("<w:caps/>", "see here")
+    );
+
+    assert_eq!(markdown(&body), "[SEE HERE](#here)\n");
+}
+
+#[test]
+fn quote_paragraphs_become_one_block_quote() {
+    let body = styled_paragraph("Quote", &run("", "first"))
+        + &styled_paragraph("Sharp", &run("", "second"))
+        + &p("after");
+
+    assert_eq!(formatted(&body), "> first\n>\n> second\n\nafter\n");
+}
+
+#[test]
+fn a_quote_keeps_its_line_breaks() {
+    let body = styled_paragraph(
+        "Quote",
+        &format!("{}<w:r><w:br/></w:r>{}", run("", "one"), run("", "two")),
+    );
+
+    assert_eq!(formatted(&body), "> one\\\n> two\n");
+}
+
+#[test]
+fn a_quote_style_does_not_make_a_heading_or_list_item_a_quote() {
+    let body = styled_paragraph("QuoteHead", &run("", "head"))
+        + r#"<w:p><w:pPr><w:pStyle w:val="Quote"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>item</w:t></w:r></w:p>"#;
+
+    let text = markdown_with(
+        &body,
+        &[("styles", FORMAT_STYLES), ("numbering", NUMBERING)],
+    );
+
+    assert_eq!(text, "# head\n\n- item\n");
+}
+
+#[test]
+fn a_code_character_style_makes_a_code_span() {
+    let body = format!(
+        "<w:p>{}{}{}{}</w:p>",
+        run("", "call "),
+        run(r#"<w:rStyle w:val="CodeChar"/>"#, "a_b"),
+        run(r#"<w:rStyle w:val="HtmlCode"/><w:b/>"#, "*()"),
+        run(r#"<w:rStyle w:val="Decoder"/>"#, " plain"),
+    );
+
+    assert_eq!(formatted(&body), "call `a_b*()` plain\n");
+}
+
+#[test]
+fn a_code_span_uses_a_longer_backtick_run_than_its_text() {
+    let body = format!(
+        "<w:p>{}{}</w:p>",
+        run(r#"<w:rStyle w:val="CodeChar"/>"#, "a``b`c"),
+        run(r#"<w:rStyle w:val="CodeChar"/>"#, " `"),
+    );
+
+    assert_eq!(formatted(&body), "``` a``b`c ` ```\n");
+}
+
+#[test]
+fn consecutive_code_paragraphs_form_one_fenced_block() {
+    let body = p("before")
+        + &styled_paragraph("Code", &run("<w:b/>", "let a = 1;"))
+        + &styled_paragraph("Source", &run("", "\tb ~ *c* | $d"))
+        + &styled_paragraph("PreKid", "")
+        + &styled_paragraph("Pre", &run("", "end"))
+        + &p("after");
+
+    assert_eq!(
+        formatted(&body),
+        "before\n\n```\nlet a = 1;\n\tb ~ *c* | $d\n\nend\n```\n\nafter\n"
+    );
+}
+
+#[test]
+fn a_code_block_holding_three_backticks_gets_a_longer_fence() {
+    let body = styled_paragraph("Code", &run("", "```rust"))
+        + &styled_paragraph("Code", &run("", "x"))
+        + &styled_paragraph("Code", &run("", "```"));
+
+    assert_eq!(formatted(&body), "````\n```rust\nx\n```\n````\n");
+}
+
+#[test]
+fn a_code_line_break_stays_inside_the_block() {
+    let body = styled_paragraph(
+        "Code",
+        &format!("{}<w:r><w:br/></w:r>{}", run("", "a"), run("", "b")),
+    );
+
+    assert_eq!(formatted(&body), "```\na\nb\n```\n");
+}
+
+#[test]
+fn a_run_font_set_directly_decides_code_over_its_style() {
+    let body = format!(
+        "<w:p>{}{}{}{}</w:p>",
+        run("", "run "),
+        run(
+            r#"<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/>"#,
+            "ls -la"
+        ),
+        run(r#"<w:rFonts w:ascii="Georgia"/>"#, " now"),
+        run(
+            r#"<w:rStyle w:val="CodeChar"/><w:rFonts w:ascii="Georgia"/>"#,
+            " plain",
+        ),
+    );
+
+    assert_eq!(formatted(&body), "run `ls -la` now plain\n");
+}
+
+#[test]
+fn a_style_without_the_word_code_is_not_code() {
+    let body = styled_paragraph("Encoder", &run("", "plain"));
+
+    assert_eq!(formatted(&body), "plain\n");
+}
+
+#[test]
+fn dollar_signs_are_escaped_in_text() {
+    assert_eq!(markdown(&p("$5 and $6")), "\\$5 and \\$6\n");
+}
+
 #[test]
 fn list_depth_follows_the_level_when_indentation_is_the_same() {
     let numbering = r#"<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:pPr><w:ind w:start="0" w:hanging="0"/></w:pPr></w:lvl><w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/><w:lvlText w:val="%2)"/><w:pPr><w:ind w:start="0" w:hanging="0"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>"#;

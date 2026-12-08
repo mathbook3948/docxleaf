@@ -53,6 +53,10 @@ pub(crate) enum Role {
     Body,
     /// The document's title, from the `Title` style.
     Title,
+    /// A block quotation, from the `Quote` or `Intense Quote` style.
+    Quote,
+    /// A line of code, from a code or preformatted style.
+    Code,
     /// A heading of level 1 to 6, from `Heading 1` down.
     Heading(u8),
     /// An item of a list, at a depth that counts from 0.
@@ -184,6 +188,24 @@ pub(crate) struct TextStyle {
     pub(crate) italic: bool,
     /// Struck through.
     pub(crate) strike: bool,
+    /// Raised or lowered.
+    pub(crate) vertical: Vertical,
+    /// Shown in capital letters. The reader turns the text to capitals and clears this.
+    pub(crate) caps: bool,
+    /// Inline code.
+    pub(crate) code: bool,
+}
+
+/// Where a run sits relative to the baseline.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) enum Vertical {
+    /// On the baseline.
+    #[default]
+    Baseline,
+    /// Raised.
+    Superscript,
+    /// Lowered.
+    Subscript,
 }
 
 /// A footnote or endnote.

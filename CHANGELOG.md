@@ -6,6 +6,7 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ### Added
 
+- Superscript and subscript render as `<sup>` and `<sub>`, all-caps text reads in capitals, quote styles render as block quotes, and code styles render as code spans and fenced code blocks.
 - Page numbers follow each section's number format and restarts and a field's own format switch, `SECTIONPAGES` shows the pages of its section, and text watermarks and WordArt show their text.
 - A list label in the `numberInDash` format reads `- N -`.
 - Headers and footers appear at the top and bottom of every page, chosen per section, first page, and even page as Word chooses them, and `PAGE` and `NUMPAGES` fields show live page numbers.

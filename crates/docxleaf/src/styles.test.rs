@@ -145,7 +145,8 @@ fn run_toggles() {
         TextStyle {
             bold: true,
             italic: true,
-            strike: false
+            strike: false,
+            ..TextStyle::default()
         }
     );
     assert_eq!(
@@ -153,7 +154,8 @@ fn run_toggles() {
         TextStyle {
             bold: false,
             italic: true,
-            strike: true
+            strike: true,
+            ..TextStyle::default()
         }
     );
 }
@@ -203,4 +205,146 @@ fn numbering_style_num_id_follows_based_on() {
     assert_eq!(s.numbering_style_num_id("Sub"), Some("3"));
     assert_eq!(s.numbering_style_num_id("P"), None);
     assert_eq!(s.numbering_style_num_id("Missing"), None);
+}
+
+#[test]
+fn vertical_alignment_and_caps_resolve_through_based_on() {
+    let s = styles(
+        r#"<w:style w:type="character" w:styleId="A"><w:rPr><w:vertAlign w:val="subscript"/><w:caps/></w:rPr></w:style>
+        <w:style w:type="character" w:styleId="B"><w:basedOn w:val="A"/><w:rPr><w:caps w:val="0"/></w:rPr></w:style>
+        <w:style w:type="character" w:styleId="C"><w:basedOn w:val="B"/><w:rPr><w:vertAlign w:val="baseline"/></w:rPr></w:style>"#,
+    );
+    assert_eq!(s.run("A").vertical, Vertical::Subscript);
+    assert!(s.run("A").caps);
+    assert_eq!(s.run("B").vertical, Vertical::Subscript);
+    assert!(!s.run("B").caps);
+    assert_eq!(s.run("C").vertical, Vertical::Baseline);
+}
+
+#[test]
+fn code_and_quote_names_are_found_along_the_chain() {
+    let s = styles(&format!(
+        "{}{}{}{}{}{}",
+        paragraph_style("Q", "Intense QUOTE", ""),
+        r#"<w:style w:type="paragraph" w:styleId="K"><w:name w:val="Kid"/><w:basedOn w:val="Q"/></w:style>"#,
+        paragraph_style("S", "Source Code", ""),
+        paragraph_style("P", "html preformatted", ""),
+        paragraph_style("N", "Decoder", ""),
+        paragraph_style("Z", "Zip Code", ""),
+    ));
+    assert!(s.paragraph("Q").quote);
+    assert!(s.paragraph("K").quote);
+    assert!(s.paragraph("S").code);
+    assert!(s.paragraph("P").code);
+    assert!(!s.paragraph("N").code);
+    assert!(!s.paragraph("N").quote);
+    assert!(!s.paragraph("Z").code);
+}
+
+#[test]
+fn quote_styles_of_other_writers_are_quotes() {
+    let s = styles(&format!(
+        "{}{}{}{}",
+        paragraph_style("B", "Block Quotation", ""),
+        paragraph_style("Q", "Quotations", ""),
+        paragraph_style("T", "Block Text", ""),
+        paragraph_style("N", "Quoted Price", ""),
+    ));
+    assert!(s.paragraph("B").quote);
+    assert!(s.paragraph("Q").quote);
+    assert!(s.paragraph("T").quote);
+    assert!(!s.paragraph("N").quote);
+}
+
+fn character_style(id: &str, name: &str, extra: &str) -> String {
+    format!(
+        r#"<w:style w:type="character" w:styleId="{id}"><w:name w:val="{name}"/>{extra}</w:style>"#
+    )
+}
+
+#[test]
+fn code_runs_come_from_known_names_not_any_word_code() {
+    let s = styles(&format!(
+        "{}{}{}",
+        character_style("V", "Verbatim Char", ""),
+        character_style("H", "HTML Code", ""),
+        character_style("P", "Postal Code", ""),
+    ));
+    assert!(s.run("V").code);
+    assert!(s.run("H").code);
+    assert!(!s.run("P").code);
+}
+
+#[test]
+fn a_monospace_style_font_is_code_unless_it_is_the_document_font() {
+    let mono = r#"<w:rPr><w:rFonts w:ascii="Courier New" w:hAnsi="Courier New"/></w:rPr>"#;
+    let s = styles(&format!(
+        "{}{}{}{}",
+        paragraph_style("Listing", "Listing", mono),
+        character_style(
+            "Term",
+            "Term",
+            r#"<w:rPr><w:rFonts w:hAnsi="DejaVu Sans Mono"/></w:rPr>"#
+        ),
+        character_style(
+            "Script",
+            "Script",
+            r#"<w:rPr><w:rFonts w:ascii="Monotype Corsiva"/></w:rPr>"#
+        ),
+        r#"<w:style w:type="paragraph" w:styleId="Kid"><w:name w:val="Kid"/><w:basedOn w:val="Listing"/></w:style>"#,
+    ));
+    assert!(s.paragraph("Listing").code);
+    assert!(s.paragraph("Kid").code);
+    assert!(s.run("Term").code);
+    assert!(!s.run("Script").code);
+    assert!(s.is_code_font("Consolas"));
+    assert!(s.is_code_font("D2Coding"));
+    assert!(s.is_code_font("NanumGothicCoding"));
+    assert!(!s.is_code_font("GulimChe"));
+    assert!(!s.is_code_font("Calibri"));
+
+    let screenplay = styles(&format!(
+        "{}{}",
+        r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:rFonts w:ascii="Courier New"/></w:rPr></w:style>"#,
+        paragraph_style("Action", "Action", mono),
+    ));
+    assert!(!screenplay.paragraph("Normal").code);
+    assert!(!screenplay.paragraph("Action").code);
+    assert!(!screenplay.is_code_font("courier new"));
+    assert!(screenplay.is_code_font("Consolas"));
+}
+
+#[test]
+fn the_document_default_font_counts_when_normal_sets_none() {
+    let s = styles(
+        r#"<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Consolas"/></w:rPr></w:rPrDefault></w:docDefaults>
+        <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>"#,
+    );
+    assert!(!s.is_code_font("Consolas"));
+    assert!(s.is_code_font("Menlo"));
+}
+
+#[test]
+fn a_theme_font_hides_the_named_font() {
+    let s = styles(&format!(
+        "{}{}{}",
+        character_style(
+            "A",
+            "A",
+            r#"<w:rPr><w:rFonts w:asciiTheme="minorHAnsi" w:ascii="Courier New"/></w:rPr>"#
+        ),
+        character_style(
+            "H",
+            "H",
+            r#"<w:rPr><w:rFonts w:hAnsiTheme="minorHAnsi" w:hAnsi="Courier New"/></w:rPr>"#
+        ),
+        character_style(
+            "B",
+            "B",
+            r#"<w:rPr><w:rFonts w:hAnsiTheme="minorHAnsi" w:ascii="Consolas"/></w:rPr>"#
+        ),
+    ));
+    assert!(!s.run("A").code);
+    assert!(!s.run("H").code);
+    assert!(s.run("B").code);
 }

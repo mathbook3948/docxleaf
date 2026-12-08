@@ -22,6 +22,7 @@ use crate::model::Section;
 use crate::model::Slots;
 use crate::model::Table;
 use crate::model::TextStyle;
+use crate::model::Vertical;
 use crate::numbering::Counters;
 use crate::numbering::Numbering;
 use crate::numbering::left_indent;
@@ -30,7 +31,9 @@ use crate::package::Part;
 use crate::package::PartKind;
 use crate::styles::NumberingRef;
 use crate::styles::Styles;
+use crate::styles::font_of;
 use crate::styles::toggle_is_on;
+use crate::styles::vertical_of;
 use crate::xml::Element;
 use crate::xml::Node;
 use crate::xml::Ns;
@@ -450,15 +453,19 @@ impl Content {
     }
 
     fn text(&mut self, fields: &mut [Field], text: &str, style: TextStyle) {
-        if !text.is_empty() {
-            self.push(
-                fields,
-                Piece::Inline(Inline::Text {
-                    text: text.to_string(),
-                    style,
-                }),
-            );
+        if text.is_empty() {
+            return;
         }
+        let text = if style.caps {
+            text.to_uppercase()
+        } else {
+            text.to_string()
+        };
+        let style = TextStyle {
+            caps: false,
+            ..style
+        };
+        self.push(fields, Piece::Inline(Inline::Text { text, style }));
     }
 }
 
@@ -531,6 +538,13 @@ impl<'e> Reader<'_, 'e> {
             .and_then(|level| level.trim().parse::<u8>().ok())
             .map(|level| (level < 9).then(|| Role::Heading(level.saturating_add(1).min(6))));
         let heading = direct_heading.unwrap_or(style.heading);
+        let plain = if style.code {
+            Role::Code
+        } else if style.quote {
+            Role::Quote
+        } else {
+            Role::Body
+        };
         let numbering = direct_numbering(properties, style.numbering);
         let marker = numbering.and_then(|reference| {
             self.counters
@@ -559,7 +573,7 @@ impl<'e> Reader<'_, 'e> {
             }
             (heading, _) => {
                 self.open_lists.clear();
-                heading.unwrap_or(Role::Body)
+                heading.unwrap_or(plain)
             }
         }
     }
@@ -675,6 +689,15 @@ impl<'e> Reader<'_, 'e> {
         match (toggle("strike"), toggle("dstrike")) {
             (None, None) => {}
             (single, double) => style.strike = single == Some(true) || double == Some(true),
+        }
+        if let Some(caps) = toggle("caps") {
+            style.caps = caps;
+        }
+        if let Some(element) = properties.child(Ns::W, "vertAlign") {
+            style.vertical = vertical_of(element.attribute(Ns::W, "val"));
+        }
+        if let Some(font) = font_of(properties) {
+            style.code = self.styles.is_code_font(&font);
         }
         style
     }
@@ -1437,6 +1460,13 @@ fn merge(inherited: TextStyle, run_style: TextStyle) -> TextStyle {
         bold: inherited.bold || run_style.bold,
         italic: inherited.italic || run_style.italic,
         strike: inherited.strike || run_style.strike,
+        vertical: if run_style.vertical == Vertical::Baseline {
+            inherited.vertical
+        } else {
+            run_style.vertical
+        },
+        caps: inherited.caps || run_style.caps,
+        code: inherited.code || run_style.code,
     }
 }
 

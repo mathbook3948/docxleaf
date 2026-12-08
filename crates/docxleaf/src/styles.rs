@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use crate::model::Role;
 use crate::model::TextStyle;
+use crate::model::Vertical;
 use crate::xml::Element;
 use crate::xml::Ns;
 
@@ -10,12 +11,15 @@ const MAX_CHAIN: usize = 64;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Styles {
     by_id: HashMap<String, StyleDef>,
+    base_font: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ParagraphFacts {
     pub(crate) heading: Option<Role>,
     pub(crate) numbering: Option<NumberingRef>,
+    pub(crate) quote: bool,
+    pub(crate) code: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,6 +39,9 @@ struct StyleDef {
     bold: Option<bool>,
     italic: Option<bool>,
     strike: Option<bool>,
+    caps: Option<bool>,
+    vertical: Option<Vertical>,
+    font: Option<String>,
 }
 
 pub(crate) fn toggle_is_on(element: &Element) -> bool {
@@ -73,6 +80,11 @@ impl StyleDef {
         if let Some(run) = style.child(Ns::W, "rPr") {
             def.bold = run.child(Ns::W, "b").map(toggle_is_on);
             def.italic = run.child(Ns::W, "i").map(toggle_is_on);
+            def.caps = run.child(Ns::W, "caps").map(toggle_is_on);
+            def.vertical = run
+                .child(Ns::W, "vertAlign")
+                .map(|element| vertical_of(element.attribute(Ns::W, "val")));
+            def.font = font_of(run);
             let single = run.child(Ns::W, "strike").map(toggle_is_on);
             let double = run.child(Ns::W, "dstrike").map(toggle_is_on);
             def.strike = match (single, double) {
@@ -95,6 +107,102 @@ impl StyleDef {
             _ => None,
         }
     }
+}
+
+pub(crate) fn vertical_of(value: Option<&str>) -> Vertical {
+    match value.map(str::trim) {
+        Some("superscript") => Vertical::Superscript,
+        Some("subscript") => Vertical::Subscript,
+        _ => Vertical::Baseline,
+    }
+}
+
+pub(crate) fn font_of(properties: &Element) -> Option<String> {
+    let fonts = properties.child(Ns::W, "rFonts")?;
+    if fonts.attribute(Ns::W, "asciiTheme").is_some() {
+        return None;
+    }
+    let ascii = fonts.attribute(Ns::W, "ascii");
+    let themed = fonts.attribute(Ns::W, "hAnsiTheme").is_some();
+    ascii
+        .or_else(|| (!themed).then(|| fonts.attribute(Ns::W, "hAnsi")).flatten())
+        .map(str::trim)
+        .filter(|font| !font.is_empty())
+        .map(str::to_string)
+}
+
+fn is_monospace(font: &str) -> bool {
+    font.split(|character: char| !character.is_alphanumeric())
+        .map(str::to_lowercase)
+        .any(|word| {
+            word.ends_with("mono")
+                || word.ends_with("coding")
+                || MONOSPACE_WORDS.contains(&word.as_str())
+        })
+}
+
+const MONOSPACE_WORDS: [&str; 14] = [
+    "monospace",
+    "monospaced",
+    "courier",
+    "consolas",
+    "menlo",
+    "monaco",
+    "console",
+    "typewriter",
+    "inconsolata",
+    "code",
+    "hack",
+    "fixedsys",
+    "terminal",
+    "cousine",
+];
+
+const CODE_PARAGRAPH_NAMES: [&str; 6] = [
+    "html preformatted",
+    "preformatted text",
+    "source code",
+    "code",
+    "code block",
+    "macro text",
+];
+
+const CODE_RUN_NAMES: [&str; 10] = [
+    "html code",
+    "html keyboard",
+    "html typewriter",
+    "html sample",
+    "source text",
+    "verbatim char",
+    "code",
+    "code char",
+    "inline code",
+    "macro text char",
+];
+
+fn is_named(name: &str, names: &[&str]) -> bool {
+    let lowered = name.trim().to_lowercase();
+    names.contains(&lowered.as_str())
+}
+
+const QUOTE_NAMES: [&str; 5] = [
+    "quote",
+    "intense quote",
+    "block text",
+    "block quotation",
+    "quotations",
+];
+
+fn is_quote_name(name: &str) -> bool {
+    is_named(name, &QUOTE_NAMES)
+}
+
+fn is_code_paragraph_name(name: &str) -> bool {
+    is_named(name, &CODE_PARAGRAPH_NAMES)
+}
+
+fn is_code_run_name(name: &str) -> bool {
+    is_named(name, &CODE_RUN_NAMES)
 }
 
 fn heading_of_name(name: &str) -> Option<Role> {
@@ -120,7 +228,49 @@ impl Styles {
             def.numbering_kind = style.attribute(Ns::W, "type") == Some("numbering");
             by_id.entry(id.to_string()).or_insert(def);
         }
-        Self { by_id }
+        let mut styles = Self {
+            by_id,
+            base_font: None,
+        };
+        let default_font = root
+            .child(Ns::W, "docDefaults")
+            .and_then(|defaults| defaults.child(Ns::W, "rPrDefault"))
+            .and_then(|default| default.child(Ns::W, "rPr"))
+            .and_then(font_of);
+        let normal_font = root
+            .elements()
+            .find(|style| {
+                style.is(Ns::W, "style")
+                    && style.attribute(Ns::W, "type") == Some("paragraph")
+                    && style
+                        .attribute(Ns::W, "default")
+                        .is_some_and(|value| matches!(value, "1" | "true" | "on"))
+            })
+            .and_then(|style| style.attribute(Ns::W, "styleId"))
+            .and_then(|id| styles.font_of_chain(id));
+        styles.base_font = normal_font.or(default_font);
+        styles
+    }
+
+    fn font_of_chain(&self, style_id: &str) -> Option<String> {
+        self.chain(style_id)
+            .into_iter()
+            .find_map(|def| def.font.clone())
+    }
+
+    pub(crate) fn is_code_font(&self, font: &str) -> bool {
+        is_monospace(font)
+            && !self
+                .base_font
+                .as_deref()
+                .is_some_and(|base| base.eq_ignore_ascii_case(font))
+    }
+
+    fn has_code_font(&self, chain: &[&StyleDef]) -> bool {
+        chain
+            .iter()
+            .find_map(|def| def.font.as_deref())
+            .is_some_and(|font| self.is_code_font(font))
     }
 
     fn chain(&self, style_id: &str) -> Vec<&StyleDef> {
@@ -157,7 +307,17 @@ impl Styles {
                     level: def.num_level.unwrap_or(0),
                 })
             });
-        ParagraphFacts { heading, numbering }
+        let named = |test: fn(&str) -> bool| {
+            chain
+                .iter()
+                .any(|def| def.name.as_deref().is_some_and(test))
+        };
+        ParagraphFacts {
+            heading,
+            numbering,
+            quote: named(is_quote_name),
+            code: named(is_code_paragraph_name) || self.has_code_font(&chain),
+        }
     }
 
     pub(crate) fn run(&self, style_id: &str) -> TextStyle {
@@ -166,6 +326,15 @@ impl Styles {
             bold: chain.iter().find_map(|def| def.bold).unwrap_or(false),
             italic: chain.iter().find_map(|def| def.italic).unwrap_or(false),
             strike: chain.iter().find_map(|def| def.strike).unwrap_or(false),
+            vertical: chain
+                .iter()
+                .find_map(|def| def.vertical)
+                .unwrap_or_default(),
+            caps: chain.iter().find_map(|def| def.caps).unwrap_or(false),
+            code: chain
+                .iter()
+                .any(|def| def.name.as_deref().is_some_and(is_code_run_name))
+                || self.has_code_font(&chain),
         }
     }
 
