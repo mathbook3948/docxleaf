@@ -5,7 +5,7 @@ fn accepts_conventional_subjects() {
     for subject in [
         "fix: drop a stale key",
         "fix(table): drop an empty row",
-        "refactor(query-plan)!: rename the planner",
+        "refactor(numbering)!: rename the label reader",
         "docs(changelog): record a fix",
         "chore(deps): bump quick-xml from 0.42.0 to 0.43.0",
     ] {
