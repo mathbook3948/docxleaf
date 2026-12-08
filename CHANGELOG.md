@@ -4,6 +4,10 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ## Unreleased
 
+### Fixed
+
+- A document whose styles, numbering, settings, notes, comments, headers, footers, or relationships parts are damaged now reads instead of failing as a whole, as Word reads it. A part that cannot be read is treated as absent, the styles and relationships before the damage are kept, and relationships in the wrong namespace are read. Only a damaged main document part is still an error.
+
 ## 0.1.1
 
 ### Added

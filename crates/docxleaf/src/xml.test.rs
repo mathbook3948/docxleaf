@@ -325,3 +325,50 @@ fn a_name_is_stored_once_and_found_again() {
     assert_eq!(tree.name_of(second), "r");
     assert_eq!(tree.name_text, "pr");
 }
+
+#[test]
+fn a_prefix_keeps_the_children_that_closed_before_the_error() {
+    let text = r#"<a><b>1</b><c><d>cut"#;
+    let limits = Limits::default();
+    let tree = parse_prefix(text.as_bytes(), &limits, &mut TreeBudget::new(&limits)).unwrap();
+    let names: Vec<&str> = tree.root().elements().map(Element::name).collect();
+
+    assert_eq!(names, ["b"]);
+    assert_eq!(parse_str(text).unwrap_err().kind(), ErrorKind::BadXml);
+}
+
+#[test]
+fn a_prefix_of_a_part_cut_inside_its_root_start_tag_is_an_error() {
+    let limits = Limits::default();
+
+    assert_eq!(
+        parse_prefix(b"<a x=", &limits, &mut TreeBudget::new(&limits))
+            .unwrap_err()
+            .kind(),
+        ErrorKind::BadXml
+    );
+}
+
+#[test]
+fn a_prefix_keeps_the_whole_tree_when_the_error_comes_after_the_root() {
+    let limits = Limits::default();
+    let tree = parse_prefix(b"<a><b/></a><c/>", &limits, &mut TreeBudget::new(&limits)).unwrap();
+
+    assert_eq!(tree.root().elements().count(), 1);
+}
+
+#[test]
+fn a_prefix_still_obeys_the_tree_budget() {
+    let limits = Limits {
+        max_tree_bytes: 300,
+        ..Limits::default()
+    };
+    let text = format!("<a>{}", "<b/>".repeat(1_000));
+
+    assert_eq!(
+        parse_prefix(text.as_bytes(), &limits, &mut TreeBudget::new(&limits))
+            .unwrap_err()
+            .kind(),
+        ErrorKind::LimitExceeded
+    );
+}

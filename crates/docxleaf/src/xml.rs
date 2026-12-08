@@ -414,23 +414,89 @@ pub(crate) fn parse_within(
     limits: &Limits,
     budget: &mut TreeBudget,
 ) -> Result<Tree, Error> {
+    parse(bytes, limits, budget, false)
+}
+
+pub(crate) fn parse_prefix(
+    bytes: &[u8],
+    limits: &Limits,
+    budget: &mut TreeBudget,
+) -> Result<Tree, Error> {
+    parse(bytes, limits, budget, true)
+}
+
+struct Parsing {
+    tree: Tree,
+    open: Vec<Open>,
+    top: Chain,
+    root: Option<usize>,
+}
+
+fn parse(
+    bytes: &[u8],
+    limits: &Limits,
+    budget: &mut TreeBudget,
+    keep_prefix: bool,
+) -> Result<Tree, Error> {
     let text = decode(bytes)?;
-    let mut reader = NsReader::from_str(&text);
-    let mut tree = Tree::new();
-    let mut open: Vec<Open> = Vec::new();
-    let mut top = Chain::EMPTY;
-    let mut root = None;
+    let mut parsing = Parsing {
+        tree: Tree::new(),
+        open: Vec::new(),
+        top: Chain::EMPTY,
+        root: None,
+    };
+    let outcome = read_events(&text, &mut parsing, limits, budget);
+    let mut tree = parsing.tree;
+    match outcome {
+        Ok(()) => {}
+        Err(error) if keep_prefix && error.kind() == ErrorKind::BadXml => {
+            if parsing.root.is_none() {
+                let Some(Open {
+                    kind: Kind::Element(node),
+                    children,
+                    ..
+                }) = parsing.open.into_iter().next()
+                else {
+                    return Err(error);
+                };
+                if let Some(NodeData::Element(element)) = tree.nodes.get_mut(node as usize) {
+                    element.first_child = children.first;
+                }
+                parsing.root = Some(node as usize);
+            }
+        }
+        Err(error) => return Err(error),
+    }
+    tree.root = parsing
+        .root
+        .ok_or_else(|| bad_xml("the part has no root element"))?;
+    Ok(tree)
+}
+
+fn read_events(
+    text: &str,
+    parsing: &mut Parsing,
+    limits: &Limits,
+    budget: &mut TreeBudget,
+) -> Result<(), Error> {
+    let Parsing {
+        tree,
+        open,
+        top,
+        root,
+    } = parsing;
+    let mut reader = NsReader::from_str(text);
     loop {
         let (resolved, event) = reader.read_resolved_event().map_err(bad_xml)?;
         let ns = Ns::resolved(&resolved);
         let markup_compatibility = matches!(&resolved, ResolveResult::Bound(namespace) if namespace.0 == MARKUP_COMPATIBILITY);
         match event {
             Event::Start(start) => {
-                check_depth(&open, limits)?;
+                check_depth(open, limits)?;
                 let kind = open_kind(
                     &reader,
-                    &mut tree,
-                    &open,
+                    tree,
+                    open,
                     &start,
                     ns,
                     markup_compatibility,
@@ -439,26 +505,26 @@ pub(crate) fn parse_within(
                 open.push(Open::new(kind));
             }
             Event::Empty(start) => {
-                check_depth(&open, limits)?;
+                check_depth(open, limits)?;
                 let kind = open_kind(
                     &reader,
-                    &mut tree,
-                    &open,
+                    tree,
+                    open,
                     &start,
                     ns,
                     markup_compatibility,
                     budget,
                 )?;
-                close(&mut tree, &mut open, &mut top, Open::new(kind), &mut root)?;
+                close(tree, open, top, Open::new(kind), root)?;
             }
             Event::End(_) => {
                 let Some(closed) = open.pop() else {
                     return Err(bad_xml("an end tag closes no element"));
                 };
-                close(&mut tree, &mut open, &mut top, closed, &mut root)?;
+                close(tree, open, top, closed, root)?;
             }
-            Event::Text(chunk) => push_text(&mut tree, &mut open, &chunk.xml10_content(), budget)?,
-            Event::CData(chunk) => push_text(&mut tree, &mut open, &chunk.xml10_content(), budget)?,
+            Event::Text(chunk) => push_text(tree, open, &chunk.xml10_content(), budget)?,
+            Event::CData(chunk) => push_text(tree, open, &chunk.xml10_content(), budget)?,
             Event::GeneralRef(reference) => {
                 let character = match reference.resolve_char_ref().map_err(bad_xml)? {
                     Some(character) => character.to_string(),
@@ -466,7 +532,7 @@ pub(crate) fn parse_within(
                         .ok_or_else(|| bad_xml("an entity reference names no predefined entity"))?
                         .to_string(),
                 };
-                push_text(&mut tree, &mut open, &character, budget)?;
+                push_text(tree, open, &character, budget)?;
             }
             Event::DocType(_) => return Err(bad_xml("a part declares a document type")),
             Event::Eof => break,
@@ -476,8 +542,7 @@ pub(crate) fn parse_within(
     if !open.is_empty() {
         return Err(bad_xml("the part ends inside an element"));
     }
-    tree.root = root.ok_or_else(|| bad_xml("the part has no root element"))?;
-    Ok(tree)
+    Ok(())
 }
 
 fn open_kind(

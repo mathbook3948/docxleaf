@@ -113,7 +113,15 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A reply, found through the comments extension part, appears inside the thread it answers in comment order, and a resolved thread marks its author with `(resolved)`.
 - A comment that nothing in the shown text refers to is left out.
 - Every part is fully decompressed and parsed into a tree before it is read, and `Limits` bounds the decompressed bytes and the memory of all the trees together, counted per element, attribute, and text node.
-- The diagram data and chart parts that the main document, headers, footers, footnotes, endnotes, and comments relate to are loaded through the package before the body is read, once per part name, and a part that is missing or not well-formed XML is skipped.
+- The diagram data and chart parts that the main document, headers, footers, footnotes, endnotes, and comments relate to are loaded through the package before the body is read, once per part name.
+- Only the main document part, and the package relationships and main relationship without which no body is found, can fail a read for damage, so any other part is read by one rule in the package layer.
+- A part other than the main document that is not well-formed XML, or whose root is not the element and namespace its relationship type names, is treated as absent.
+- The styles part and every relationships part keep the entries that closed before a syntax error, as each is a list of independent entries, as Word keeps the styles and relationships before a cut.
+- A style or relationship cut by the error is dropped with the entry it was in.
+- Numbering, settings, comments, comment extensions, notes, headers, footers, charts, diagrams, and the content types are all or nothing, as their entries depend on one another or Word shows no sign of keeping a prefix.
+- A relationships part is read by local names, so its root and entries count in any namespace or none, and an entry without `Id`, `Type`, and `Target` is skipped.
+- A numbering part that is absent or damaged gives no labels, where Word numbers its paragraphs with a default list of its own.
+- A damaged part costs no more than reading it whole, and `Limits` still bound what it parsed.
 - A diagram or chart renders after the paragraph that holds its drawing, and the drawing's image is still produced.
 - A diagram or chart part renders at the first drawing that uses it, and later drawings of the same part add only their image.
 - A diagram's content points are all points except the `doc` point and points of type `pres`, `parTrans`, or `sibTrans`, ordered as a tree from the `doc` point through `parOf` connections by `srcOrd` then document order, each visited once.

@@ -100,7 +100,7 @@ impl<'a> Package<'a> {
             return Ok(None);
         };
         let name = resolve(directory(&self.main_part), &relationship.target);
-        self.load(&name)
+        self.load(&name, kind)
     }
 
     pub(crate) fn has_part(&self, name: &str) -> bool {
@@ -132,15 +132,17 @@ impl<'a> Package<'a> {
             .cloned())
     }
 
-    pub(crate) fn part_named(&mut self, name: &str) -> Result<Option<Part>, Error> {
-        self.load(name)
+    pub(crate) fn part_named(&mut self, name: &str, kind: PartKind) -> Result<Option<Part>, Error> {
+        self.load(name, kind)
     }
 
-    fn load(&mut self, name: &str) -> Result<Option<Part>, Error> {
+    fn load(&mut self, name: &str, kind: PartKind) -> Result<Option<Part>, Error> {
         let Some(bytes) = self.archive.read(name)? else {
             return Ok(None);
         };
-        let tree = xml::parse_within(&bytes, &self.limits, &mut self.budget)?;
+        let Some(tree) = read_side_tree(&bytes, kind, &self.limits, &mut self.budget)? else {
+            return Ok(None);
+        };
         let relationships = match self.archive.read(&relationships_part(name))? {
             Some(rels) => parse_relationships(&rels, &self.limits, &mut self.budget)?,
             None => Vec::new(),
@@ -222,6 +224,26 @@ pub(crate) enum PartKind {
 }
 
 impl PartKind {
+    fn root(self) -> (Ns, &'static str) {
+        match self {
+            Self::Styles => (Ns::W, "styles"),
+            Self::Numbering => (Ns::W, "numbering"),
+            Self::Footnotes => (Ns::W, "footnotes"),
+            Self::Endnotes => (Ns::W, "endnotes"),
+            Self::Comments => (Ns::W, "comments"),
+            Self::CommentsExtended => (Ns::W15, "commentsEx"),
+            Self::Settings => (Ns::W, "settings"),
+            Self::Header => (Ns::W, "hdr"),
+            Self::Footer => (Ns::W, "ftr"),
+            Self::DiagramData => (Ns::Diagram, "dataModel"),
+            Self::Chart => (Ns::Chart, "chartSpace"),
+        }
+    }
+
+    fn keeps_prefix(self) -> bool {
+        matches!(self, Self::Styles)
+    }
+
     fn suffix(self) -> &'static str {
         match self {
             Self::Styles => "styles",
@@ -247,29 +269,52 @@ impl Relationship {
     }
 }
 
+fn read_side_tree(
+    bytes: &[u8],
+    kind: PartKind,
+    limits: &Limits,
+    budget: &mut TreeBudget,
+) -> Result<Option<Tree>, Error> {
+    let parsed = if kind.keeps_prefix() {
+        xml::parse_prefix(bytes, limits, budget)
+    } else {
+        xml::parse_within(bytes, limits, budget)
+    };
+    let tree = match parsed {
+        Ok(tree) => tree,
+        Err(error) if error.kind() == ErrorKind::BadXml => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let (ns, name) = kind.root();
+    Ok(tree.root().is(ns, name).then_some(tree))
+}
+
 fn parse_relationships(
     bytes: &[u8],
     limits: &Limits,
     budget: &mut TreeBudget,
 ) -> Result<Vec<Relationship>, Error> {
-    let tree = xml::parse_within(bytes, limits, budget)?;
+    let tree = match xml::parse_prefix(bytes, limits, budget) {
+        Ok(tree) => tree,
+        Err(error) if error.kind() == ErrorKind::BadXml => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
     let root = tree.root();
-    if !root.is(Ns::Rels, "Relationships") {
-        return Err(Error::new(
-            ErrorKind::BadXml,
-            "a relationships part has no Relationships root element",
-        ));
+    if root.name() != "Relationships" {
+        return Ok(Vec::new());
     }
     Ok(root
         .elements()
-        .filter(|element| element.is(Ns::Rels, "Relationship"))
-        .map(|element| Relationship {
-            id: attribute(element, "Id"),
-            kind: attribute(element, "Type"),
-            target: attribute(element, "Target"),
-            external: element
-                .attribute(Ns::None, "TargetMode")
-                .is_some_and(|mode| mode.eq_ignore_ascii_case("External")),
+        .filter(|element| element.name() == "Relationship")
+        .filter_map(|element| {
+            Some(Relationship {
+                id: element.attribute(Ns::None, "Id")?.to_string(),
+                kind: element.attribute(Ns::None, "Type")?.to_string(),
+                target: element.attribute(Ns::None, "Target")?.to_string(),
+                external: element
+                    .attribute(Ns::None, "TargetMode")
+                    .is_some_and(|mode| mode.eq_ignore_ascii_case("External")),
+            })
         })
         .collect())
 }
@@ -279,7 +324,11 @@ fn parse_content_types(
     limits: &Limits,
     budget: &mut TreeBudget,
 ) -> Result<ContentTypes, Error> {
-    let tree = xml::parse_within(bytes, limits, budget)?;
+    let tree = match xml::parse_within(bytes, limits, budget) {
+        Ok(tree) => tree,
+        Err(error) if error.kind() == ErrorKind::BadXml => return Ok(ContentTypes::default()),
+        Err(error) => return Err(error),
+    };
     let mut types = ContentTypes::default();
     for element in tree.root().elements() {
         let declared = attribute(element, "ContentType");
