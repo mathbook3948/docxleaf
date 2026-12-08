@@ -33,6 +33,9 @@ impl Options {
     /// `[image-1]: data:image/png;base64,...` definition, and every use of it is
     /// `![alt][image-1]`. The bytes of every embedded picture count against the decompressed
     /// bytes in [`Limits`].
+    ///
+    /// Data URIs are meant for language models and your own renderer, and GitHub's Markdown
+    /// preview does not show them.
     #[must_use]
     pub fn embed_images(mut self, embed: bool) -> Self {
         self.embed_images = embed;
