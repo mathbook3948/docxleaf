@@ -74,11 +74,12 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - The diagram data and chart parts that the main document, headers, footers, footnotes, endnotes, and comments relate to are loaded through the package before the body is read, once per part name, and a part that is missing or not well-formed XML is skipped.
 - A diagram or chart renders after the paragraph that holds its drawing, and the drawing's image is still produced.
 - A diagram or chart part renders at the first drawing that uses it, and later drawings of the same part add only their image.
-- A diagram's content points are those with no type or type `node`, ordered as a tree from the `doc` point through `parOf` connections by `srcOrd` then document order, each visited once.
+- A diagram's content points are all points except the `doc` point and points of type `pres`, `parTrans`, or `sibTrans`, ordered as a tree from the `doc` point through `parOf` connections by `srcOrd` then document order, each visited once.
 - A diagram point is a bullet list item at its depth below the `doc` point minus one, capped at the deepest list level, and a point without text is skipped while its children keep their depth.
 - A content point that the `doc` point does not reach follows the tree at depth 0 in document order.
 - A diagram or chart text joins the text of its paragraphs with a space and collapses whitespace.
 - A chart renders its title in bold and a table with one column per series, named by its cached name or `Series N`, and one row per category index in ascending order.
+- A multi-level category labels each leaf with its own text, prefixed by the outer group labels whose `idx` points at that leaf, outermost first and joined with ` / `, so each group label appears once.
 - Chart points are matched by `idx`, a point that is missing leaves its cell empty, and a point whose `idx` is not a number is ignored.
 - A chart table holds a bounded number of cells and drops the rows past it.
 - A chart without series renders only its title.
@@ -86,3 +87,4 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 ## Open
 
 - Chapter numbers in page numbers, and number formats beyond those list labels use.
+- Text that a font places in the private-use area on purpose, such as old Hangul in Hanyang PUA fonts, is dropped with the other private-use characters.
