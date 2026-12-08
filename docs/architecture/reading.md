@@ -67,6 +67,13 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A page break the author typed always starts a page, so two in a row leave a blank page.
 - A page break before a paragraph, a section that starts a new page, and Word's last rendered page break start a page only when the page before them has content, and the paragraph that ends a section counts as content even when it is empty.
 - Blank pages count in page numbers and the page count but are not rendered, and page markers appear when more than one page has content.
+- A section's break type says how that section starts, so the break between two sections follows the type of the section after it.
+- An odd-page or even-page section break inserts one blank page when the page that would start the section shows a number of the other parity, and that blank page counts in numbering and the page count but is not rendered.
+- Parity follows the displayed page number, so the page numbering restart of the section that starts decides it, and the blank page then takes the restart number.
+- A section that sets `chapStyle` to a heading level from one to six shows its `PAGE` fields as the chapter, the separator, and the page number, where `chapSep` picks a hyphen, period, colon, em dash, or en dash and anything else is a hyphen.
+- The chapter of a page is the list label of the first numbered heading of that level on the page, or of the latest one before the page, and a page with none shows only its number.
+- A chapter label drops its trailing periods and is cut to 64 characters, so page numbers stay bounded.
+- Only `PAGE` fields show the chapter, and a heading past level six counts as level six.
 - A table's first row is the Markdown header row.
 - The model keeps a table as a grid of cells with spans, like HTML `rowspan` and `colspan`, and a cell that continues a vertical merge is not a cell of its row.
 - Markdown shows a cell once in its first column, leaves the other columns it spans empty, and repeats it in the first column of each further row it spans only when it is a label of one line, at most 64 characters, and no nested table.
@@ -94,6 +101,5 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 
 ## Open
 
-- Chapter numbers in page numbers, and number formats beyond those list labels use.
+- Number formats beyond those list labels use.
 - Text that a font places in the private-use area on purpose, such as old Hangul in Hanyang PUA fonts, is dropped with the other private-use characters.
-- Blank pages that an odd-page or even-page section break inserts to reach the right parity.

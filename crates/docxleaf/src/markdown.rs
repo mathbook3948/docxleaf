@@ -12,6 +12,7 @@ use crate::model::PageField;
 use crate::model::PageFormat;
 use crate::model::PageValue;
 use crate::model::Paragraph;
+use crate::model::Parity;
 use crate::model::Role;
 use crate::model::Section;
 use crate::model::Slots;
@@ -24,6 +25,7 @@ const REPEAT_ALLOWANCE: usize = 16 * 1024;
 
 const MAX_GRID_COLUMNS: usize = 1024;
 const MAX_COLUMNS: usize = 64;
+const MAX_CHAPTER_LEVELS: usize = 6;
 const MAX_LABEL_CHARS: usize = 64;
 const SLOT_BASE: u32 = 0x0E;
 const SLOT_KINDS: usize = 18;
@@ -190,7 +192,7 @@ fn longest_backtick_run(text: &str) -> usize {
 
 pub(crate) fn render(document: &Document) -> String {
     let mut lists = Layout::for_document(document);
-    let pages = body_pages(document, &mut lists);
+    let pages = with_parity_blanks(document, body_pages(document, &mut lists));
     let count = pages.len();
     let infos = page_infos(document, &pages);
     let heading_shift = lists.heading_shift;
@@ -227,12 +229,7 @@ pub(crate) fn render(document: &Document) -> String {
         };
         let header = choose(|section| section.headers);
         let footer = choose(|section| section.footers);
-        let mut filler = Filler::new(Numbers {
-            page: info.number,
-            count,
-            section_pages: info.section_pages,
-            format: section_format(section),
-        });
+        let mut filler = Filler::new(numbers_of(document, page, info, count));
         push_running(
             &mut out,
             &mut running,
@@ -260,12 +257,16 @@ pub(crate) fn render(document: &Document) -> String {
             result.push_str("\n\n");
         }
         let last = pages.last().zip(infos.last());
-        let mut filler = Filler::new(Numbers {
-            page: last.map_or(1, |(_, info)| info.number),
-            count,
-            section_pages: last.map_or(count, |(_, info)| info.section_pages),
-            format: section_format(last.and_then(|(page, _)| document.sections.get(page.section))),
-        });
+        let mut filler = match last {
+            Some((page, info)) => Filler::new(numbers_of(document, page, info, count)),
+            None => Filler::new(Numbers {
+                page: 1,
+                count,
+                section_pages: count,
+                format: "decimal",
+                chapter: None,
+            }),
+        };
         result.push_str(&filler.fill(&definitions));
     }
     if !result.is_empty() {
@@ -285,27 +286,84 @@ struct PageInfo {
     section_pages: usize,
 }
 
+fn numbers_of<'a>(
+    document: &'a Document,
+    page: &'a Page,
+    info: &PageInfo,
+    count: usize,
+) -> Numbers<'a> {
+    let section = document.sections.get(page.section);
+    Numbers {
+        page: info.number,
+        count,
+        section_pages: info.section_pages,
+        format: section_format(section),
+        chapter: page.chapter.as_deref().map(|label| {
+            let separator = section
+                .and_then(|section| section.chapter_separator)
+                .unwrap_or('-');
+            (label, separator)
+        }),
+    }
+}
+
+#[derive(Default)]
+struct Counter {
+    previous: Option<(usize, u32)>,
+}
+
+impl Counter {
+    fn next(&self, document: &Document, section: usize) -> u32 {
+        let restart = match self.previous {
+            Some((previous, _)) if previous == section => None,
+            _ => document
+                .sections
+                .get(section)
+                .and_then(|section| section.number_start),
+        };
+        restart
+            .or_else(|| self.previous.map(|(_, number)| number.saturating_add(1)))
+            .unwrap_or(1)
+    }
+
+    fn advance(&mut self, section: usize, number: u32) {
+        self.previous = Some((section, number));
+    }
+}
+
+fn with_parity_blanks(document: &Document, pages: Vec<Page>) -> Vec<Page> {
+    let mut counter = Counter::default();
+    let mut out = Vec::with_capacity(pages.len());
+    for page in pages {
+        let mut number = counter.next(document, page.section);
+        if page.parity.is_some_and(|parity| !parity.holds_for(number)) {
+            counter.advance(page.section, number);
+            out.push(Page {
+                section: page.section,
+                text: String::new(),
+                chapter: None,
+                parity: None,
+            });
+            number = counter.next(document, page.section);
+        }
+        counter.advance(page.section, number);
+        out.push(page);
+    }
+    out
+}
+
 fn page_infos(document: &Document, pages: &[Page]) -> Vec<PageInfo> {
     let mut per_section: HashMap<usize, usize> = HashMap::new();
     for page in pages {
         let pages = per_section.entry(page.section).or_insert(0);
         *pages = pages.saturating_add(1);
     }
-    let mut previous: Option<(usize, u32)> = None;
+    let mut counter = Counter::default();
     pages
         .iter()
         .map(|page| {
-            let restart = match previous {
-                Some((section, _)) if section == page.section => None,
-                _ => document
-                    .sections
-                    .get(page.section)
-                    .and_then(|section| section.number_start),
-            };
-            let number = restart
-                .or_else(|| previous.map(|(_, number)| number.saturating_add(1)))
-                .unwrap_or(1);
-            previous = Some((page.section, number));
+            let number = counter.next(document, page.section);
+            counter.advance(page.section, number);
             PageInfo {
                 number,
                 section_pages: per_section.get(&page.section).copied().unwrap_or(1),
@@ -317,6 +375,23 @@ fn page_infos(document: &Document, pages: &[Page]) -> Vec<PageInfo> {
 struct Page {
     section: usize,
     text: String,
+    chapter: Option<String>,
+    parity: Option<Parity>,
+}
+
+fn chapter_of(
+    document: &Document,
+    section: usize,
+    first: &[Option<String>; MAX_CHAPTER_LEVELS],
+    latest: &[Option<String>; MAX_CHAPTER_LEVELS],
+) -> Option<String> {
+    let level = document.sections.get(section)?.chapter_level?;
+    let index = usize::from(level.saturating_sub(1));
+    first
+        .get(index)
+        .and_then(Option::as_ref)
+        .or_else(|| latest.get(index).and_then(Option::as_ref))
+        .cloned()
 }
 
 fn body_pages(document: &Document, lists: &mut Layout) -> Vec<Page> {
@@ -325,25 +400,44 @@ fn body_pages(document: &Document, lists: &mut Layout) -> Vec<Page> {
     let mut section = 0usize;
     let mut page_section = 0usize;
     let mut has_content = false;
+    let mut page_parity = None;
+    let mut latest: [Option<String>; MAX_CHAPTER_LEVELS] = Default::default();
+    let mut first: [Option<String>; MAX_CHAPTER_LEVELS] = Default::default();
     for block in &document.blocks {
-        let starts_page = match block {
+        let (starts_page, parity) = match block {
             Block::SectionEnd => {
                 section = section.saturating_add(1);
                 has_content = true;
                 continue;
             }
-            Block::PageBreak => has_content,
-            Block::ManualPageBreak => true,
-            Block::Paragraph(_) | Block::Table(_) | Block::Math(_) => false,
+            Block::Chapter { level, label } => {
+                let index = usize::from(level.saturating_sub(1));
+                if let (Some(latest), Some(first)) = (latest.get_mut(index), first.get_mut(index)) {
+                    if first.is_none() {
+                        *first = Some(label.clone());
+                    }
+                    *latest = Some(label.clone());
+                }
+                continue;
+            }
+            Block::PageBreak => (has_content, None),
+            Block::ParityBreak(parity) => (has_content, Some(*parity)),
+            Block::ManualPageBreak => (true, None),
+            Block::Paragraph(_) | Block::Table(_) | Block::Math(_) => (false, None),
         };
         if starts_page {
             lists.open.clear();
+            let chapter = chapter_of(document, page_section, &first, &latest);
             pages.push(Page {
                 section: page_section,
                 text: current.take(),
+                chapter,
+                parity: page_parity,
             });
             current = Blocks::default();
+            first = Default::default();
             page_section = section;
+            page_parity = parity;
             has_content = false;
             continue;
         }
@@ -356,9 +450,12 @@ fn body_pages(document: &Document, lists: &mut Layout) -> Vec<Page> {
         current.push(&text, kind);
         has_content = true;
     }
+    let chapter = chapter_of(document, page_section, &first, &latest);
     pages.push(Page {
         section: page_section,
         text: current.take(),
+        chapter,
+        parity: page_parity,
     });
     pages
 }
@@ -409,6 +506,7 @@ struct Numbers<'a> {
     count: usize,
     section_pages: usize,
     format: &'a str,
+    chapter: Option<(&'a str, char)>,
 }
 
 impl Numbers<'_> {
@@ -426,7 +524,13 @@ impl Numbers<'_> {
             PageFormat::LowerLetter => "lowerLetter",
             PageFormat::UpperLetter => "upperLetter",
         };
-        format_number(format, number)
+        let text = format_number(format, number);
+        match self.chapter {
+            Some((chapter, separator)) if field.value == PageValue::Page => {
+                format!("{chapter}{separator}{text}")
+            }
+            _ => text,
+        }
     }
 }
 
@@ -563,7 +667,11 @@ fn render_block(block: &Block, lists: &mut Layout) -> Option<(String, Kind)> {
             (!text.is_empty()).then_some((text, Kind::Other))
         }
         Block::Math(latex) => Some((format!("$$\n{latex}\n$$"), Kind::Other)),
-        Block::PageBreak | Block::ManualPageBreak | Block::SectionEnd => None,
+        Block::PageBreak
+        | Block::ManualPageBreak
+        | Block::ParityBreak(_)
+        | Block::SectionEnd
+        | Block::Chapter { .. } => None,
     };
     if rendered
         .as_ref()
@@ -863,7 +971,11 @@ fn cell_text(cell: &Cell) -> String {
             },
             Block::Table(table) => nested_table_text(table),
             Block::Math(latex) => math_atom(latex, true),
-            Block::PageBreak | Block::ManualPageBreak | Block::SectionEnd => continue,
+            Block::PageBreak
+            | Block::ManualPageBreak
+            | Block::ParityBreak(_)
+            | Block::SectionEnd
+            | Block::Chapter { .. } => continue,
         };
         if !part.is_empty() {
             parts.push(part);

@@ -1463,6 +1463,7 @@ fn a_header_part_is_rendered_once_however_many_pages_show_it() {
             count: 1000,
             section_pages: 1000,
             format: "decimal",
+            chapter: None,
         });
         assert_eq!(
             running.showing(0, usize::MAX, &mut filler).as_deref(),

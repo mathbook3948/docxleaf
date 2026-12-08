@@ -13,16 +13,19 @@ use crate::model::Cell;
 use crate::model::Comment;
 use crate::model::Document;
 use crate::model::Inline;
+use crate::model::Marker;
 use crate::model::Note;
 use crate::model::NoteKind;
 use crate::model::PageField;
 use crate::model::PageFormat;
 use crate::model::PageValue;
 use crate::model::Paragraph;
+use crate::model::Parity;
 use crate::model::Reply;
 use crate::model::Role;
 use crate::model::Row;
 use crate::model::Section;
+use crate::model::SectionStart;
 use crate::model::Slots;
 use crate::model::Table;
 use crate::model::TextStyle;
@@ -46,6 +49,7 @@ use crate::xml::is_document_char;
 mod graphics;
 
 const MAX_LIST_DEPTH: usize = 9;
+const MAX_CHAPTER_CHARS: usize = 64;
 const MAX_GRID_COLUMNS: usize = 1024;
 const DEFAULT_LEVEL_INDENT: i64 = 720;
 const PRIVATE_USE: std::ops::RangeInclusive<u32> = 0xE000..=0xF8FF;
@@ -108,8 +112,9 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
         open_lists: Vec::new(),
         ends_sections: true,
         drop_cap: Vec::new(),
+        chapter: None,
     };
-    let mut blocks = reader.blocks(body);
+    let mut blocks = break_sections(reader.blocks(body), &sections);
     reader.ends_sections = false;
     let mut running: Vec<Vec<Block>> = running_parts
         .iter()
@@ -194,6 +199,20 @@ fn load_sections(
             number_start: page_numbering
                 .and_then(|numbering| numbering.attribute(Ns::W, "start"))
                 .and_then(|start| start.trim().parse().ok()),
+            start: section_start(section_properties),
+            chapter_level: page_numbering
+                .and_then(|numbering| numbering.attribute(Ns::W, "chapStyle"))
+                .and_then(|level| level.trim().parse::<u8>().ok())
+                .filter(|level| (1..=6).contains(level)),
+            chapter_separator: page_numbering
+                .and_then(|numbering| numbering.attribute(Ns::W, "chapSep"))
+                .and_then(|separator| match separator.trim() {
+                    "period" => Some('.'),
+                    "colon" => Some(':'),
+                    "emDash" => Some('\u{2014}'),
+                    "enDash" => Some('\u{2013}'),
+                    _ => None,
+                }),
             ..Section::default()
         };
         for reference in section_properties.elements() {
@@ -279,7 +298,12 @@ fn remap_comment_references(blocks: &mut [Block], map: &[Option<usize>]) {
                     remap_comment_references(&mut cell.blocks, map);
                 }
             }
-            Block::PageBreak | Block::ManualPageBreak | Block::SectionEnd | Block::Math(_) => {}
+            Block::PageBreak
+            | Block::ManualPageBreak
+            | Block::ParityBreak(_)
+            | Block::SectionEnd
+            | Block::Chapter { .. }
+            | Block::Math(_) => {}
         }
     }
 }
@@ -457,6 +481,7 @@ struct Reader<'r, 'e> {
     open_lists: Vec<OpenList>,
     ends_sections: bool,
     drop_cap: Vec<Inline>,
+    chapter: Option<(u8, String)>,
 }
 
 struct OpenList {
@@ -629,21 +654,22 @@ impl<'e> Reader<'_, 'e> {
                     .pieces
                     .splice(0..0, cap.into_iter().map(Piece::Inline));
             }
-            split_at_page_breaks(role, content.pieces, blocks);
+            let chapter = self.chapter.take().filter(|_| self.ends_sections);
+            split_at_page_breaks(role, chapter, content.pieces, blocks);
         }
         blocks.extend(content.floating);
 
-        if let Some(section) = properties.and_then(|properties| properties.child(Ns::W, "sectPr")) {
-            if self.ends_sections {
-                blocks.push(Block::SectionEnd);
-            }
-            if starts_a_new_page(section) {
-                blocks.push(Block::PageBreak);
-            }
+        if self.ends_sections
+            && properties
+                .and_then(|properties| properties.child(Ns::W, "sectPr"))
+                .is_some()
+        {
+            blocks.push(Block::SectionEnd);
         }
     }
 
     fn role(&mut self, properties: Option<Element<'_>>) -> Role {
+        self.chapter = None;
         let style = properties
             .and_then(|properties| properties.child(Ns::W, "pStyle"))
             .and_then(|style| style.attribute(Ns::W, "val"))
@@ -688,7 +714,10 @@ impl<'e> Reader<'_, 'e> {
                     marker,
                 }
             }
-            (heading, _) => {
+            (heading, marker) => {
+                if let (Some(Role::Heading(level)), Some((_, marker))) = (&heading, marker) {
+                    self.chapter = chapter_label(&marker).map(|label| (*level, label));
+                }
                 self.open_lists.clear();
                 heading.unwrap_or(plain)
             }
@@ -1255,7 +1284,30 @@ fn columns_of(cell: &Cell) -> usize {
     usize::try_from(cell.columns).unwrap_or(usize::MAX)
 }
 
-fn split_at_page_breaks(role: Role, pieces: Vec<Piece>, blocks: &mut Vec<Block>) {
+fn chapter_label(marker: &Marker) -> Option<String> {
+    let label = match marker {
+        Marker::Bullet => return None,
+        Marker::Number(number) => number.to_string(),
+        Marker::Label(label) => label
+            .trim_end_matches(|c: char| c == '.' || c.is_whitespace())
+            .chars()
+            .take(MAX_CHAPTER_CHARS)
+            .collect(),
+    };
+    (!label.is_empty()).then_some(label)
+}
+
+fn split_at_page_breaks(
+    role: Role,
+    mut chapter: Option<(u8, String)>,
+    pieces: Vec<Piece>,
+    blocks: &mut Vec<Block>,
+) {
+    let mut push_chapter = |blocks: &mut Vec<Block>| {
+        if let Some((level, label)) = chapter.take() {
+            blocks.push(Block::Chapter { level, label });
+        }
+    };
     let mut role = Some(role);
     let mut inlines = Vec::new();
     for piece in pieces {
@@ -1264,6 +1316,7 @@ fn split_at_page_breaks(role: Role, pieces: Vec<Piece>, blocks: &mut Vec<Block>)
             Piece::PageBreak(kind) => {
                 if has_text(&inlines) {
                     let role = role.take().unwrap_or(Role::Body);
+                    push_chapter(blocks);
                     blocks.push(Block::Paragraph(Paragraph {
                         role,
                         inlines: mem::take(&mut inlines),
@@ -1272,6 +1325,9 @@ fn split_at_page_breaks(role: Role, pieces: Vec<Piece>, blocks: &mut Vec<Block>)
                 blocks.push(kind.block());
             }
         }
+    }
+    if role.is_some() {
+        push_chapter(blocks);
     }
     blocks.push(Block::Paragraph(Paragraph {
         role: role.unwrap_or(Role::Body),
@@ -1324,13 +1380,39 @@ fn default_indent(level: u8) -> i64 {
     DEFAULT_LEVEL_INDENT.saturating_mul(i64::from(level).saturating_add(1))
 }
 
-fn starts_a_new_page(section: Element<'_>) -> bool {
-    !matches!(
-        section
-            .child(Ns::W, "type")
-            .and_then(|kind| kind.attribute(Ns::W, "val")),
-        Some("continuous" | "nextColumn")
-    )
+fn section_start(section: Element<'_>) -> SectionStart {
+    match section
+        .child(Ns::W, "type")
+        .and_then(|kind| kind.attribute(Ns::W, "val"))
+        .map(str::trim)
+    {
+        Some("continuous" | "nextColumn") => SectionStart::Continuous,
+        Some("oddPage") => SectionStart::OddPage,
+        Some("evenPage") => SectionStart::EvenPage,
+        _ => SectionStart::NextPage,
+    }
+}
+
+fn break_sections(blocks: Vec<Block>, sections: &[Section]) -> Vec<Block> {
+    let mut ended = 0usize;
+    let mut out = Vec::with_capacity(blocks.len());
+    for block in blocks {
+        let ends = matches!(block, Block::SectionEnd);
+        out.push(block);
+        if ends {
+            ended = ended.saturating_add(1);
+            let start = sections
+                .get(ended)
+                .map_or(SectionStart::NextPage, |section| section.start);
+            match start {
+                SectionStart::NextPage => out.push(Block::PageBreak),
+                SectionStart::Continuous => {}
+                SectionStart::OddPage => out.push(Block::ParityBreak(Parity::Odd)),
+                SectionStart::EvenPage => out.push(Block::ParityBreak(Parity::Even)),
+            }
+        }
+    }
+    out
 }
 
 fn continues_merge(merge: Element<'_>) -> bool {

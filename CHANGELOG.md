@@ -6,6 +6,7 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ### Added
 
+- Odd-page and even-page section breaks insert the blank page that reaches the right page number, and page numbers show the chapter from `chapStyle` and `chapSep`, as in `2-3`.
 - An `upload` example that reads a file within tighter `Limits` and explains each `ErrorKind`.
 - Benchmarks against mammoth.js and markitdown, rerun with `python3 bench/run.py`.
 - Ruby text, such as Japanese furigana, keeps its reading guide as HTML `<ruby>`.
