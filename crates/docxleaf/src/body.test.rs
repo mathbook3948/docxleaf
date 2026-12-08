@@ -2871,3 +2871,251 @@ fn highlight_in_a_table_cell_and_a_link_stays_inline() {
 
     assert_eq!(highlighted(&body), "| <mark>a\\|b</mark> |\n| --- |\n");
 }
+
+fn paragraph_style_rpr(id: &str, name: &str, based_on: &str, properties: &str) -> String {
+    format!(
+        r#"<w:style w:type="paragraph" w:styleId="{id}"><w:name w:val="{name}"/>{based_on}<w:rPr>{properties}</w:rPr></w:style>"#
+    )
+}
+
+fn styled(styles: &str, body: &str) -> String {
+    markdown_with(body, &[("styles", styles)])
+}
+
+fn in_paragraph_style(properties: &str, content: &str) -> String {
+    let styles = paragraph_style_rpr("Custom", "Custom", "", properties);
+    styled(&styles, &styled_paragraph("Custom", content))
+}
+
+#[test]
+fn a_paragraph_style_gives_its_runs_bold_italic_and_strike() {
+    assert_eq!(in_paragraph_style("<w:b/>", &run("", "x")), "**x**\n");
+    assert_eq!(in_paragraph_style("<w:i/>", &run("", "x")), "*x*\n");
+    assert_eq!(in_paragraph_style("<w:strike/>", &run("", "x")), "~~x~~\n");
+    assert_eq!(in_paragraph_style("<w:dstrike/>", &run("", "x")), "~~x~~\n");
+}
+
+#[test]
+fn a_paragraph_style_gives_its_runs_caps_and_small_caps() {
+    assert_eq!(in_paragraph_style("<w:caps/>", &run("", "up")), "UP\n");
+    assert_eq!(
+        in_paragraph_style("<w:smallCaps/>", &run("", "small")),
+        "<span style=\"font-variant: small-caps\">small</span>\n"
+    );
+}
+
+#[test]
+fn a_paragraph_style_gives_its_runs_underline_highlight_and_vertical_alignment() {
+    assert_eq!(
+        in_paragraph_style(r#"<w:u w:val="single"/>"#, &run("", "x")),
+        "<u>x</u>\n"
+    );
+    assert_eq!(
+        in_paragraph_style(r#"<w:highlight w:val="yellow"/>"#, &run("", "x")),
+        "<mark>x</mark>\n"
+    );
+    assert_eq!(
+        in_paragraph_style(r#"<w:vertAlign w:val="superscript"/>"#, &run("", "x")),
+        "<sup>x</sup>\n"
+    );
+}
+
+#[test]
+fn a_paragraph_style_gives_runs_in_a_link_and_a_field_its_formatting_too() {
+    let styles = paragraph_style_rpr("Custom", "Custom", "", "<w:b/>");
+    let body = styled_paragraph(
+        "Custom",
+        &format!(
+            r##"<w:bookmarkStart w:id="0" w:name="top"/><w:hyperlink w:anchor="top">{}</w:hyperlink>{}<w:fldSimple w:instr=" DATE ">{}</w:fldSimple>"##,
+            run("", "link"),
+            run("<w:b w:val=\"0\"/>", " and "),
+            run("", "date")
+        ),
+    );
+
+    let text = styled(&styles, &body);
+
+    assert!(text.contains("[**link**](#top)"), "{text}");
+    assert!(text.contains("and **date**"), "{text}");
+}
+
+#[test]
+fn a_paragraph_style_reaches_its_runs_through_based_on() {
+    let styles = format!(
+        "{}{}",
+        paragraph_style_rpr("Base", "Base", "", "<w:i/>"),
+        paragraph_style_rpr("Kid", "Kid", r#"<w:basedOn w:val="Base"/>"#, "<w:b/>")
+    );
+
+    assert_eq!(
+        styled(&styles, &styled_paragraph("Kid", &run("", "x"))),
+        "***x***\n"
+    );
+}
+
+#[test]
+fn the_default_paragraph_style_formats_a_paragraph_without_a_style() {
+    let styles = r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:b/></w:rPr></w:style>"#;
+
+    assert_eq!(
+        styled(styles, &format!("<w:p>{}</w:p>", run("", "x"))),
+        "**x**\n"
+    );
+}
+
+#[test]
+fn document_defaults_format_every_run() {
+    let styles =
+        r#"<w:docDefaults><w:rPrDefault><w:rPr><w:b/></w:rPr></w:rPrDefault></w:docDefaults>"#;
+
+    assert_eq!(
+        styled(styles, &format!("<w:p>{}</w:p>", run("", "x"))),
+        "**x**\n"
+    );
+}
+
+#[test]
+fn a_character_style_toggles_off_what_the_paragraph_style_turned_on() {
+    let styles = format!(
+        "{}{}",
+        paragraph_style_rpr("Custom", "Custom", "", "<w:b/>"),
+        r#"<w:style w:type="character" w:styleId="Strong"><w:name w:val="Strong"/><w:rPr><w:b/></w:rPr></w:style><w:style w:type="character" w:styleId="Plain"><w:name w:val="Plain"/><w:rPr><w:b w:val="0"/></w:rPr></w:style>"#
+    );
+    let body = styled_paragraph(
+        "Custom",
+        &format!(
+            "{}{}{}",
+            run(r#"<w:rStyle w:val="Strong"/>"#, "off "),
+            run(r#"<w:rStyle w:val="Plain"/>"#, "on "),
+            run(r#"<w:rStyle w:val="Strong"/><w:b/>"#, "direct")
+        ),
+    );
+
+    assert_eq!(styled(&styles, &body), "off **on direct**\n");
+}
+
+#[test]
+fn a_character_style_with_bold_in_a_plain_paragraph_is_bold() {
+    let styles = r#"<w:style w:type="character" w:styleId="Strong"><w:name w:val="Strong"/><w:rPr><w:b/></w:rPr></w:style>"#;
+
+    assert_eq!(
+        styled(
+            styles,
+            &format!("<w:p>{}</w:p>", run(r#"<w:rStyle w:val="Strong"/>"#, "x"))
+        ),
+        "**x**\n"
+    );
+}
+
+#[test]
+fn the_default_character_style_is_the_character_base() {
+    let styles = r#"<w:style w:type="character" w:default="1" w:styleId="Plain"><w:name w:val="Default Paragraph Font"/><w:rPr><w:i/></w:rPr></w:style>"#;
+
+    assert_eq!(
+        styled(styles, &format!("<w:p>{}</w:p>", run("", "x"))),
+        "*x*\n"
+    );
+}
+
+#[test]
+fn a_character_style_overrides_a_non_toggle_of_the_paragraph_style() {
+    let styles = format!(
+        "{}{}",
+        paragraph_style_rpr(
+            "Custom",
+            "Custom",
+            "",
+            r#"<w:vertAlign w:val="superscript"/>"#
+        ),
+        r#"<w:style w:type="character" w:styleId="Flat"><w:name w:val="Flat"/><w:rPr><w:vertAlign w:val="baseline"/></w:rPr></w:style>"#
+    );
+    let body = styled_paragraph(
+        "Custom",
+        &format!(
+            "{}{}",
+            run("", "up "),
+            run(r#"<w:rStyle w:val="Flat"/>"#, "flat")
+        ),
+    );
+
+    assert_eq!(styled(&styles, &body), "<sup>up</sup> flat\n");
+}
+
+#[test]
+fn direct_properties_override_the_paragraph_style_absolutely() {
+    let styles = paragraph_style_rpr("Custom", "Custom", "", "<w:b/><w:i/>");
+    let body = styled_paragraph(
+        "Custom",
+        &format!(
+            "{}{}",
+            run(r#"<w:b w:val="0"/>"#, "off "),
+            run("<w:b/>", "on")
+        ),
+    );
+
+    assert_eq!(styled(&styles, &body), "*off* ***on***\n");
+}
+
+#[test]
+fn a_hyperlink_character_style_removes_the_paragraph_underline() {
+    let styles = format!(
+        "{}{}",
+        paragraph_style_rpr("Custom", "Custom", "", r#"<w:u w:val="single"/>"#),
+        r#"<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/></w:style>"#
+    );
+    let body = styled_paragraph(
+        "Custom",
+        &run(
+            r#"<w:rStyle w:val="Hyperlink"/><w:u w:val="single"/>"#,
+            "link",
+        ),
+    );
+
+    assert_eq!(styled(&styles, &body), "link\n");
+}
+
+#[test]
+fn a_heading_style_does_not_make_the_heading_bold() {
+    let styles = r#"<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:rPr><w:b/><w:i/><w:u w:val="single"/></w:rPr></w:style>"#;
+
+    assert_eq!(
+        styled(styles, &styled_paragraph("Heading1", &run("", "Heading"))),
+        "# Heading\n"
+    );
+}
+
+#[test]
+fn a_heading_style_still_upper_cases_and_raises_its_text() {
+    let styles = r#"<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:rPr><w:b/><w:caps/><w:vertAlign w:val="superscript"/></w:rPr></w:style>"#;
+
+    assert_eq!(
+        styled(styles, &styled_paragraph("Heading1", &run("", "Heading"))),
+        "# <sup>HEADING</sup>\n"
+    );
+}
+
+#[test]
+fn a_quote_style_does_not_italicize_the_quote() {
+    let styles = r#"<w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:rPr><w:i/></w:rPr></w:style>"#;
+
+    assert_eq!(
+        styled(styles, &styled_paragraph("Quote", &run("", "said"))),
+        "> said\n"
+    );
+}
+
+#[test]
+fn a_run_keeps_its_own_emphasis_inside_a_heading() {
+    let styles = r#"<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:rPr><w:b/></w:rPr></w:style><w:style w:type="character" w:styleId="Strong"><w:name w:val="Strong"/><w:rPr><w:b/></w:rPr></w:style>"#;
+    let body = styled_paragraph(
+        "Heading1",
+        &format!(
+            "{}{}{}",
+            run("", "plain "),
+            run("<w:i/>", "slanted "),
+            run(r#"<w:rStyle w:val="Strong"/>"#, "strong")
+        ),
+    );
+
+    assert_eq!(styled(styles, &body), "# plain *slanted* **strong**\n");
+}

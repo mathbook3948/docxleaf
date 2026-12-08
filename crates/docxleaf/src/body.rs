@@ -30,14 +30,15 @@ use crate::model::SectionStart;
 use crate::model::Slots;
 use crate::model::Table;
 use crate::model::TextStyle;
-use crate::model::Vertical;
 use crate::numbering::Counters;
 use crate::numbering::Numbering;
 use crate::numbering::left_indent;
 use crate::package::Package;
 use crate::package::Part;
 use crate::package::PartKind;
+use crate::styles::CharacterRun;
 use crate::styles::NumberingRef;
+use crate::styles::RunBase;
 use crate::styles::Styles;
 use crate::styles::font_of;
 use crate::styles::toggle_is_on;
@@ -115,6 +116,8 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
         ends_sections: true,
         drop_cap: Vec::new(),
         chapter: None,
+        character_runs: HashMap::new(),
+        plain_character_run: None,
     };
     let mut blocks = break_sections(reader.blocks(body), &sections);
     reader.ends_sections = false;
@@ -485,6 +488,8 @@ struct Reader<'r, 'e> {
     ends_sections: bool,
     drop_cap: Vec<Inline>,
     chapter: Option<(u8, String)>,
+    character_runs: HashMap<String, CharacterRun>,
+    plain_character_run: Option<CharacterRun>,
 }
 
 struct OpenList {
@@ -639,7 +644,10 @@ impl<'e> Reader<'_, 'e> {
         }
 
         let mut content = Content::default();
-        self.inlines(paragraph, TextStyle::default(), &mut content);
+        let base = self
+            .styles
+            .paragraph_run(paragraph_style_id(properties), &role);
+        self.inlines(paragraph, base, &mut content);
         self.flush_fields(&mut content);
         if drop_cap {
             for piece in content.pieces {
@@ -674,9 +682,7 @@ impl<'e> Reader<'_, 'e> {
 
     fn role(&mut self, properties: Option<Element<'_>>) -> Role {
         self.chapter = None;
-        let style = properties
-            .and_then(|properties| properties.child(Ns::W, "pStyle"))
-            .and_then(|style| style.attribute(Ns::W, "val"))
+        let style = paragraph_style_id(properties)
             .map(|id| self.styles.paragraph(id))
             .unwrap_or_default();
         let direct_heading = properties
@@ -745,7 +751,7 @@ impl<'e> Reader<'_, 'e> {
         u8::try_from(self.open_lists.len().saturating_sub(1)).unwrap_or(u8::MAX)
     }
 
-    fn inlines(&mut self, parent: Element<'e>, style: TextStyle, content: &mut Content) {
+    fn inlines(&mut self, parent: Element<'e>, style: RunBase, content: &mut Content) {
         for element in parent.elements() {
             match (element.ns(), element.name()) {
                 (Ns::W, "r") => self.run(element, style, content),
@@ -764,7 +770,12 @@ impl<'e> Reader<'_, 'e> {
                         content.push(&mut self.fields, Piece::Inline(anchor));
                     }
                 }
-                _ => self.run_part(element, style, None, content),
+                _ => self.run_part(
+                    element,
+                    style.apply(&CharacterRun::default()),
+                    None,
+                    content,
+                ),
             }
         }
     }
@@ -784,7 +795,7 @@ impl<'e> Reader<'_, 'e> {
         }
     }
 
-    fn run(&mut self, run: Element<'e>, inherited: TextStyle, content: &mut Content) {
+    fn run(&mut self, run: Element<'e>, inherited: RunBase, content: &mut Content) {
         let properties = run.child(Ns::W, "rPr");
         if properties
             .and_then(|properties| properties.child(Ns::W, "vanish"))
@@ -792,7 +803,7 @@ impl<'e> Reader<'_, 'e> {
         {
             return;
         }
-        let style = self.run_style(properties, inherited);
+        let style = self.run_style(properties, &inherited);
         let symbol_font = symbol_font_of(properties);
         for element in run.elements() {
             self.run_part(element, style, symbol_font.as_deref(), content);
@@ -852,14 +863,30 @@ impl<'e> Reader<'_, 'e> {
         }
     }
 
-    fn run_style(&self, properties: Option<Element<'_>>, inherited: TextStyle) -> TextStyle {
-        let Some(properties) = properties else {
-            return inherited;
+    fn character_run(&mut self, id: Option<&str>) -> CharacterRun {
+        let Some(id) = id else {
+            let styles = self.styles;
+            return *self
+                .plain_character_run
+                .get_or_insert_with(|| styles.character(None));
         };
-        let mut style = properties
-            .child(Ns::W, "rStyle")
-            .and_then(|style| style.attribute(Ns::W, "val"))
-            .map_or(inherited, |id| merge(inherited, self.styles.run(id)));
+        if let Some(cached) = self.character_runs.get(id) {
+            return *cached;
+        }
+        let resolved = self.styles.character(Some(id));
+        self.character_runs.insert(id.to_string(), resolved);
+        resolved
+    }
+
+    fn run_style(&mut self, properties: Option<Element<'_>>, inherited: &RunBase) -> TextStyle {
+        let id = properties
+            .and_then(|properties| properties.child(Ns::W, "rStyle"))
+            .and_then(|style| style.attribute(Ns::W, "val"));
+        let character = self.character_run(id);
+        let mut style = inherited.apply(&character);
+        let Some(properties) = properties else {
+            return style;
+        };
         let toggle = |name: &str| properties.child(Ns::W, name).map(toggle_is_on);
         if let Some(bold) = toggle("b") {
             style.bold = bold;
@@ -871,11 +898,9 @@ impl<'e> Reader<'_, 'e> {
             (None, None) => {}
             (single, double) => style.strike = single == Some(true) || double == Some(true),
         }
-        let link_style = properties
-            .child(Ns::W, "rStyle")
-            .and_then(|style| style.attribute(Ns::W, "val"))
-            .is_some_and(|id| self.styles.is_link_style(id));
-        if !link_style && let Some(underline) = properties.child(Ns::W, "u") {
+        if !character.link
+            && let Some(underline) = properties.child(Ns::W, "u")
+        {
             style.underline = value_is_not_none(underline);
         }
         if let Some(highlight) = properties.child(Ns::W, "highlight") {
@@ -896,7 +921,7 @@ impl<'e> Reader<'_, 'e> {
         style
     }
 
-    fn hyperlink(&mut self, link: Element<'e>, style: TextStyle, content: &mut Content) {
+    fn hyperlink(&mut self, link: Element<'e>, style: RunBase, content: &mut Content) {
         let target = link
             .attribute(Ns::R, "id")
             .and_then(|id| self.part.hyperlink(id))
@@ -914,7 +939,7 @@ impl<'e> Reader<'_, 'e> {
         self.wrap_link(target, inner.pieces, content);
     }
 
-    fn simple_field(&mut self, field: Element<'e>, style: TextStyle, content: &mut Content) {
+    fn simple_field(&mut self, field: Element<'e>, style: RunBase, content: &mut Content) {
         let instruction = field.attribute(Ns::W, "instr");
         if let Some(inline) = instruction.and_then(page_field) {
             content.push(&mut self.fields, Piece::Inline(inline));
@@ -1882,22 +1907,8 @@ fn tokenize(text: &str) -> Vec<String> {
     tokens
 }
 
-fn merge(inherited: TextStyle, run_style: TextStyle) -> TextStyle {
-    TextStyle {
-        bold: inherited.bold || run_style.bold,
-        italic: inherited.italic || run_style.italic,
-        strike: inherited.strike || run_style.strike,
-        underline: inherited.underline || run_style.underline,
-        highlight: inherited.highlight || run_style.highlight,
-        vertical: if run_style.vertical == Vertical::Baseline {
-            inherited.vertical
-        } else {
-            run_style.vertical
-        },
-        caps: inherited.caps || run_style.caps,
-        small_caps: inherited.small_caps || run_style.small_caps,
-        code: inherited.code || run_style.code,
-    }
+fn paragraph_style_id<'a>(properties: Option<Element<'a>>) -> Option<&'a str> {
+    properties?.child(Ns::W, "pStyle")?.attribute(Ns::W, "val")
 }
 
 #[cfg(test)]

@@ -12,6 +12,35 @@ const MAX_CHAIN: usize = 64;
 pub(crate) struct Styles {
     by_id: HashMap<String, StyleDef>,
     base_font: Option<String>,
+    defaults: RunDef,
+    default_paragraph: Option<String>,
+    default_character: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Toggles {
+    bold: bool,
+    italic: bool,
+    strike: bool,
+    caps: bool,
+    small_caps: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct RunBase {
+    pub(crate) style: TextStyle,
+    defaults: Toggles,
+    paragraph: Toggles,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CharacterRun {
+    pub(crate) link: bool,
+    toggles: Toggles,
+    underline: Option<bool>,
+    highlight: Option<bool>,
+    vertical: Option<Vertical>,
+    code: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -36,6 +65,11 @@ struct StyleDef {
     outline_level: Option<u32>,
     num_id: Option<String>,
     num_level: Option<u8>,
+    run: RunDef,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct RunDef {
     bold: Option<bool>,
     italic: Option<bool>,
     strike: Option<bool>,
@@ -49,6 +83,111 @@ struct StyleDef {
 
 pub(crate) fn toggle_is_on(element: Element<'_>) -> bool {
     !matches!(element.attribute(Ns::W, "val"), Some("false" | "0" | "off"))
+}
+
+impl RunDef {
+    fn read(run: Element<'_>) -> Self {
+        let single = run.child(Ns::W, "strike").map(toggle_is_on);
+        let double = run.child(Ns::W, "dstrike").map(toggle_is_on);
+        Self {
+            bold: run.child(Ns::W, "b").map(toggle_is_on),
+            italic: run.child(Ns::W, "i").map(toggle_is_on),
+            strike: match (single, double) {
+                (None, None) => None,
+                (single, double) => Some(single == Some(true) || double == Some(true)),
+            },
+            underline: run.child(Ns::W, "u").map(value_is_not_none),
+            highlight: run.child(Ns::W, "highlight").map(value_is_not_none),
+            caps: run.child(Ns::W, "caps").map(toggle_is_on),
+            small_caps: run.child(Ns::W, "smallCaps").map(toggle_is_on),
+            vertical: run
+                .child(Ns::W, "vertAlign")
+                .map(|element| vertical_of(element.attribute(Ns::W, "val"))),
+            font: font_of(run),
+        }
+    }
+
+    fn cascade(chain: &[&StyleDef]) -> Self {
+        let nearest =
+            |pick: fn(&RunDef) -> Option<bool>| chain.iter().find_map(|def| pick(&def.run));
+        Self {
+            bold: nearest(|run| run.bold),
+            italic: nearest(|run| run.italic),
+            strike: nearest(|run| run.strike),
+            underline: nearest(|run| run.underline),
+            highlight: nearest(|run| run.highlight),
+            caps: nearest(|run| run.caps),
+            small_caps: nearest(|run| run.small_caps),
+            vertical: chain.iter().find_map(|def| def.run.vertical),
+            font: chain.iter().find_map(|def| def.run.font.clone()),
+        }
+    }
+
+    fn toggles(&self) -> Toggles {
+        Toggles {
+            bold: self.bold.unwrap_or(false),
+            italic: self.italic.unwrap_or(false),
+            strike: self.strike.unwrap_or(false),
+            caps: self.caps.unwrap_or(false),
+            small_caps: self.small_caps.unwrap_or(false),
+        }
+    }
+}
+
+impl Toggles {
+    fn without_emphasis(self) -> Self {
+        Self {
+            caps: self.caps,
+            small_caps: self.small_caps,
+            ..Self::default()
+        }
+    }
+
+    fn either(self, other: Self) -> Self {
+        Self {
+            bold: self.bold || other.bold,
+            italic: self.italic || other.italic,
+            strike: self.strike || other.strike,
+            caps: self.caps || other.caps,
+            small_caps: self.small_caps || other.small_caps,
+        }
+    }
+
+    fn toggled_by(self, paragraph: Self, character: Self) -> Self {
+        let flip =
+            |default: bool, paragraph: bool, character: bool| default || paragraph != character;
+        Self {
+            bold: flip(self.bold, paragraph.bold, character.bold),
+            italic: flip(self.italic, paragraph.italic, character.italic),
+            strike: flip(self.strike, paragraph.strike, character.strike),
+            caps: flip(self.caps, paragraph.caps, character.caps),
+            small_caps: flip(self.small_caps, paragraph.small_caps, character.small_caps),
+        }
+    }
+}
+
+pub(crate) fn conveys_look(role: &Role) -> bool {
+    matches!(
+        role,
+        Role::Heading(_) | Role::Title | Role::Quote | Role::Code
+    )
+}
+
+impl RunBase {
+    pub(crate) fn apply(&self, character: &CharacterRun) -> TextStyle {
+        let toggles = self.defaults.toggled_by(self.paragraph, character.toggles);
+        TextStyle {
+            bold: toggles.bold,
+            italic: toggles.italic,
+            strike: toggles.strike,
+            caps: toggles.caps,
+            small_caps: toggles.small_caps,
+            underline: character.underline.unwrap_or(self.style.underline),
+            highlight: character.highlight.unwrap_or(self.style.highlight),
+            vertical: character.vertical.unwrap_or(self.style.vertical),
+            code: character.code.unwrap_or(self.style.code),
+        }
+    }
 }
 
 impl StyleDef {
@@ -81,22 +220,7 @@ impl StyleDef {
             }
         }
         if let Some(run) = style.child(Ns::W, "rPr") {
-            def.bold = run.child(Ns::W, "b").map(toggle_is_on);
-            def.italic = run.child(Ns::W, "i").map(toggle_is_on);
-            def.caps = run.child(Ns::W, "caps").map(toggle_is_on);
-            def.small_caps = run.child(Ns::W, "smallCaps").map(toggle_is_on);
-            def.underline = run.child(Ns::W, "u").map(value_is_not_none);
-            def.highlight = run.child(Ns::W, "highlight").map(value_is_not_none);
-            def.vertical = run
-                .child(Ns::W, "vertAlign")
-                .map(|element| vertical_of(element.attribute(Ns::W, "val")));
-            def.font = font_of(run);
-            let single = run.child(Ns::W, "strike").map(toggle_is_on);
-            let double = run.child(Ns::W, "dstrike").map(toggle_is_on);
-            def.strike = match (single, double) {
-                (None, None) => None,
-                (single, double) => Some(single == Some(true) || double == Some(true)),
-            };
+            def.run = RunDef::read(run);
         }
         def
     }
@@ -244,34 +368,43 @@ impl Styles {
             def.numbering_kind = style.attribute(Ns::W, "type") == Some("numbering");
             by_id.entry(id.to_string()).or_insert(def);
         }
-        let mut styles = Self {
-            by_id,
-            base_font: None,
+        let default_of = |kind: &str| {
+            root.elements()
+                .find(|style| {
+                    style.is(Ns::W, "style")
+                        && style.attribute(Ns::W, "type") == Some(kind)
+                        && style
+                            .attribute(Ns::W, "default")
+                            .is_some_and(|value| matches!(value, "1" | "true" | "on"))
+                })
+                .and_then(|style| style.attribute(Ns::W, "styleId"))
+                .map(str::to_string)
         };
-        let default_font = root
+        let defaults = root
             .child(Ns::W, "docDefaults")
             .and_then(|defaults| defaults.child(Ns::W, "rPrDefault"))
             .and_then(|default| default.child(Ns::W, "rPr"))
-            .and_then(font_of);
-        let normal_font = root
-            .elements()
-            .find(|style| {
-                style.is(Ns::W, "style")
-                    && style.attribute(Ns::W, "type") == Some("paragraph")
-                    && style
-                        .attribute(Ns::W, "default")
-                        .is_some_and(|value| matches!(value, "1" | "true" | "on"))
-            })
-            .and_then(|style| style.attribute(Ns::W, "styleId"))
+            .map(RunDef::read)
+            .unwrap_or_default();
+        let mut styles = Self {
+            by_id,
+            base_font: None,
+            defaults,
+            default_paragraph: default_of("paragraph"),
+            default_character: default_of("character"),
+        };
+        let normal_font = styles
+            .default_paragraph
+            .as_deref()
             .and_then(|id| styles.font_of_chain(id));
-        styles.base_font = normal_font.or(default_font);
+        styles.base_font = normal_font.or_else(|| styles.defaults.font.clone());
         styles
     }
 
     fn font_of_chain(&self, style_id: &str) -> Option<String> {
         self.chain(style_id)
             .into_iter()
-            .find_map(|def| def.font.clone())
+            .find_map(|def| def.run.font.clone())
     }
 
     pub(crate) fn is_code_font(&self, font: &str) -> bool {
@@ -285,7 +418,7 @@ impl Styles {
     fn has_code_font(&self, chain: &[&StyleDef]) -> bool {
         chain
             .iter()
-            .find_map(|def| def.font.as_deref())
+            .find_map(|def| def.run.font.as_deref())
             .is_some_and(|font| self.is_code_font(font))
     }
 
@@ -344,25 +477,60 @@ impl Styles {
                 .any(|def| def.name.as_deref().is_some_and(is_link_name))
     }
 
-    pub(crate) fn run(&self, style_id: &str) -> TextStyle {
+    pub(crate) fn character(&self, style_id: Option<&str>) -> CharacterRun {
+        let Some(style_id) = style_id.or(self.default_character.as_deref()) else {
+            return CharacterRun::default();
+        };
         let chain = self.chain(style_id);
-        TextStyle {
-            bold: chain.iter().find_map(|def| def.bold).unwrap_or(false),
-            italic: chain.iter().find_map(|def| def.italic).unwrap_or(false),
-            strike: chain.iter().find_map(|def| def.strike).unwrap_or(false),
-            vertical: chain
-                .iter()
-                .find_map(|def| def.vertical)
-                .unwrap_or_default(),
-            underline: !self.is_link_style(style_id)
-                && chain.iter().find_map(|def| def.underline).unwrap_or(false),
-            highlight: chain.iter().find_map(|def| def.highlight).unwrap_or(false),
-            caps: chain.iter().find_map(|def| def.caps).unwrap_or(false),
-            small_caps: chain.iter().find_map(|def| def.small_caps).unwrap_or(false),
-            code: chain
-                .iter()
-                .any(|def| def.name.as_deref().is_some_and(is_code_run_name))
-                || self.has_code_font(&chain),
+        let link = self.is_link_style(style_id);
+        let cascade = RunDef::cascade(&chain);
+        let code_named = chain
+            .iter()
+            .any(|def| def.name.as_deref().is_some_and(is_code_run_name));
+        let code_font = cascade.font.as_deref().map(|font| self.is_code_font(font));
+        CharacterRun {
+            link,
+            toggles: cascade.toggles(),
+            underline: if link { Some(false) } else { cascade.underline },
+            highlight: cascade.highlight,
+            vertical: cascade.vertical,
+            code: if code_named { Some(true) } else { code_font },
+        }
+    }
+
+    pub(crate) fn paragraph_run(&self, style_id: Option<&str>, role: &Role) -> RunBase {
+        let style_id = style_id
+            .filter(|id| self.by_id.contains_key(*id))
+            .or(self.default_paragraph.as_deref());
+        let chain = style_id.map_or_else(Vec::new, |id| self.chain(id));
+        let paragraph = RunDef::cascade(&chain);
+        let (mut defaults, mut own) = (self.defaults.toggles(), paragraph.toggles());
+        let (mut underline, mut highlight) = (
+            paragraph.underline.or(self.defaults.underline),
+            paragraph.highlight.or(self.defaults.highlight),
+        );
+        if conveys_look(role) {
+            (defaults, own) = (defaults.without_emphasis(), own.without_emphasis());
+            (underline, highlight) = (None, None);
+        }
+        let toggles = defaults.either(own);
+        RunBase {
+            style: TextStyle {
+                bold: toggles.bold,
+                italic: toggles.italic,
+                strike: toggles.strike,
+                caps: toggles.caps,
+                small_caps: toggles.small_caps,
+                underline: underline.unwrap_or(false),
+                highlight: highlight.unwrap_or(false),
+                vertical: paragraph
+                    .vertical
+                    .or(self.defaults.vertical)
+                    .unwrap_or_default(),
+                code: false,
+            },
+            defaults,
+            paragraph: own,
         }
     }
 
