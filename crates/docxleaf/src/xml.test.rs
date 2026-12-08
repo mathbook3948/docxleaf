@@ -311,3 +311,17 @@ fn a_wide_element_lists_its_children_in_linear_steps() {
     assert_eq!(root.children().count(), 100_000);
     assert_eq!(root.text().len(), 50_000);
 }
+
+#[test]
+fn a_name_is_stored_once_and_found_again() {
+    let limits = Limits::default();
+    let mut budget = TreeBudget::new(&limits);
+    let mut tree = Tree::new();
+    let first = tree.intern("p", &mut budget).unwrap();
+    let second = tree.intern("r", &mut budget).unwrap();
+
+    assert_eq!(tree.intern("p", &mut budget).unwrap(), first);
+    assert_ne!(first, second);
+    assert_eq!(tree.name_of(second), "r");
+    assert_eq!(tree.name_text, "pr");
+}

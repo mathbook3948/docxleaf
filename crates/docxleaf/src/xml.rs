@@ -1,5 +1,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::hash::BuildHasher;
+use std::hash::RandomState;
 
 use quick_xml::NsReader;
 use quick_xml::escape::resolve_predefined_entity;
@@ -89,6 +91,7 @@ impl Ns {
     }
 }
 const NONE: u32 = u32::MAX;
+const NAME_OVERHEAD: usize = 64;
 
 #[derive(Clone, Copy, Debug)]
 struct ElementData {
@@ -135,8 +138,11 @@ pub(crate) struct Tree {
     nodes: Vec<NodeData>,
     attributes: Vec<AttributeData>,
     text: String,
-    names: Vec<Box<str>>,
-    name_ids: HashMap<Box<str>, u32>,
+    name_text: String,
+    name_spans: Vec<(u32, u32)>,
+    name_next: Vec<u32>,
+    name_ids: HashMap<u64, u32>,
+    name_hasher: RandomState,
     root: usize,
 }
 
@@ -241,8 +247,11 @@ impl Tree {
             nodes: Vec::new(),
             attributes: Vec::new(),
             text: String::new(),
-            names: Vec::new(),
+            name_text: String::new(),
+            name_spans: Vec::new(),
+            name_next: Vec::new(),
             name_ids: HashMap::new(),
+            name_hasher: RandomState::new(),
             root: 0,
         }
     }
@@ -254,19 +263,36 @@ impl Tree {
         }
     }
 
+    fn name_of(&self, id: u32) -> &str {
+        let (start, len) = self.name_spans.get(id as usize).copied().unwrap_or((0, 0));
+        let start = start as usize;
+        self.name_text
+            .get(start..start.saturating_add(len as usize))
+            .unwrap_or_default()
+    }
+
     fn intern(&mut self, name: &str, budget: &mut TreeBudget) -> Result<u32, Error> {
-        if let Some(id) = self.name_ids.get(name) {
-            return Ok(*id);
+        let hash = self.name_hasher.hash_one(name);
+        let first = self.name_ids.get(&hash).copied();
+        let mut candidate = first.unwrap_or(NONE);
+        while candidate != NONE {
+            if self.name_of(candidate) == name {
+                return Ok(candidate);
+            }
+            candidate = self
+                .name_next
+                .get(candidate as usize)
+                .copied()
+                .unwrap_or(NONE);
         }
-        budget.charge(
-            name.len()
-                .saturating_mul(2)
-                .saturating_add(2 * size_of::<Box<str>>())
-                .saturating_add(size_of::<u32>()),
-        )?;
-        let id = index_of(self.names.len())?;
-        self.names.push(name.into());
-        self.name_ids.insert(name.into(), id);
+        budget.charge(name.len().saturating_mul(2).saturating_add(NAME_OVERHEAD))?;
+        let id = index_of(self.name_spans.len())?;
+        let start = index_of(self.name_text.len())?;
+        let len = index_of(name.len())?;
+        self.name_text.push_str(name);
+        self.name_spans.push((start, len));
+        self.name_next.push(first.unwrap_or(NONE));
+        self.name_ids.insert(hash, id);
         Ok(id)
     }
 
@@ -673,7 +699,7 @@ impl<'t> Element<'t> {
     }
 
     pub(crate) fn name(self) -> &'t str {
-        &self.tree.names[self.data.name as usize]
+        self.tree.name_of(self.data.name)
     }
 
     pub(crate) fn is(self, ns: Ns, name: &str) -> bool {
@@ -686,7 +712,7 @@ impl<'t> Element<'t> {
         let end = first.saturating_add(self.data.attribute_count as usize);
         tree.attributes[first..end]
             .iter()
-            .find(|attribute| attribute.ns == ns && *tree.names[attribute.name as usize] == *name)
+            .find(|attribute| attribute.ns == ns && tree.name_of(attribute.name) == name)
             .map(|attribute| tree.slice(attribute.start, attribute.len))
     }
 
