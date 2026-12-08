@@ -1719,18 +1719,22 @@ fn a_code_line_break_stays_inside_the_block() {
 }
 
 #[test]
-fn a_run_set_directly_in_a_monospace_font_is_code() {
+fn a_run_font_set_directly_decides_code_over_its_style() {
     let body = format!(
-        "<w:p>{}{}{}</w:p>",
+        "<w:p>{}{}{}{}</w:p>",
         run("", "run "),
         run(
             r#"<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/>"#,
             "ls -la"
         ),
         run(r#"<w:rFonts w:ascii="Georgia"/>"#, " now"),
+        run(
+            r#"<w:rStyle w:val="CodeChar"/><w:rFonts w:ascii="Georgia"/>"#,
+            " plain",
+        ),
     );
 
-    assert_eq!(formatted(&body), "run `ls -la` now\n");
+    assert_eq!(formatted(&body), "run `ls -la` now plain\n");
 }
 
 #[test]

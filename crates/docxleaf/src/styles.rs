@@ -119,9 +119,13 @@ pub(crate) fn vertical_of(value: Option<&str>) -> Vertical {
 
 pub(crate) fn font_of(properties: &Element) -> Option<String> {
     let fonts = properties.child(Ns::W, "rFonts")?;
-    fonts
-        .attribute(Ns::W, "ascii")
-        .or_else(|| fonts.attribute(Ns::W, "hAnsi"))
+    if fonts.attribute(Ns::W, "asciiTheme").is_some() {
+        return None;
+    }
+    let ascii = fonts.attribute(Ns::W, "ascii");
+    let themed = fonts.attribute(Ns::W, "hAnsiTheme").is_some();
+    ascii
+        .or_else(|| (!themed).then(|| fonts.attribute(Ns::W, "hAnsi")).flatten())
         .map(str::trim)
         .filter(|font| !font.is_empty())
         .map(str::to_string)
@@ -130,7 +134,11 @@ pub(crate) fn font_of(properties: &Element) -> Option<String> {
 fn is_monospace(font: &str) -> bool {
     font.split(|character: char| !character.is_alphanumeric())
         .map(str::to_lowercase)
-        .any(|word| word.ends_with("mono") || MONOSPACE_WORDS.contains(&word.as_str()))
+        .any(|word| {
+            word.ends_with("mono")
+                || word.ends_with("coding")
+                || MONOSPACE_WORDS.contains(&word.as_str())
+        })
 }
 
 const MONOSPACE_WORDS: [&str; 14] = [

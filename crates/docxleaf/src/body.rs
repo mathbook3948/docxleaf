@@ -665,7 +665,7 @@ impl<'e> Reader<'_, 'e> {
             style.vertical = vertical_of(element.attribute(Ns::W, "val"));
         }
         if let Some(font) = font_of(properties) {
-            style.code = style.code || self.styles.is_code_font(&font);
+            style.code = self.styles.is_code_font(&font);
         }
         style
     }
