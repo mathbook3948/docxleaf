@@ -67,19 +67,19 @@ End.
 [^c1]: **Mina**: Is this still true?
 ```
 
-- **Text and structure:** headings and the document title, paragraphs, bold, italic, strikethrough, superscript and subscript, block quotes, and code blocks and inline code by style or monospace font.
+- **Text and structure:** headings and the document title, paragraphs, bold, italic, strikethrough, underline as `<u>`, superscript and subscript, block quotes, and code blocks and inline code by style or monospace font.
 - **Lists:** bulleted and numbered lists with the labels Word computes, such as `iii)` or `2.1`, nested by level and indentation.
-- **Tables:** GitHub tables, with a merged cell shown once (a short row label repeats in each row it spans), and a nested table written as lines inside its cell.
+- **Tables:** GitHub tables, with a merged cell shown once (a short row label repeats in each row it spans), and a nested table kept as inline HTML inside its cell, with its merges as `colspan` and `rowspan`.
 - **Links and notes:** hyperlinks, links to bookmarks with `<a id>` anchors (so a table of contents still works), footnotes, endnotes, and comments as footnotes beside the text they mark.
 - **Pages:** a marker where the file records a new page, with that page's header and footer and live `PAGE` and `NUMPAGES` numbers.
-- **Everything else in the text:** equations as LaTeX, text boxes, SmartArt as a list, charts as a table of their data, images by their alternative text, ruby (furigana), and characters in the `Symbol` and `Wingdings` fonts as Unicode.
+- **Everything else in the text:** equations as LaTeX, text boxes, SmartArt as a list, charts as a table of their data, images by their alternative text and path, or as data URIs when you ask for them, ruby (furigana), and characters in the `Symbol` and `Wingdings` fonts as Unicode.
 - **Tracked changes** read as if accepted, and hidden text is left out.
 
-Colors, fonts, sizes and layout are left out on purpose, and so are the image files themselves. Every decision about what is read and how is written down in [docs/architecture/reading.md](https://github.com/mathbook3948/docxleaf/blob/main/docs/architecture/reading.md).
+Colors, fonts, sizes and layout are left out on purpose, and so are the image files themselves unless you ask: `Options::embed_images(true)` writes each picture once at the end as a `data:` definition that every use of it refers to, as `![alt][image-1]`. Every decision about what is read and how is written down in [docs/architecture/reading.md](https://github.com/mathbook3948/docxleaf/blob/main/docs/architecture/reading.md).
 
 ## Untrusted files
 
-A DOCX file is untrusted input. Reading one never panics, and the time and output it takes grow linearly with the file, also for files built to blow up. `Limits` bounds the bytes it decompresses, the memory its parsed XML holds, and how deep that XML nests. `to_markdown_with` takes your own limits, and a failure is an `Error` whose `ErrorKind` says what went wrong, such as a password-protected file or a legacy `.doc`. The `upload` example shows both:
+A DOCX file is untrusted input. Reading one never panics, and the time and output it takes grow linearly with the file, also for files built to blow up. `Limits` bounds the bytes it decompresses, the memory its parsed XML holds, and how deep that XML nests. `to_markdown_with` takes `Options` with your own limits, and a failure is an `Error` whose `ErrorKind` says what went wrong, such as a password-protected file or a legacy `.doc`. The `upload` example shows both, and its `--embed-images` flag turns on `Options::embed_images`:
 
 ```sh
 cargo run --example upload -- report.docx

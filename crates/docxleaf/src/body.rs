@@ -12,6 +12,7 @@ use crate::model::Block;
 use crate::model::Cell;
 use crate::model::Comment;
 use crate::model::Document;
+use crate::model::ImageTarget;
 use crate::model::Inline;
 use crate::model::Marker;
 use crate::model::Note;
@@ -40,6 +41,7 @@ use crate::styles::NumberingRef;
 use crate::styles::Styles;
 use crate::styles::font_of;
 use crate::styles::toggle_is_on;
+use crate::styles::underline_is_on;
 use crate::styles::vertical_of;
 use crate::symbols;
 use crate::xml::Element;
@@ -144,6 +146,7 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
         running,
         sections,
         even_and_odd_headers,
+        pictures: Vec::new(),
     };
     anchors::resolve(&mut document);
     Ok(document)
@@ -867,6 +870,13 @@ impl<'e> Reader<'_, 'e> {
             (None, None) => {}
             (single, double) => style.strike = single == Some(true) || double == Some(true),
         }
+        let link_style = properties
+            .child(Ns::W, "rStyle")
+            .and_then(|style| style.attribute(Ns::W, "val"))
+            .is_some_and(|id| self.styles.is_link_style(id));
+        if !link_style && let Some(underline) = properties.child(Ns::W, "u") {
+            style.underline = underline_is_on(underline);
+        }
         if let Some(caps) = toggle("caps") {
             style.caps = caps;
         }
@@ -930,6 +940,11 @@ impl<'e> Reader<'_, 'e> {
         }
         if target.starts_with('#') {
             drop_page_leader(&mut inlines);
+        }
+        for inline in &mut inlines {
+            if let Inline::Text { style, .. } = inline {
+                style.underline = false;
+            }
         }
         content.push(
             &mut self.fields,
@@ -1681,7 +1696,7 @@ fn collect_text_paths(element: Element<'_>, texts: &mut Vec<String>) {
     }
 }
 
-fn image(alt: String, target: Option<String>) -> Option<Inline> {
+fn image(alt: String, target: Option<ImageTarget>) -> Option<Inline> {
     (!alt.is_empty() || target.is_some()).then_some(Inline::Image { alt, target })
 }
 
@@ -1865,6 +1880,7 @@ fn merge(inherited: TextStyle, run_style: TextStyle) -> TextStyle {
         bold: inherited.bold || run_style.bold,
         italic: inherited.italic || run_style.italic,
         strike: inherited.strike || run_style.strike,
+        underline: inherited.underline || run_style.underline,
         vertical: if run_style.vertical == Vertical::Baseline {
             inherited.vertical
         } else {

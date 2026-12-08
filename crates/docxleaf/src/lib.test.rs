@@ -88,7 +88,9 @@ fn limits_bound_the_parts_read() {
     };
 
     assert_eq!(
-        to_markdown_with(&bytes, &limits).unwrap_err().kind(),
+        to_markdown_with(&bytes, &Options::default().limits(limits))
+            .unwrap_err()
+            .kind(),
         ErrorKind::LimitExceeded
     );
 }
@@ -103,7 +105,28 @@ fn the_tree_budget_bounds_a_whole_read() {
 
     assert!(to_markdown(&bytes).is_ok());
     assert_eq!(
-        to_markdown_with(&bytes, &limits).unwrap_err().kind(),
+        to_markdown_with(&bytes, &Options::default().limits(limits))
+            .unwrap_err()
+            .kind(),
         ErrorKind::LimitExceeded
     );
+}
+
+#[test]
+fn default_options_read_as_to_markdown_does() {
+    let bytes = docx_with(BODY, &parts(STYLES, NUMBERING, FOOTNOTES));
+
+    assert_eq!(
+        to_markdown_with(&bytes, &Options::default()).unwrap(),
+        to_markdown(&bytes).unwrap()
+    );
+}
+
+#[test]
+fn options_start_without_embedded_images_and_with_the_default_limits() {
+    let options = Options::default();
+
+    assert!(!options.embed_images);
+    assert_eq!(options.limits, Limits::default());
+    assert!(options.embed_images(true).embed_images);
 }

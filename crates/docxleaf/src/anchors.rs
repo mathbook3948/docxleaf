@@ -113,7 +113,10 @@ fn take_anchors(inlines: &mut Vec<Inline>, anchors: &mut Vec<Inline>) {
     }
 }
 
-fn for_each_inlines(document: &mut Document, visit: &mut impl FnMut(&mut Vec<Inline>, bool)) {
+pub(crate) fn for_each_inlines(
+    document: &mut Document,
+    visit: &mut impl FnMut(&mut Vec<Inline>, bool),
+) {
     walk(&mut document.blocks, false, visit);
     for note in &mut document.notes {
         walk(&mut note.blocks, false, visit);

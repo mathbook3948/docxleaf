@@ -2,7 +2,7 @@
 //!
 //! [`to_markdown`] reads a DOCX file and renders its headings, paragraphs, lists, tables, links,
 //! images, and notes as CommonMark with GitHub tables and footnotes. [`to_markdown_with`] does the
-//! same within the [`Limits`] it is given.
+//! same within the [`Options`] it is given, which can also embed the pictures.
 //!
 //! ```no_run
 //! let bytes = std::fs::read("report.docx")?;
@@ -26,7 +26,9 @@ mod markdown;
 mod math;
 mod model;
 mod numbering;
+mod options;
 mod package;
+mod pictures;
 mod styles;
 mod symbols;
 mod xml;
@@ -35,17 +37,29 @@ mod zip;
 pub use error::Error;
 pub use error::ErrorKind;
 pub use limits::Limits;
+pub use options::Options;
 
-/// Reads a DOCX file with the default [`Limits`] and renders it as Markdown.
+/// Reads a DOCX file with the default [`Options`] and renders it as Markdown.
 pub fn to_markdown(bytes: &[u8]) -> Result<String, Error> {
-    to_markdown_with(bytes, &Limits::default())
+    to_markdown_with(bytes, &Options::default())
 }
 
-/// Reads a DOCX file and renders it as Markdown, failing with [`ErrorKind::LimitExceeded`] once it
-/// passes `limits`.
-pub fn to_markdown_with(bytes: &[u8], limits: &Limits) -> Result<String, Error> {
-    let mut package = package::Package::open(bytes, limits)?;
-    Ok(body::read(&mut package)?.to_markdown())
+/// Reads a DOCX file and renders it as Markdown within `options`, failing with
+/// [`ErrorKind::LimitExceeded`] once it passes their [`Limits`].
+pub fn to_markdown_with(bytes: &[u8], options: &Options) -> Result<String, Error> {
+    let mut package = package::Package::open(bytes, &options.limits)?;
+    let mut document = body::read(&mut package)?;
+    if options.embed_images {
+        pictures::embed(&mut document, &mut package)?;
+    }
+    let rendered = document.to_markdown();
+    let definitions = pictures::definitions(&mut package, &document.pictures, &rendered.pictures)?;
+    let mut text = rendered.text;
+    if !definitions.is_empty() {
+        text.push('\n');
+        text.push_str(&definitions);
+    }
+    Ok(text)
 }
 
 #[cfg(test)]

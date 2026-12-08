@@ -5,6 +5,7 @@ use crate::model::Block;
 use crate::model::Cell;
 use crate::model::Comment;
 use crate::model::Document;
+use crate::model::ImageTarget;
 use crate::model::Inline;
 use crate::model::Marker;
 use crate::model::Note;
@@ -39,6 +40,8 @@ const FORMATS: [PageFormat; 6] = [
     PageFormat::UpperLetter,
 ];
 const NOTE_INDENT: &str = "    ";
+const PICTURE_OPEN: char = '\u{1}';
+const PICTURE_CLOSE: char = '\u{2}';
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mode {
@@ -190,7 +193,16 @@ fn longest_backtick_run(text: &str) -> usize {
     longest
 }
 
-pub(crate) fn render(document: &Document) -> String {
+pub(crate) struct Rendered {
+    pub(crate) text: String,
+    pub(crate) pictures: Vec<usize>,
+}
+
+pub(crate) fn render(document: &Document) -> Rendered {
+    number_pictures(render_text(document))
+}
+
+fn render_text(document: &Document) -> String {
     let mut lists = Layout::for_document(document);
     let pages = with_parity_blanks(document, body_pages(document, &mut lists));
     let count = pages.len();
@@ -973,7 +985,7 @@ fn cell_text(cell: &Cell) -> String {
                     inline_text(&paragraph.inlines, context, false)
                 }
             },
-            Block::Table(table) => nested_table_text(table),
+            Block::Table(table) => nested_table_html(table),
             Block::Math(latex) => math_atom(latex, true),
             Block::PageBreak
             | Block::ManualPageBreak
@@ -988,14 +1000,36 @@ fn cell_text(cell: &Cell) -> String {
     parts.join("<br>")
 }
 
-fn nested_table_text(table: &Table) -> String {
-    Grid::of(table)
-        .rows
-        .iter()
-        .filter(|row| !row.is_empty())
-        .map(|row| row.join(" / "))
-        .collect::<Vec<_>>()
-        .join("<br>")
+fn nested_table_html(table: &Table) -> String {
+    let mut html = String::from("<table>");
+    let mut has_text = false;
+    for (index, row) in table.rows.iter().enumerate() {
+        let tag = if index == 0 { "th" } else { "td" };
+        let rows_left = table.rows.len().saturating_sub(index);
+        html.push_str("<tr>");
+        for cell in &row.cells {
+            let text = cell_text(cell);
+            has_text |= !text.is_empty();
+            html.push('<');
+            html.push_str(tag);
+            let columns = span(cell);
+            if columns > 1 {
+                html.push_str(&format!(" colspan=\"{columns}\""));
+            }
+            let rows = row_span(cell).min(rows_left);
+            if rows > 1 {
+                html.push_str(&format!(" rowspan=\"{rows}\""));
+            }
+            html.push('>');
+            html.push_str(&text);
+            html.push_str("</");
+            html.push_str(tag);
+            html.push('>');
+        }
+        html.push_str("</tr>");
+    }
+    html.push_str("</table>");
+    if has_text { html } else { String::new() }
 }
 
 fn render_definitions(document: &Document, heading_shift: u8) -> String {
@@ -1192,7 +1226,7 @@ fn flatten(inlines: &[Inline], context: Context, in_link: bool, pieces: &mut Vec
                 }
             }
             Inline::Image { alt, target } => {
-                pieces.push(Piece::Atom(image_atom(alt, target.as_deref(), context)));
+                pieces.push(Piece::Atom(image_atom(alt, target.as_ref(), context)));
             }
             Inline::Link { target, inlines } => {
                 if in_link {
@@ -1386,14 +1420,19 @@ fn delimiters(style: TextStyle) -> (String, String) {
         (false, false) => "",
     };
     let strike = if style.strike { "~~" } else { "" };
+    let (under, over) = if style.underline {
+        ("<u>", "</u>")
+    } else {
+        ("", "")
+    };
     let (raise, lower) = match style.vertical {
         Vertical::Baseline => ("", ""),
         Vertical::Superscript => ("<sup>", "</sup>"),
         Vertical::Subscript => ("<sub>", "</sub>"),
     };
     (
-        format!("{strike}{stars}{raise}"),
-        format!("{lower}{stars}{strike}"),
+        format!("{strike}{stars}{under}{raise}"),
+        format!("{lower}{over}{stars}{strike}"),
     )
 }
 
@@ -1423,11 +1462,53 @@ fn math_atom(latex: &str, in_table: bool) -> String {
     }
 }
 
-fn image_atom(alt: &str, target: Option<&str>, context: Context) -> String {
+fn image_atom(alt: &str, target: Option<&ImageTarget>, context: Context) -> String {
     let in_table = context.mode == Mode::Cell;
     let flat = alt.replace(['\r', '\n'], " ");
-    let destination = target.map_or_else(String::new, |target| destination(target, in_table));
-    format!("![{}]({destination})", escape(&flat, in_table, false))
+    let alt = escape(&flat, in_table, false);
+    match target {
+        Some(ImageTarget::Embedded(index)) => {
+            format!("![{alt}][{PICTURE_OPEN}{index}{PICTURE_CLOSE}]")
+        }
+        Some(ImageTarget::External(url) | ImageTarget::Part(url)) => {
+            format!("![{alt}]({})", destination(url, in_table))
+        }
+        None => format!("![{alt}]()"),
+    }
+}
+
+fn number_pictures(text: String) -> Rendered {
+    if !text.contains(PICTURE_OPEN) {
+        return Rendered {
+            text,
+            pictures: Vec::new(),
+        };
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut labels: HashMap<usize, usize> = HashMap::new();
+    let mut pictures = Vec::new();
+    let mut rest = text.as_str();
+    while let Some(start) = rest.find(PICTURE_OPEN) {
+        out.push_str(rest.get(..start).unwrap_or_default());
+        let after = rest
+            .get(start.saturating_add(PICTURE_OPEN.len_utf8())..)
+            .unwrap_or_default();
+        let (digits, tail) = after.split_once(PICTURE_CLOSE).unwrap_or((after, ""));
+        rest = tail;
+        let Ok(index) = digits.parse::<usize>() else {
+            continue;
+        };
+        let label = *labels.entry(index).or_insert_with(|| {
+            pictures.push(index);
+            pictures.len()
+        });
+        out.push_str(&format!("image-{label}"));
+    }
+    out.push_str(rest);
+    Rendered {
+        text: out,
+        pictures,
+    }
 }
 
 fn destination(target: &str, in_table: bool) -> String {

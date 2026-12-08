@@ -7,11 +7,11 @@ fn read_docx(bytes: &[u8]) -> Document {
 }
 
 fn markdown(body: &str) -> String {
-    read_docx(&docx(body)).to_markdown()
+    read_docx(&docx(body)).to_markdown().text
 }
 
 fn markdown_with(body: &str, parts: &[(&str, &str)]) -> String {
-    read_docx(&docx_with(body, parts)).to_markdown()
+    read_docx(&docx_with(body, parts)).to_markdown().text
 }
 
 fn p(text: &str) -> String {
@@ -137,7 +137,7 @@ fn a_page_break_before_any_text_keeps_the_heading() {
     let document = read_docx(&docx_with(&(p("intro") + body), &[("styles", STYLES)]));
 
     assert_eq!(
-        document.to_markdown(),
+        document.to_markdown().text,
         "<!-- page 1 -->\n\nintro\n\n<!-- page 2 -->\n\n# Chapter\n"
     );
 }
@@ -165,7 +165,7 @@ fn footnotes_and_endnotes_are_numbered_by_first_reference() {
     assert_eq!(document.notes.len(), 2);
     assert_eq!(document.notes[0].kind, NoteKind::Endnote);
     assert_eq!(
-        document.to_markdown(),
+        document.to_markdown().text,
         "a[^1]b[^2][^2]\n\n[^1]: End.\n[^2]: Foot.\n"
     );
 }
@@ -561,7 +561,7 @@ fn a_shape_with_neither_description_nor_picture_is_dropped() {
 
     let document = read_docx(&docx(&body));
 
-    assert_eq!(document.to_markdown(), "ab\n");
+    assert_eq!(document.to_markdown().text, "ab\n");
     let Block::Paragraph(paragraph) = &document.blocks[0] else {
         panic!("not a paragraph");
     };
@@ -720,6 +720,7 @@ fn a_table_in_a_footnote_stays_in_the_footnotes_part() {
     assert!(
         document
             .to_markdown()
+            .text
             .contains("![Cell](word/media/note.png)")
     );
 }
@@ -2565,4 +2566,129 @@ fn many_parity_sections_and_long_chapter_labels_keep_the_output_linear() {
     assert!(text.len() < sections * 140);
     assert!(text.contains("<!-- page 5999 -->"));
     assert!(!text.contains(&"L".repeat(65)));
+}
+
+const LINK_RELATIONSHIP: &str = r#"<Relationship Id="rIdL" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="http://x.test/" TargetMode="External"/>"#;
+const LINK_STYLES: &str = r#"<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:rPr><w:u w:val="single"/></w:rPr></w:style><w:style w:type="character" w:styleId="Under"><w:name w:val="Under"/><w:rPr><w:u w:val="double"/></w:rPr></w:style><w:style w:type="character" w:styleId="Plain"><w:name w:val="Plain"/><w:basedOn w:val="Under"/><w:rPr><w:u w:val="none"/></w:rPr></w:style>"#;
+
+fn underlined(body: &str) -> String {
+    markdown_with(
+        body,
+        &[("styles", LINK_STYLES), ("rels", LINK_RELATIONSHIP)],
+    )
+}
+
+#[test]
+fn underlined_text_is_wrapped_in_u() {
+    let body = format!(
+        "<w:p>{}{}</w:p>",
+        run("", "a "),
+        run(r#"<w:u w:val="single"/>"#, "b"),
+    );
+
+    assert_eq!(underlined(&body), "a <u>b</u>\n");
+}
+
+#[test]
+fn every_underline_value_but_none_underlines() {
+    let body = format!(
+        "<w:p>{}{}{}{}</w:p>",
+        run(r#"<w:u w:val="wave"/>"#, "a "),
+        run(r#"<w:u w:val="dotted"/>"#, "b "),
+        run(r#"<w:u w:val="none"/>"#, "c "),
+        run("<w:u/>", "d"),
+    );
+
+    assert_eq!(underlined(&body), "<u>a b</u> c <u>d</u>\n");
+}
+
+#[test]
+fn underline_nests_inside_emphasis_and_around_raised_text() {
+    let body = format!(
+        "<w:p>{}</w:p>",
+        run(
+            r#"<w:b/><w:strike/><w:u w:val="single"/><w:vertAlign w:val="superscript"/>"#,
+            "n"
+        ),
+    );
+
+    assert_eq!(underlined(&body), "~~**<u><sup>n</sup></u>**~~\n");
+}
+
+#[test]
+fn underlined_text_is_escaped_like_other_text() {
+    let body = format!("<w:p>{}</w:p>", run(r#"<w:u w:val="single"/>"#, "a*b&lt;c"));
+
+    assert_eq!(underlined(&body), "<u>a\\*b\\<c</u>\n");
+}
+
+#[test]
+fn a_character_style_underlines_and_none_turns_it_off() {
+    let body = format!(
+        "<w:p>{}{}{}</w:p>",
+        run(r#"<w:rStyle w:val="Under"/>"#, "a "),
+        run(r#"<w:rStyle w:val="Plain"/>"#, "b "),
+        run(r#"<w:rStyle w:val="Under"/><w:u w:val="none"/>"#, "c"),
+    );
+
+    assert_eq!(underlined(&body), "<u>a</u> b c\n");
+}
+
+#[test]
+fn a_run_in_a_hyperlink_gets_no_underline() {
+    let body = format!(
+        r#"<w:p><w:hyperlink r:id="rIdL">{}</w:hyperlink>{}{}</w:p>"#,
+        run(r#"<w:u w:val="single"/>"#, "link"),
+        run("", " "),
+        run(r#"<w:u w:val="single"/>"#, "after"),
+    );
+
+    assert_eq!(underlined(&body), "[link](http://x.test/) <u>after</u>\n");
+}
+
+#[test]
+fn the_hyperlink_character_style_gets_no_underline() {
+    let body = format!(
+        "<w:p>{}{}</w:p>",
+        run(r#"<w:rStyle w:val="Hyperlink"/>"#, "styled "),
+        run(
+            r#"<w:rStyle w:val="Hyperlink"/><w:u w:val="single"/>"#,
+            "direct"
+        ),
+    );
+
+    assert_eq!(underlined(&body), "styled direct\n");
+}
+
+#[test]
+fn a_hyperlink_field_gets_no_underline() {
+    let body = format!(
+        r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>HYPERLINK "http://y.test/"</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>{}<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#,
+        run(r#"<w:u w:val="single"/>"#, "field"),
+    );
+
+    assert_eq!(underlined(&body), "[field](http://y.test/)\n");
+}
+
+#[test]
+fn underlined_text_inside_a_table_cell_keeps_its_pipes_escaped() {
+    let body = format!(
+        "<w:tbl><w:tr><w:tc><w:p>{}</w:p></w:tc></w:tr></w:tbl>",
+        run(r#"<w:u w:val="single"/>"#, "a|b"),
+    );
+
+    assert_eq!(underlined(&body), "| <u>a\\|b</u> |\n| --- |\n");
+}
+
+#[test]
+fn a_table_in_a_cell_with_merges_reads_as_inline_html() {
+    let inner = r#"<w:tbl><w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>head</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:vMerge w:val="restart"/></w:tcPr><w:p><w:r><w:t>a</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>b|c</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p/></w:tc><w:tc><w:p><w:r><w:t>d</w:t></w:r></w:p><w:p><w:r><w:t>e</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>"#;
+    let body = format!(
+        "<w:tbl><w:tr><w:tc><w:p><w:r><w:t>outer</w:t></w:r></w:p>{inner}</w:tc></w:tr></w:tbl>"
+    );
+
+    assert_eq!(
+        markdown(&body),
+        "| outer<br><table><tr><th colspan=\"2\">head</th></tr><tr><td rowspan=\"2\">a</td><td>b\\|c</td></tr><tr><td>d<br>e</td></tr></table> |\n| --- |\n"
+    );
 }
