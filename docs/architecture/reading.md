@@ -23,6 +23,9 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A paragraph whose style chain has the name `Quote` or `Intense Quote` is a block quote, and consecutive quote paragraphs form one quote.
 - A paragraph whose style chain has the name `HTML Preformatted` or a name with the word `code` is a line of code, and consecutive code lines form one fenced code block.
 - A run whose character style chain has a name with the word `code` is an inline code span.
+- An equation is read from its Office Math structure into LaTeX, with fractions, scripts, radicals, n-ary operators, delimiters, matrices, equation arrays, functions, accents, bars, limits, and group characters.
+- An equation inside a paragraph is inline math `$...$`, and a display equation, alone or inside a paragraph, is a block `$$` of its own that splits the paragraph around it.
+- In a table cell a display equation is inline math, and in a code line an equation is its LaTeX.
 - In Markdown `$` is escaped, so text with dollar signs never reads as math.
 - Deleted text, text hidden with `vanish`, and field instructions are left out, and inserted text and field results are read.
 - A `PAGE`, `NUMPAGES`, or `SECTIONPAGES` field shows its page's number, the page count of the Markdown, or the page count of its section instead of the result Word saved.

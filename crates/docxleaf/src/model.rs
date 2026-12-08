@@ -35,6 +35,8 @@ pub(crate) enum Block {
     PageBreak,
     /// The end of a section. The blocks after it belong to the next section.
     SectionEnd,
+    /// A display equation, as LaTeX.
+    Math(String),
 }
 
 /// A paragraph and the role its style or numbering gives it.
@@ -132,6 +134,8 @@ pub(crate) enum Inline {
     CommentRef(usize),
     /// A page field: a page number or a page count, in a number format.
     Page(PageField),
+    /// An equation inside the text, as LaTeX.
+    Math(String),
     /// A picture, chart, or shape, by its alternative text.
     Image {
         /// The alternative text the author gave it, or its title when it has none, or empty.

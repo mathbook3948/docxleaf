@@ -22,6 +22,7 @@ mod error;
 mod fixture;
 mod limits;
 mod markdown;
+mod math;
 mod model;
 mod numbering;
 mod package;

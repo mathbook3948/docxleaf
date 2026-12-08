@@ -4,6 +4,7 @@ use std::mem;
 
 use crate::error::Error;
 use crate::error::ErrorKind;
+use crate::math;
 use crate::model::Block;
 use crate::model::Cell;
 use crate::model::Comment;
@@ -34,7 +35,6 @@ use crate::styles::Styles;
 use crate::styles::toggle_is_on;
 use crate::styles::vertical_of;
 use crate::xml::Element;
-use crate::xml::Node;
 use crate::xml::Ns;
 use crate::xml::is_document_char;
 
@@ -231,7 +231,7 @@ fn remap_comment_references(blocks: &mut [Block], map: &[Option<usize>]) {
                     remap_comment_references(&mut cell.blocks, map);
                 }
             }
-            Block::PageBreak | Block::SectionEnd => {}
+            Block::PageBreak | Block::SectionEnd | Block::Math(_) => {}
         }
     }
 }
@@ -417,6 +417,7 @@ struct Field {
 enum Piece {
     Inline(Inline),
     PageBreak,
+    Display(String),
 }
 
 #[derive(Default)]
@@ -460,6 +461,13 @@ impl<'e> Reader<'_, 'e> {
 
     fn collect_blocks(&mut self, container: &'e Element, blocks: &mut Vec<Block>) {
         for element in container.elements() {
+            if element.is(Ns::Math, "oMathPara") || element.is(Ns::Math, "oMath") {
+                let latex = math::display(element);
+                if !latex.is_empty() {
+                    blocks.push(Block::Math(latex));
+                }
+                continue;
+            }
             if element.ns != Ns::W {
                 continue;
             }
@@ -576,11 +584,22 @@ impl<'e> Reader<'_, 'e> {
                 (Ns::W, "ins" | "moveTo" | "smartTag" | "customXml" | "dir" | "bdo") => {
                     self.inlines(element, style, content);
                 }
-                (Ns::Math, "oMath" | "oMathPara") => {
-                    let text = math_text(element);
-                    content.text(&mut self.fields, &text, style);
-                }
+                (Ns::Math, "oMath" | "oMathPara") => self.equation(element, content),
                 _ => {}
+            }
+        }
+    }
+
+    fn equation(&mut self, element: &Element, content: &mut Content) {
+        if element.is(Ns::Math, "oMathPara") {
+            let latex = math::display(element);
+            if !latex.is_empty() {
+                content.push(&mut self.fields, Piece::Display(latex));
+            }
+        } else {
+            let latex = math::inline(element);
+            if !latex.is_empty() {
+                content.push(&mut self.fields, Piece::Inline(Inline::Math(latex)));
             }
         }
     }
@@ -629,10 +648,7 @@ impl<'e> Reader<'_, 'e> {
                     }
                 }
                 (Ns::W, "drawing" | "pict" | "object") => self.picture(element, content),
-                (Ns::Math, "oMath" | "oMathPara") => {
-                    let text = math_text(element);
-                    content.text(&mut self.fields, &text, style);
-                }
+                (Ns::Math, "oMath" | "oMathPara") => self.equation(element, content),
                 _ => {}
             }
         }
@@ -713,6 +729,7 @@ impl<'e> Reader<'_, 'e> {
             match piece {
                 Piece::Inline(inline) => inlines.push(inline),
                 Piece::PageBreak => breaks = breaks.saturating_add(1),
+                Piece::Display(latex) => inlines.push(Inline::Math(latex)),
             }
         }
         content.push(
@@ -1050,6 +1067,16 @@ fn split_at_page_breaks(role: Role, pieces: Vec<Piece>, blocks: &mut Vec<Block>)
                 }
                 blocks.push(Block::PageBreak);
             }
+            Piece::Display(latex) => {
+                if has_text(&inlines) {
+                    let role = role.take().unwrap_or(Role::Body);
+                    blocks.push(Block::Paragraph(Paragraph {
+                        role,
+                        inlines: mem::take(&mut inlines),
+                    }));
+                }
+                blocks.push(Block::Math(latex));
+            }
         }
     }
     blocks.push(Block::Paragraph(Paragraph {
@@ -1062,7 +1089,11 @@ fn has_text(inlines: &[Inline]) -> bool {
     inlines.iter().any(|inline| match inline {
         Inline::Text { text, .. } => !text.trim().is_empty(),
         Inline::Link { inlines, .. } => has_text(inlines),
-        Inline::NoteRef(_) | Inline::CommentRef(_) | Inline::Page(_) | Inline::Image { .. } => true,
+        Inline::NoteRef(_)
+        | Inline::CommentRef(_)
+        | Inline::Page(_)
+        | Inline::Math(_)
+        | Inline::Image { .. } => true,
         Inline::LineBreak => false,
     })
 }
@@ -1298,20 +1329,6 @@ fn collect_text_paths(element: &Element, texts: &mut Vec<String>) {
 
 fn image(alt: String, target: Option<String>) -> Option<Inline> {
     (!alt.is_empty() || target.is_some()).then_some(Inline::Image { alt, target })
-}
-
-fn math_text(element: &Element) -> String {
-    let mut text = String::new();
-    for node in &element.children {
-        if let Node::Element(child) = node {
-            if child.is(Ns::Math, "t") {
-                text.push_str(&child.text());
-            } else {
-                text.push_str(&math_text(child));
-            }
-        }
-    }
-    text
 }
 
 fn symbol(element: &Element) -> Option<char> {
