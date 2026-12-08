@@ -74,3 +74,4 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 ## Open
 
 - Chapter numbers in page numbers, and number formats beyond those list labels use.
+- Text that a font places in the private-use area on purpose, such as old Hangul in Hanyang PUA fonts, is dropped with the other private-use characters.
