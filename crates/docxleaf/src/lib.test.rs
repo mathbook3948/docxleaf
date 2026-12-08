@@ -5,7 +5,7 @@ const STYLES: &str = r#"<w:style w:type="paragraph" w:styleId="H1"><w:name w:val
 const NUMBERING: &str = r#"<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="lowerRoman"/><w:lvlText w:val="%1)"/><w:pPr><w:ind w:left="720"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="3"/></w:lvlOverride></w:num>"#;
 const FOOTNOTES: &str =
     r#"<w:footnote w:id="1"><w:p><w:r><w:t>note</w:t></w:r></w:p></w:footnote>"#;
-const BODY: &str = r#"<w:p><w:pPr><w:pStyle w:val="H1"/></w:pPr><w:r><w:t>Head</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val="L"/></w:pPr><w:r><w:rPr><w:rStyle w:val="S"/></w:rPr><w:t>item</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p><w:tbl><w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p><w:hyperlink w:anchor="a"><w:r><w:t>x|y</w:t></w:r></w:hyperlink></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>HYPERLINK "u"</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>f</w:t><w:br w:type="page"/></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#;
+const BODY: &str = r#"<w:p><w:pPr><w:pStyle w:val="H1"/></w:pPr><w:bookmarkStart w:id="0" w:name="a"/><w:r><w:t>Head</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val="L"/></w:pPr><w:r><w:rPr><w:rStyle w:val="S"/></w:rPr><w:t>item</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p><w:tbl><w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p><w:hyperlink w:anchor="a"><w:r><w:t>x|y</w:t></w:r></w:hyperlink></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>HYPERLINK "u"</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>f</w:t><w:br w:type="page"/></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#;
 
 fn parts<'a>(
     styles: &'a str,
@@ -38,7 +38,7 @@ fn the_sample_reads() {
 
     assert_eq!(
         markdown,
-        "# Head\n\n- iii) **item**[^1]\n\n| [x\\|y](#a) |\n| --- |\n\n[f](u)\n\n[^1]: note\n"
+        "# <a id=\"a\"></a>Head\n\n- iii) **item**[^1]\n\n| [x\\|y](#a) |\n| --- |\n\n[f](u)\n\n[^1]: note\n"
     );
 }
 

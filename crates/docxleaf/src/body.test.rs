@@ -97,11 +97,11 @@ fn skips_deleted_hidden_and_field_code_text() {
 #[test]
 fn hyperlinks_resolve_through_relationships_anchors_and_fields() {
     let rels = r#"<Relationship Id="rIdLink" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.com/a" TargetMode="External"/>"#;
-    let body = r#"<w:p><w:hyperlink r:id="rIdLink"><w:r><w:t>site</w:t></w:r></w:hyperlink><w:r><w:t xml:space="preserve"> </w:t></w:r><w:hyperlink w:anchor="intro"><w:r><w:t>back</w:t></w:r></w:hyperlink><w:r><w:t xml:space="preserve"> </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> HYPERLINK "https://example.org" \o "tip" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>field</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#;
+    let body = r#"<w:p><w:hyperlink r:id="rIdLink"><w:r><w:t>site</w:t></w:r></w:hyperlink><w:r><w:t xml:space="preserve"> </w:t></w:r><w:hyperlink w:anchor="intro"><w:r><w:t>back</w:t></w:r></w:hyperlink><w:r><w:t xml:space="preserve"> </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> HYPERLINK "https://example.org" \o "tip" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>field</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p><w:p><w:bookmarkStart w:id="0" w:name="intro"/><w:r><w:t>Intro</w:t></w:r><w:bookmarkEnd w:id="0"/></w:p>"#;
 
     assert_eq!(
         markdown_with(body, &[("rels", rels)]),
-        "[site](https://example.com/a) [back](#intro) [field](https://example.org)\n"
+        "[site](https://example.com/a) [back](#intro) [field](https://example.org)\n\n<a id=\"intro\"></a>Intro\n"
     );
 }
 
@@ -1587,7 +1587,7 @@ fn alignment_shows_in_headings_cells_and_links() {
         run(r#"<w:vertAlign w:val="subscript"/>"#, "i")
     );
     let link = format!(
-        r##"<w:p><w:hyperlink w:anchor="top">{}</w:hyperlink></w:p>"##,
+        r##"<w:p><w:bookmarkStart w:id="0" w:name="top"/><w:hyperlink w:anchor="top">{}</w:hyperlink></w:p>"##,
         run(r#"<w:vertAlign w:val="superscript"/>"#, "up")
     );
 
@@ -1614,11 +1614,11 @@ fn caps_show_upper_case_text_and_small_caps_change_nothing() {
 #[test]
 fn caps_inside_a_link_are_upper_case() {
     let body = format!(
-        r##"<w:p><w:hyperlink w:anchor="here">{}</w:hyperlink></w:p>"##,
+        r##"<w:p><w:bookmarkStart w:id="0" w:name="here"/><w:hyperlink w:anchor="here">{}</w:hyperlink></w:p>"##,
         run("<w:caps/>", "see here")
     );
 
-    assert_eq!(markdown(&body), "[SEE HERE](#here)\n");
+    assert_eq!(markdown(&body), "<a id=\"here\"></a>[SEE HERE](#here)\n");
 }
 
 #[test]
@@ -1832,6 +1832,16 @@ fn display_math_in_a_list_item_stays_in_the_item() {
 }
 
 #[test]
+fn a_link_to_a_bookmark_lands_on_its_anchor() {
+    let body = r#"<w:p><w:hyperlink w:anchor="_Toc1"><w:r><w:t>Target</w:t></w:r></w:hyperlink><w:r><w:t xml:space="preserve"> and </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> HYPERLINK \l "Note" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>note</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:t xml:space="preserve"> and </w:t></w:r><w:hyperlink w:anchor="missing"><w:r><w:t>nowhere</w:t></w:r></w:hyperlink></w:p><w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:bookmarkStart w:id="1" w:name="_Toc1"/><w:r><w:t>Target</w:t></w:r><w:bookmarkEnd w:id="1"/></w:p><w:p><w:bookmarkStart w:id="2" w:name="_GoBack"/><w:bookmarkStart w:id="3" w:name="Note"/><w:r><w:t>Body</w:t></w:r></w:p>"#;
+
+    assert_eq!(
+        markdown_with(body, &[("styles", STYLES)]),
+        "[Target](#_Toc1) and [note](#Note) and nowhere\n\n# <a id=\"_Toc1\"></a>Target\n\n<a id=\"Note\"></a>Body\n"
+    );
+}
+
+#[test]
 fn list_depth_follows_the_level_when_indentation_is_the_same() {
     let numbering = r#"<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:pPr><w:ind w:start="0" w:hanging="0"/></w:pPr></w:lvl><w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/><w:lvlText w:val="%2)"/><w:pPr><w:ind w:start="0" w:hanging="0"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>"#;
     let body = [
@@ -1862,5 +1872,25 @@ fn levels_compare_only_within_one_list_definition() {
     assert_eq!(
         markdown_with(&body, &[("numbering", numbering)]),
         "1. top\n   - level one\n   - other list\n   - level one again\n   - other again\n"
+    );
+}
+
+#[test]
+fn bookmarks_around_tables_and_cross_references_link_up() {
+    let body = r#"<w:p><w:r><w:t xml:space="preserve">See </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> REF _Ref200 \h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>Table 1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:t xml:space="preserve"> and </w:t></w:r><w:hyperlink w:anchor="본문"><w:r><w:t>본문</w:t></w:r></w:hyperlink><w:r><w:t xml:space="preserve"> and </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> REF _Ref300 </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>plain</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p><w:bookmarkStart w:id="1" w:name="_Ref200"/><w:tbl><w:tr><w:tc><w:p><w:r><w:t>cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:bookmarkEnd w:id="1"/><w:p><w:bookmarkStart w:id="2" w:name="본문"/><w:r><w:t>Body</w:t></w:r></w:p>"#;
+
+    assert_eq!(
+        markdown(body),
+        "See [Table 1](#_Ref200) and [본문](#본문) and plain\n\n<a id=\"_Ref200\"></a>\n\n| cell |\n| --- |\n\n<a id=\"본문\"></a>Body\n"
+    );
+}
+
+#[test]
+fn a_table_of_contents_entry_drops_its_page_number() {
+    let body = r#"<w:p><w:hyperlink w:anchor="_Toc1"><w:r><w:t>Intro</w:t></w:r><w:r><w:tab/></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGEREF _Toc1 \h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>3</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:hyperlink></w:p><w:p><w:hyperlink w:anchor="_Toc1"><w:r><w:t xml:space="preserve">Step	two</w:t></w:r></w:hyperlink></w:p><w:p><w:bookmarkStart w:id="1" w:name="_Toc1"/><w:r><w:t>Intro</w:t></w:r></w:p>"#;
+
+    assert_eq!(
+        markdown(body),
+        "[Intro](#_Toc1)\n\n[Step\ttwo](#_Toc1)\n\n<a id=\"_Toc1\"></a>Intro\n"
     );
 }

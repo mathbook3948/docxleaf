@@ -1009,6 +1009,7 @@ fn raw_text(inlines: &[Inline], out: &mut String) {
                 out.push_str(&text.replace("\r\n", "\n").replace('\r', "\n"))
             }
             Inline::LineBreak => out.push('\n'),
+            Inline::Anchor(_) => {}
             Inline::NoteRef(index) => out.push_str(&format!("[^{}]", index.saturating_add(1))),
             Inline::CommentRef(index) => {
                 out.push_str(&format!("[^c{}]", index.saturating_add(1)));
@@ -1048,6 +1049,7 @@ fn flatten(inlines: &[Inline], context: Context, in_link: bool, pieces: &mut Vec
         match inline {
             Inline::Text { text, style } => push_text(text, *style, pieces),
             Inline::LineBreak => pieces.push(Piece::Break),
+            Inline::Anchor(name) => pieces.push(Piece::Atom(format!("<a id=\"{name}\"></a>"))),
             Inline::NoteRef(index) => {
                 pieces.push(Piece::Atom(format!("[^{}]", index.saturating_add(1))));
             }

@@ -36,6 +36,14 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A page number restarts where a section sets a start and otherwise follows the page before, and `PAGE` uses its section's number format unless its own `\*` format switch names another.
 - A VML shape with a text path, such as a text watermark or WordArt, shows its text as a paragraph after the paragraph that anchors it.
 - A field whose instruction is `HYPERLINK` becomes a link.
+- A bookmark that some link in the document points to becomes an HTML anchor `<a id="name"></a>` where it starts, and a bookmark no link points to leaves nothing.
+- A bookmark name is linkable only when it is letters, digits, `_`, and `-` in any script, as Word writes them, and only its first start in the body, notes, or comments counts.
+- A bookmark that starts outside any paragraph, such as one around a table, gives its anchor on a line of its own before the table or where it starts.
+- A bookmark inside a code line gives its anchor on a line before the code block, since code shows no HTML.
+- A `REF`, `PAGEREF`, or `NOTEREF` field with the `\h` switch links its result to its bookmark.
+- A link to a bookmark that ends in a tab and a page number, as a table of contents entry does, leaves out the tab and the number.
+- Bookmarks in headers and footers give no anchor, since a header can show on many pages.
+- A link to a bookmark that gives no anchor keeps only its text, so every internal link in the Markdown lands somewhere.
 - Text boxes are read as blocks after the paragraph that anchors them.
 - A relationship id is resolved against the relationships of the part whose XML holds it, so a link or image in a footnote or endnote uses that note part's own relationships.
 - A drawing or VML picture becomes an image inline in the run's place that carries its alternative text, falling back to its title, and the part name or URL of its picture when it has one.
