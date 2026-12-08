@@ -17,7 +17,7 @@ Every change is reviewed against the same rules, so the rules live in tools that
 - Unit tests live in a sibling `<name>.test.rs` file.
 - Integration tests in `tests/fixtures.rs` read real files written by python-docx and LibreOffice, each kept with the script or source it was made from, and compare the whole Markdown with a checked-in expected file.
 - Integration tests in `tests/corpus.rs` read the test files of other DOCX libraries, copied unchanged with their licenses and listed with their source commits, and compare each with a checked-in expected Markdown file or error kind.
-- `tests/corpus/sweep.sh` reads every DOCX file of those libraries at their pinned commits and fails on a panic or a timeout, run by hand.
+- `tests/corpus/sweep.sh` reads every DOCX file of those libraries at their pinned commits and fails on a panic or a timeout, and the `corpus` workflow runs it on every push to `main`, on pull requests that change the reader or the corpus, and weekly.
 - Every workflow pins each action to a full commit SHA, and no checkout keeps the token.
 
 ## Open
