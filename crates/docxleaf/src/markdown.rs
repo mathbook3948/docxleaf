@@ -1462,14 +1462,19 @@ fn delimiters(style: TextStyle) -> (String, String) {
     } else {
         ("", "")
     };
+    let (small, large) = if style.small_caps {
+        (r#"<span style="font-variant: small-caps">"#, "</span>")
+    } else {
+        ("", "")
+    };
     let (raise, lower) = match style.vertical {
         Vertical::Baseline => ("", ""),
         Vertical::Superscript => ("<sup>", "</sup>"),
         Vertical::Subscript => ("<sub>", "</sub>"),
     };
     (
-        format!("{strike}{stars}{under}{mark}{raise}"),
-        format!("{lower}{unmark}{over}{stars}{strike}"),
+        format!("{strike}{stars}{under}{mark}{small}{raise}"),
+        format!("{lower}{large}{unmark}{over}{stars}{strike}"),
     )
 }
 

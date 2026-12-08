@@ -1506,7 +1506,7 @@ fn a_symbol_for_a_control_character_shows_nothing() {
     assert_eq!(markdown(body), "a\tb\n");
 }
 
-const FORMAT_STYLES: &str = r#"<w:style w:type="character" w:styleId="Raised"><w:name w:val="Raised"/><w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style><w:style w:type="character" w:styleId="RaisedKid"><w:name w:val="Raised Kid"/><w:basedOn w:val="Raised"/></w:style><w:style w:type="character" w:styleId="Flat"><w:name w:val="Flat"/><w:basedOn w:val="Raised"/><w:rPr><w:vertAlign w:val="baseline"/></w:rPr></w:style><w:style w:type="character" w:styleId="Loud"><w:name w:val="Loud"/><w:rPr><w:caps/></w:rPr></w:style><w:style w:type="character" w:styleId="CodeChar"><w:name w:val="Code Char"/></w:style><w:style w:type="character" w:styleId="Decoder"><w:name w:val="Decoder"/></w:style><w:style w:type="character" w:styleId="HtmlCode"><w:name w:val="HTML Code"/></w:style><w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="quote"/></w:style><w:style w:type="paragraph" w:styleId="Sharp"><w:name w:val="Intense Quote"/><w:basedOn w:val="Quote"/></w:style><w:style w:type="paragraph" w:styleId="QuoteHead"><w:name w:val="Quote Head"/><w:basedOn w:val="Quote"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr></w:style><w:style w:type="paragraph" w:styleId="Code"><w:name w:val="Code"/></w:style><w:style w:type="paragraph" w:styleId="Source"><w:name w:val="Source Code"/></w:style><w:style w:type="paragraph" w:styleId="Pre"><w:name w:val="HTML Preformatted"/></w:style><w:style w:type="paragraph" w:styleId="PreKid"><w:name w:val="Listing"/><w:basedOn w:val="Pre"/></w:style><w:style w:type="paragraph" w:styleId="Encoder"><w:name w:val="Encoder"/></w:style>"#;
+const FORMAT_STYLES: &str = r#"<w:style w:type="character" w:styleId="Raised"><w:name w:val="Raised"/><w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style><w:style w:type="character" w:styleId="RaisedKid"><w:name w:val="Raised Kid"/><w:basedOn w:val="Raised"/></w:style><w:style w:type="character" w:styleId="Flat"><w:name w:val="Flat"/><w:basedOn w:val="Raised"/><w:rPr><w:vertAlign w:val="baseline"/></w:rPr></w:style><w:style w:type="character" w:styleId="Loud"><w:name w:val="Loud"/><w:rPr><w:caps/></w:rPr></w:style><w:style w:type="character" w:styleId="Petite"><w:name w:val="Petite"/><w:rPr><w:smallCaps/></w:rPr></w:style><w:style w:type="character" w:styleId="PetiteKid"><w:name w:val="Petite Kid"/><w:basedOn w:val="Petite"/><w:rPr><w:smallCaps w:val="0"/></w:rPr></w:style><w:style w:type="character" w:styleId="CodeChar"><w:name w:val="Code Char"/></w:style><w:style w:type="character" w:styleId="Decoder"><w:name w:val="Decoder"/></w:style><w:style w:type="character" w:styleId="HtmlCode"><w:name w:val="HTML Code"/></w:style><w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="quote"/></w:style><w:style w:type="paragraph" w:styleId="Sharp"><w:name w:val="Intense Quote"/><w:basedOn w:val="Quote"/></w:style><w:style w:type="paragraph" w:styleId="QuoteHead"><w:name w:val="Quote Head"/><w:basedOn w:val="Quote"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr></w:style><w:style w:type="paragraph" w:styleId="Code"><w:name w:val="Code"/></w:style><w:style w:type="paragraph" w:styleId="Source"><w:name w:val="Source Code"/></w:style><w:style w:type="paragraph" w:styleId="Pre"><w:name w:val="HTML Preformatted"/></w:style><w:style w:type="paragraph" w:styleId="PreKid"><w:name w:val="Listing"/><w:basedOn w:val="Pre"/></w:style><w:style w:type="paragraph" w:styleId="Encoder"><w:name w:val="Encoder"/></w:style>"#;
 
 fn formatted(body: &str) -> String {
     markdown_with(body, &[("styles", FORMAT_STYLES)])
@@ -1600,16 +1600,111 @@ fn alignment_shows_in_headings_cells_and_links() {
 }
 
 #[test]
-fn caps_show_upper_case_text_and_small_caps_change_nothing() {
+fn caps_show_upper_case_text() {
     let body = format!(
-        "<w:p>{}{}{}{}</w:p>",
+        "<w:p>{}{}{}</w:p>",
         run("<w:caps/>", "straße "),
-        run("<w:smallCaps/>", "small "),
         run(r#"<w:rStyle w:val="Loud"/>"#, "loud "),
         run(r#"<w:rStyle w:val="Loud"/><w:caps w:val="0"/>"#, "quiet"),
     );
 
-    assert_eq!(formatted(&body), "STRASSE small LOUD quiet\n");
+    assert_eq!(formatted(&body), "STRASSE LOUD quiet\n");
+}
+
+#[test]
+fn small_caps_wrap_the_text_in_a_span() {
+    let body = format!(
+        "<w:p>{}{}</w:p>",
+        run("", "a "),
+        run("<w:smallCaps/>", "small")
+    );
+
+    assert_eq!(
+        formatted(&body),
+        "a <span style=\"font-variant: small-caps\">small</span>\n"
+    );
+}
+
+#[test]
+fn a_character_style_sets_small_caps_and_val_zero_turns_it_off() {
+    let body = format!(
+        "<w:p>{}{}{}{}</w:p>",
+        run(r#"<w:rStyle w:val="Petite"/>"#, "a "),
+        run(r#"<w:rStyle w:val="PetiteKid"/>"#, "b "),
+        run(
+            r#"<w:rStyle w:val="Petite"/><w:smallCaps w:val="0"/>"#,
+            "c "
+        ),
+        run(r#"<w:smallCaps w:val="false"/>"#, "d"),
+    );
+
+    assert_eq!(
+        formatted(&body),
+        "<span style=\"font-variant: small-caps\">a</span> b c d\n"
+    );
+}
+
+#[test]
+fn caps_win_over_small_caps() {
+    let body = format!(
+        "<w:p>{}{}</w:p>",
+        run("<w:caps/><w:smallCaps/>", "both "),
+        run(r#"<w:rStyle w:val="Loud"/><w:rStyle w:val="Petite"/>"#, "x")
+    );
+
+    assert_eq!(formatted(&body), "BOTH X\n");
+}
+
+#[test]
+fn small_caps_sit_inside_mark_and_outside_raised_text() {
+    let body = format!(
+        "<w:p>{}</w:p>",
+        run(
+            r#"<w:b/><w:u w:val="single"/><w:highlight w:val="yellow"/><w:smallCaps/><w:vertAlign w:val="superscript"/>"#,
+            "n"
+        )
+    );
+
+    assert_eq!(
+        formatted(&body),
+        "**<u><mark><span style=\"font-variant: small-caps\"><sup>n</sup></span></mark></u>**\n"
+    );
+}
+
+#[test]
+fn adjacent_small_caps_runs_share_one_span() {
+    let body = format!(
+        "<w:p>{}{}{}</w:p>",
+        run("<w:smallCaps/>", "one "),
+        run(r#"<w:rStyle w:val="Petite"/>"#, "two "),
+        run("", "three")
+    );
+
+    assert_eq!(
+        formatted(&body),
+        "<span style=\"font-variant: small-caps\">one two</span> three\n"
+    );
+}
+
+#[test]
+fn small_caps_in_a_table_cell_and_a_link_stay_inline() {
+    let cell = format!(
+        "<w:tbl><w:tr><w:tc><w:p>{}</w:p></w:tc></w:tr></w:tbl>",
+        run("<w:smallCaps/>", "a|b"),
+    );
+    let link = format!(
+        r##"<w:p><w:bookmarkStart w:id="0" w:name="here"/><w:hyperlink w:anchor="here">{}</w:hyperlink></w:p>"##,
+        run("<w:smallCaps/>", "see")
+    );
+
+    assert_eq!(
+        formatted(&cell),
+        "| <span style=\"font-variant: small-caps\">a\\|b</span> |\n| --- |\n"
+    );
+    assert_eq!(
+        formatted(&link),
+        "<a id=\"here\"></a>[<span style=\"font-variant: small-caps\">see</span>](#here)\n"
+    );
 }
 
 #[test]

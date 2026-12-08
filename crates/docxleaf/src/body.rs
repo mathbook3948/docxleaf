@@ -556,6 +556,7 @@ impl Content {
         };
         let style = TextStyle {
             caps: false,
+            small_caps: style.small_caps && !style.caps,
             ..style
         };
         self.push(fields, Piece::Inline(Inline::Text { text, style }));
@@ -882,6 +883,9 @@ impl<'e> Reader<'_, 'e> {
         }
         if let Some(caps) = toggle("caps") {
             style.caps = caps;
+        }
+        if let Some(small_caps) = toggle("smallCaps") {
+            style.small_caps = small_caps;
         }
         if let Some(element) = properties.child(Ns::W, "vertAlign") {
             style.vertical = vertical_of(element.attribute(Ns::W, "val"));
@@ -1891,6 +1895,7 @@ fn merge(inherited: TextStyle, run_style: TextStyle) -> TextStyle {
             run_style.vertical
         },
         caps: inherited.caps || run_style.caps,
+        small_caps: inherited.small_caps || run_style.small_caps,
         code: inherited.code || run_style.code,
     }
 }
