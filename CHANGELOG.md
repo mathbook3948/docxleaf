@@ -11,7 +11,7 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 - Underlined text renders as HTML `<u>`, except in hyperlinks, which already show as links.
 - Odd-page and even-page section breaks insert the blank page that reaches the right page number, and page numbers show the chapter from `chapStyle` and `chapSep`, as in `2-3`.
 - An `upload` example that reads a file within tighter `Limits` and explains each `ErrorKind`.
-- Benchmarks against mammoth.js and markitdown, rerun with `python3 bench/run.py`.
+- Benchmarks of docxleaf, mammoth.js, markitdown, pandoc, docx2python, docling, and a python-docx baseline, covering speed, memory, and a 32-feature output-quality matrix, rerun with `python3 bench/run.py`.
 - Ruby text, such as Japanese furigana, keeps its reading guide as HTML `<ruby>`.
 - SmartArt text reads as a bulleted list and charts read as their title and a table of series values, after the paragraph that holds them, including in headers, footers, notes, and comments.
 - Characters in the `Symbol` font and common glyphs of the `Wingdings` and `Wingdings 2` fonts, such as check boxes, arrows, and bullets, read as their Unicode characters, in `sym` elements and in runs set in those fonts, and private-use characters no longer leak from other fonts.

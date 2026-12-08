@@ -97,18 +97,18 @@ The last three rows are the like-for-like comparison. Every tool runs as a fresh
 
 | Input | docxleaf | mammoth.js | markitdown | pandoc | docx2python | docling |
 | --- | --- | --- | --- | --- | --- | --- |
-| One page | 4.4 ms, 3.6 MiB | 7.1 x slower, 77 MiB | 27 x slower, 108 MiB | n/a (whole process only), 119 MiB | 1.0 x slower, 24 MiB | 3.5 x slower, 663 MiB |
-| 300-page report | 40 ms, 11.6 MiB | 8.9 x slower, 242 MiB | 72 x slower, 173 MiB | n/a (whole process only), 244 MiB | 46 x slower, 77 MiB | 79 x slower, 725 MiB |
-| 200 tables | 122 ms, 38.5 MiB | 11 x slower, 735 MiB | 104 x slower, 392 MiB | n/a (whole process only), 525 MiB | 73 x slower, 246 MiB | 56 x slower, 797 MiB |
-| One page, a fresh process | 6 ms | 147 ms, 24 x slower | 414 ms, 66 x slower | 98 ms, 16 x slower | 61 ms, 10 x slower | 2655 ms, 424 x slower |
-| 300-page report, a fresh process | 46 ms | 545 ms, 12 x slower | 2957 ms, 64 x slower | 1834 ms, 40 x slower | 1896 ms, 41 x slower | 5883 ms, 127 x slower |
-| 200 tables, a fresh process | 145 ms | 1639 ms, 11 x slower | 13227 ms, 91 x slower | 4710 ms, 33 x slower | 9909 ms, 68 x slower | 9796 ms, 68 x slower |
+| One page | 4.4 ms, 3.7 MiB | 7.5 x slower, 77 MiB | 25 x slower, 108 MiB | n/a (whole process only), 118 MiB | 1.0 x faster, 24 MiB | 3.8 x slower, 663 MiB |
+| 300-page report | 44 ms, 11.5 MiB | 10 x slower, 243 MiB | 65 x slower, 173 MiB | n/a (whole process only), 244 MiB | 41 x slower, 77 MiB | 79 x slower, 724 MiB |
+| 200 tables | 130 ms, 38.5 MiB | 12 x slower, 651 MiB | 109 x slower, 392 MiB | n/a (whole process only), 525 MiB | 74 x slower, 246 MiB | 57 x slower, 796 MiB |
+| One page, a fresh process | 6 ms | 140 ms, 23 x slower | 432 ms, 71 x slower | 111 ms, 18 x slower | 68 ms, 11 x slower | 3568 ms, 586 x slower |
+| 300-page report, a fresh process | 48 ms | 597 ms, 12 x slower | 3361 ms, 70 x slower | 1786 ms, 37 x slower | 1860 ms, 39 x slower | 6675 ms, 139 x slower |
+| 200 tables, a fresh process | 149 ms | 1712 ms, 11 x slower | 14978 ms, 101 x slower | 4227 ms, 28 x slower | 10106 ms, 68 x slower | 10456 ms, 70 x slower |
 
 Pandoc's memory comes from a small launcher that starts it and reads the child's peak from `wait4`, because pandoc cannot report its own. The launcher itself peaks near 12 MiB, which is a floor under every value, and a check on three other tools shows the launcher agreeing with their own reports for two of them. The results also list a python-docx plain-text reader as a baseline for the cost of parsing alone.
 
 Speed and memory say nothing about whether the Markdown is right, so the same run converts a set of small files, one per feature, each with a known right answer, and checks each tool's output. Each output is parsed with markdown-it-py as CommonMark with tables, strikethrough, footnotes, and HTML, and the checks read the parsed result, so a bullet indented one space under another counts as a sibling, a heading inside a code fence is code, and `4.` repeated reads as 4, 5, 6, as it does in any Markdown reader. A check accepts any valid Markdown or HTML for the feature, and a feature passes only when all its checks do.
 
-The first 19 features are the ones docxleaf was built for. The other 13 come from what other tools advertise, mainly the feature list in the mammoth.js README and the pandoc manual, plus three Word behaviors from the ECMA-376 specification. The embedded image row runs each tool with its own documented way of keeping a picture, such as pandoc's `--extract-media`.
+The first 19 features are the ones docxleaf was built for. The other 13 come from what other tools advertise, mainly the feature list in the mammoth.js README and the pandoc manual, plus three Word behaviors from the ECMA-376 specification. The embedded image row runs each tool with its own documented way of keeping a picture, such as pandoc's `--extract-media`, and docxleaf with `Options::embed_images(true)`.
 
 | Feature | Listed by | docxleaf | mammoth.js | markitdown | pandoc | python-docx | docx2python | docling |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -131,10 +131,10 @@ The first 19 features are the ones docxleaf was built for. The other 13 come fro
 | tracked insertions | docxleaf | pass | pass | pass | pass | fail (1/2) | pass | pass |
 | tracked deletions | docxleaf | pass | pass | pass | pass | pass | pass | pass |
 | fields | docxleaf | pass | fail (1/2) | fail (1/2) | fail (1/2) | fail (1/2) | pass | pass |
-| nested table | both | fail (2/3) | fail (1/3) | fail (1/3) | pass | fail | fail (1/3) | fail (2/3) |
-| embedded image kept | both | fail | pass | pass | pass | fail | fail (1/2) | pass |
+| nested table | both | pass | fail (1/3) | fail (1/3) | pass | fail | fail (1/3) | fail (2/3) |
+| embedded image kept | both | pass | pass | pass | pass | fail | fail (1/2) | pass |
 | strikethrough | mammoth.js | pass | fail (1/2) | pass | pass | fail (1/2) | fail (1/2) | pass |
-| underline | mammoth.js | fail (1/2) | fail (1/2) | pass | pass | fail (1/2) | fail (1/2) | fail (1/2) |
+| underline | mammoth.js | pass | fail (1/2) | pass | pass | fail (1/2) | fail (1/2) | fail (1/2) |
 | superscript | mammoth.js | pass | fail (1/2) | fail (1/2) | pass | fail (1/2) | fail (1/2) | fail (1/2) |
 | subscript | mammoth.js | pass | fail (1/2) | fail (1/2) | pass | fail (1/2) | fail (1/2) | fail (1/2) |
 | small caps | pandoc | fail (1/2) | fail (1/2) | fail (1/2) | pass | fail (1/2) | fail (1/2) | fail (1/2) |
@@ -145,10 +145,10 @@ The first 19 features are the ones docxleaf was built for. The other 13 come fro
 | list numbering restart | both | pass | pass | pass | pass | fail | pass | pass |
 | bookmark link | both | pass | pass | fail (1/2) | pass | fail | fail | fail |
 | **First 19, docxleaf's own list** |  | **19 of 19** | **12 of 19** | **11 of 19** | **14 of 19** | **2 of 19** | **9 of 19** | **11 of 19** |
-| **Added 13, from other tools' lists and the specification** |  | **9 of 13** | **5 of 13** | **6 of 13** | **12 of 13** | **0 of 13** | **1 of 13** | **5 of 13** |
-| **All features** |  | **28 of 32** | **17 of 32** | **17 of 32** | **26 of 32** | **2 of 32** | **10 of 32** | **16 of 32** |
+| **Added 13, from other tools' lists and the specification** |  | **12 of 13** | **5 of 13** | **6 of 13** | **12 of 13** | **0 of 13** | **1 of 13** | **5 of 13** |
+| **All features** |  | **31 of 32** | **17 of 32** | **17 of 32** | **26 of 32** | **2 of 32** | **10 of 32** | **16 of 32** |
 
-Docxleaf fails four of the added features, and the reasons are design choices and not bugs. It writes no image files, only alt text and a path, so it fails the embedded image row. It writes underline and small caps as plain text, because Markdown has no syntax for them. It flattens a nested table into its outer cell, so the outer cells stay in place and the inner table is lost. Of the added features pandoc fails only the heading set by an outline level, and mammoth.js Markdown fails eight, several of which its HTML output keeps.
+Docxleaf fails one feature, small caps, which it writes as plain text because Markdown has no syntax for them. Underline, a nested table and the embedded image pass, the last with `Options::embed_images(true)` and not by default. Of the added features pandoc fails only the heading set by an outline level, and mammoth.js Markdown fails eight, several of which its HTML output keeps.
 
 The python-docx column is a plain-text reader written for the benchmark, not a converter. docling writes heading level n as level n + 1, so its heading row fails on level alone. The set was started by the docxleaf authors, so read it as a map of which features each tool handles, not as a ranking. Every check and the Markdown each tool wrote are in the results.
 

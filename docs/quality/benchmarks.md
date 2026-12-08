@@ -25,7 +25,7 @@ Readers ask how docxleaf compares with the tools they already use, and a number 
 - The feature set draws on docxleaf's own list, the mammoth.js README feature list, the pandoc manual, and ECMA-376.
 - Each feature records the list it came from, and the results split their totals by origin.
 - A feature that docxleaf leaves out on purpose stays in the set and is reported as a failure.
-- The embedded image feature runs each tool with its own documented way of keeping pictures, and every other feature uses default options.
+- The embedded image feature runs each tool with its own documented way of keeping pictures, docxleaf included with `Options::embed_images(true)`, and every other feature uses default options.
 - Tracked changes count as accepted.
 - A feature passes only when all its checks pass, and the full check list is published beside the matrix.
 - A tool that fails a check is reported as failing, including docxleaf.
