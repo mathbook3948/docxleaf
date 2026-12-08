@@ -178,13 +178,6 @@ fn text_boxes_and_content_controls_are_read() {
 }
 
 #[test]
-fn math_reads_as_its_text() {
-    let body = r#"<w:p><m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:r><m:t>x=1</m:t></m:r></m:oMath></w:p>"#;
-
-    assert_eq!(markdown(body), "x=1\n");
-}
-
-#[test]
 fn a_document_without_a_body_is_a_missing_part() {
     let bytes = crate::fixture::zip(&[
         (
@@ -1747,6 +1740,95 @@ fn a_style_without_the_word_code_is_not_code() {
 #[test]
 fn dollar_signs_are_escaped_in_text() {
     assert_eq!(markdown(&p("$5 and $6")), "\\$5 and \\$6\n");
+}
+
+const MATH_NS: &str = r#"xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math""#;
+
+fn math_run(text: &str) -> String {
+    format!("<m:r><m:t>{text}</m:t></m:r>")
+}
+
+#[test]
+fn inline_math_is_dollar_delimited_latex() {
+    let body = format!(
+        r#"<w:p><w:r><w:t>Let </w:t></w:r><m:oMath {MATH_NS}><m:sSup><m:e>{}</m:e><m:sup>{}</m:sup></m:sSup></m:oMath><w:r><w:t> be</w:t></w:r></w:p>"#,
+        math_run("x"),
+        math_run("2"),
+    );
+
+    assert_eq!(markdown(&body), "Let $x^{2}$ be\n");
+}
+
+#[test]
+fn display_math_in_a_paragraph_splits_the_text_around_it() {
+    let body = format!(
+        r#"<w:p><w:r><w:t>before</w:t></w:r><m:oMathPara {MATH_NS}><m:oMath>{}</m:oMath></m:oMathPara><w:r><w:t>after</w:t></w:r></w:p>"#,
+        math_run("a=b"),
+    );
+
+    assert_eq!(markdown(&body), "before\n\n$$\na=b\n$$\n\nafter\n");
+}
+
+#[test]
+fn a_paragraph_of_only_display_math_is_just_the_block() {
+    let body = format!(
+        r#"<w:p><m:oMathPara {MATH_NS}><m:oMath>{}</m:oMath><m:oMath>{}</m:oMath></m:oMathPara></w:p>"#,
+        math_run("a"),
+        math_run("b"),
+    );
+
+    assert_eq!(markdown(&body), "$$\na \\\\ b\n$$\n");
+}
+
+#[test]
+fn display_math_directly_in_the_body_is_kept() {
+    let body = format!(
+        r#"<m:oMathPara {MATH_NS}><m:oMath>{}</m:oMath></m:oMathPara>{}"#,
+        math_run("E=mc"),
+        p("after"),
+    );
+
+    assert_eq!(markdown(&body), "$$\nE=mc\n$$\n\nafter\n");
+}
+
+#[test]
+fn display_math_in_a_table_cell_is_inline_with_escaped_bars() {
+    let body = format!(
+        r#"<w:tbl><w:tr><w:tc><m:oMathPara {MATH_NS}><m:oMath>{}</m:oMath></m:oMathPara></w:tc><w:tc>{}</w:tc></w:tr></w:tbl>"#,
+        math_run("a|b"),
+        p("x"),
+    );
+
+    assert!(markdown(&body).contains("| $a\\|b$ |"));
+}
+
+#[test]
+fn display_math_in_a_list_item_stays_in_the_item() {
+    let item = |content: &str| {
+        format!(
+            r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr>{content}</w:p>"#
+        )
+    };
+    let display = |text: &str| {
+        format!(
+            r#"<m:oMathPara {MATH_NS}><m:oMath>{}</m:oMath></m:oMathPara>"#,
+            math_run(text)
+        )
+    };
+    let body = format!(
+        "{}{}{}",
+        item(&format!(
+            "<w:r><w:t>energy is</w:t><w:br/></w:r>{}<w:r><w:t>for mass</w:t></w:r>",
+            display("E=mc")
+        )),
+        item(&display("a=b")),
+        item("<w:r><w:t>last</w:t></w:r>"),
+    );
+
+    assert_eq!(
+        markdown_with(&body, &[("styles", STYLES), ("numbering", NUMBERING)]),
+        "1. energy is\n\n   $$\n   E=mc\n   $$\n\n   for mass\n2. $$\n   a=b\n   $$\n3. last\n"
+    );
 }
 
 #[test]

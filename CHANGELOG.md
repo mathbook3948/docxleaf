@@ -6,6 +6,7 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ### Added
 
+- Equations render as LaTeX math, `$...$` inside text and `$$` blocks for display equations, and a display equation outside any paragraph is no longer dropped.
 - Superscript and subscript render as `<sup>` and `<sub>`, all-caps text reads in capitals, quote styles render as block quotes, and code styles render as code spans and fenced code blocks.
 - Page numbers follow each section's number format and restarts and a field's own format switch, `SECTIONPAGES` shows the pages of its section, and text watermarks and WordArt show their text.
 - A list label in the `numberInDash` format reads `- N -`.

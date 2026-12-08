@@ -63,6 +63,7 @@ enum Piece {
     Text { text: String, style: TextStyle },
     Break,
     Atom(String),
+    Display(String),
 }
 
 #[derive(Debug, Default)]
@@ -333,7 +334,7 @@ fn body_pages(document: &Document, lists: &mut Layout) -> Vec<Page> {
                 }
                 continue;
             }
-            Block::Paragraph(_) | Block::Table(_) => {}
+            Block::Paragraph(_) | Block::Table(_) | Block::Math(_) => {}
         }
         let Some((text, kind)) = render_block(block, lists) else {
             continue;
@@ -560,6 +561,7 @@ fn render_block(block: &Block, lists: &mut Layout) -> Option<(String, Kind)> {
             let text = render_table(table);
             (!text.is_empty()).then_some((text, Kind::Other))
         }
+        Block::Math(latex) => Some((format!("$$\n{latex}\n$$"), Kind::Other)),
         Block::PageBreak | Block::SectionEnd => None,
     };
     if rendered
@@ -859,6 +861,7 @@ fn cell_text(cell: &Cell) -> String {
                 }
             },
             Block::Table(table) => nested_table_text(table),
+            Block::Math(latex) => math_atom(latex, true),
             Block::PageBreak | Block::SectionEnd => continue,
         };
         if !part.is_empty() {
@@ -1011,6 +1014,7 @@ fn raw_text(inlines: &[Inline], out: &mut String) {
                 out.push_str(&format!("[^c{}]", index.saturating_add(1)));
             }
             Inline::Page(field) => out.push(slot_of(*field)),
+            Inline::Math { latex, .. } => out.push_str(latex),
             Inline::Link { inlines, .. } => raw_text(inlines, out),
             Inline::Image { .. } => {}
         }
@@ -1051,6 +1055,13 @@ fn flatten(inlines: &[Inline], context: Context, in_link: bool, pieces: &mut Vec
                 pieces.push(Piece::Atom(format!("[^c{}]", index.saturating_add(1))));
             }
             Inline::Page(field) => pieces.push(Piece::Atom(slot_of(*field).to_string())),
+            Inline::Math { latex, display } => {
+                if *display && context.mode == Mode::Block && !in_link {
+                    pieces.push(Piece::Display(latex.clone()));
+                } else {
+                    pieces.push(Piece::Atom(math_atom(latex, context.mode == Mode::Cell)));
+                }
+            }
             Inline::Image { alt, target } => {
                 pieces.push(Piece::Atom(image_atom(alt, target.as_deref(), context)));
             }
@@ -1110,7 +1121,7 @@ fn is_blank(piece: &Piece) -> bool {
     match piece {
         Piece::Break => true,
         Piece::Text { text, .. } => text.trim().is_empty(),
-        Piece::Atom(_) => false,
+        Piece::Atom(_) | Piece::Display(_) => false,
     }
 }
 
@@ -1134,7 +1145,22 @@ fn render_pieces(pieces: &[Piece], context: Context, line_start: bool) -> String
     let mut out = String::new();
     let mut at_line_start = line_start;
     let mut skip_space = false;
+    let mut break_at = None;
+    let mut after_display = false;
     for piece in pieces {
+        if after_display {
+            match piece {
+                Piece::Break => continue,
+                Piece::Text { text, .. } if text.trim().is_empty() => continue,
+                Piece::Text { .. } | Piece::Atom(_) => {
+                    out.push_str("\n\n");
+                    out.push_str(&" ".repeat(context.indent));
+                    at_line_start = true;
+                    after_display = false;
+                }
+                Piece::Display(_) => {}
+            }
+        }
         match piece {
             Piece::Text { text, style } => {
                 let text = if at_line_start || skip_space {
@@ -1146,6 +1172,7 @@ fn render_pieces(pieces: &[Piece], context: Context, line_start: bool) -> String
                     continue;
                 }
                 skip_space = false;
+                break_at = None;
                 let core = text.trim();
                 if core.is_empty() {
                     out.push_str(text);
@@ -1172,6 +1199,7 @@ fn render_pieces(pieces: &[Piece], context: Context, line_start: bool) -> String
                 }
                 match context.mode {
                     Mode::Block => {
+                        break_at = Some(out.len());
                         out.push_str("\\\n");
                         out.push_str(&" ".repeat(context.indent));
                         at_line_start = true;
@@ -1194,6 +1222,27 @@ fn render_pieces(pieces: &[Piece], context: Context, line_start: bool) -> String
                 out.push_str(atom);
                 at_line_start = false;
                 skip_space = false;
+                break_at = None;
+            }
+            Piece::Display(latex) => {
+                if let Some(at) = break_at.take() {
+                    out.truncate(at);
+                }
+                out.truncate(out.trim_end().len());
+                let indent = " ".repeat(context.indent);
+                if !out.is_empty() {
+                    out.push_str("\n\n");
+                    out.push_str(&indent);
+                }
+                out.push_str("$$\n");
+                out.push_str(&indent);
+                out.push_str(latex);
+                out.push('\n');
+                out.push_str(&indent);
+                out.push_str("$$");
+                at_line_start = false;
+                skip_space = false;
+                after_display = true;
             }
         }
     }
@@ -1235,6 +1284,14 @@ fn link_atom(target: &str, inlines: &[Inline], context: Context) -> Option<Strin
         "[{label}]({})",
         destination(target, context.mode == Mode::Cell)
     ))
+}
+
+fn math_atom(latex: &str, in_table: bool) -> String {
+    if in_table {
+        format!("${}$", latex.replace('|', "\\|"))
+    } else {
+        format!("${latex}$")
+    }
 }
 
 fn image_atom(alt: &str, target: Option<&str>, context: Context) -> String {
