@@ -21,8 +21,9 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A run raised or lowered with `vertAlign` renders inside `<sup>` or `<sub>`, innermost of its emphasis.
 - Text in `caps` is read in capital letters.
 - A paragraph whose style chain has the name `Quote` or `Intense Quote` is a block quote, and consecutive quote paragraphs form one quote.
-- A paragraph whose style chain has the name `HTML Preformatted` or a name with the word `code` is a line of code, and consecutive code lines form one fenced code block.
-- A run whose character style chain has a name with the word `code` is an inline code span.
+- A paragraph is a line of code when its style chain has a known code style name, such as `HTML Preformatted` or `Source Code`, or a monospace font, and consecutive code lines form one fenced code block.
+- A run is an inline code span when its character style chain has a known code style name, such as `HTML Code` or `Verbatim Char`, or a monospace font, or when the run itself sets a monospace font.
+- A monospace font that is the document's base font, from the default paragraph style or the document defaults, never marks code.
 - In Markdown `$` is escaped, so text with dollar signs never reads as math.
 - Deleted text, text hidden with `vanish`, and field instructions are left out, and inserted text and field results are read.
 - A `PAGE`, `NUMPAGES`, or `SECTIONPAGES` field shows its page's number, the page count of the Markdown, or the page count of its section instead of the result Word saved.

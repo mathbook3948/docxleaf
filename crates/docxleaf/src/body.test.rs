@@ -1719,6 +1719,21 @@ fn a_code_line_break_stays_inside_the_block() {
 }
 
 #[test]
+fn a_run_set_directly_in_a_monospace_font_is_code() {
+    let body = format!(
+        "<w:p>{}{}{}</w:p>",
+        run("", "run "),
+        run(
+            r#"<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/>"#,
+            "ls -la"
+        ),
+        run(r#"<w:rFonts w:ascii="Georgia"/>"#, " now"),
+    );
+
+    assert_eq!(formatted(&body), "run `ls -la` now\n");
+}
+
+#[test]
 fn a_style_without_the_word_code_is_not_code() {
     let body = styled_paragraph("Encoder", &run("", "plain"));
 
