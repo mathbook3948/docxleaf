@@ -23,7 +23,7 @@ pub(crate) struct Package<'a> {
     main_part: String,
     relationships: Vec<Relationship>,
     content_types: Option<ContentTypes>,
-    damaged: HashSet<String>,
+    damaged: HashSet<(String, Rule)>,
 }
 
 #[derive(Debug, Default)]
@@ -138,7 +138,8 @@ impl<'a> Package<'a> {
     }
 
     fn read_lenient(&mut self, name: &str, rule: Rule) -> Result<Option<Tree>, Error> {
-        if self.damaged.contains(name) {
+        let key = (name.to_string(), rule);
+        if self.damaged.contains(&key) {
             return Ok(None);
         }
         let Some(bytes) = self.archive.read(name)? else {
@@ -146,7 +147,7 @@ impl<'a> Package<'a> {
         };
         let tree = lenient(&bytes, rule, &self.limits, &mut self.budget)?;
         if tree.is_none() {
-            self.damaged.insert(name.to_string());
+            self.damaged.insert(key);
         }
         Ok(tree)
     }
@@ -275,14 +276,14 @@ impl PartKind {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Root {
     Any,
     Local(&'static str),
     Named(Ns, &'static str),
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct Rule {
     root: Root,
     keeps_prefix: bool,

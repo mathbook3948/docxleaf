@@ -36,7 +36,7 @@ const UNDERSTOOD: [&str; 17] = [
     "http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas",
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Ns {
     W,
     R,

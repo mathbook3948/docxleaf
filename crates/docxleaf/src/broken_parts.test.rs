@@ -372,3 +372,24 @@ fn many_references_to_one_damaged_header_read_it_once() {
 
     assert_eq!(with, without + 1);
 }
+
+#[test]
+fn a_footer_named_first_as_a_header_still_reads_as_a_footer() {
+    let header = r#"<w:sectPr><w:headerReference w:type="default" r:id="rIdH"/></w:sectPr>"#;
+    let footer = r#"<w:sectPr><w:footerReference w:type="default" r:id="rIdF"/></w:sectPr>"#;
+    let body = format!(
+        "<w:p><w:pPr>{header}</w:pPr><w:r><w:t>one</w:t></w:r></w:p><w:p><w:r><w:t>two</w:t></w:r></w:p>{footer}"
+    );
+    let relationships = format!(
+        "{}{}",
+        relationship("rIdH", "header", "f.xml"),
+        relationship("rIdF", "footer", "f.xml")
+    );
+    let part = format!(
+        "{}<w:p><w:r><w:t>FooterText</w:t></w:r></w:p></w:ftr>",
+        start("w:ftr")
+    );
+    let bytes = package(&body, &rels(&relationships), &[("word/f.xml", &part)]);
+
+    assert!(to_markdown(&bytes).unwrap().contains("FooterText"));
+}
