@@ -119,8 +119,8 @@ fn page_breaks_become_page_markers() {
         r#"<w:p><w:r><w:t>two</w:t><w:br w:type="page"/><w:t>three</w:t></w:r></w:p>"#.into(),
         r#"<w:p><w:r><w:lastRenderedPageBreak/><w:t>four</w:t></w:r></w:p>"#.into(),
         r#"<w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>five</w:t></w:r></w:p>"#.into(),
-        r#"<w:p><w:pPr><w:sectPr><w:type w:val="continuous"/></w:sectPr></w:pPr><w:r><w:t>six</w:t></w:r></w:p>"#.into(),
-        r#"<w:p><w:pPr><w:sectPr/></w:pPr><w:r><w:t>seven</w:t></w:r></w:p>"#.into(),
+        r#"<w:p><w:pPr><w:sectPr/></w:pPr><w:r><w:t>six</w:t></w:r></w:p>"#.into(),
+        r#"<w:p><w:pPr><w:sectPr><w:type w:val="continuous"/></w:sectPr></w:pPr><w:r><w:t>seven</w:t></w:r></w:p>"#.into(),
         p("eight"),
     ]
     .concat();
@@ -2308,4 +2308,261 @@ fn a_rendered_page_break_after_a_manual_one_is_the_same_page() {
         markdown(body),
         "<!-- page 1 -->\n\none\n\n<!-- page 3 -->\n\nthree\n"
     );
+}
+
+fn paged(text: &str) -> String {
+    format!(
+        r#"<w:p><w:r><w:t xml:space="preserve">{text} </w:t></w:r><w:fldSimple w:instr=" PAGE "><w:r><w:t>0</w:t></w:r></w:fldSimple></w:p>"#
+    )
+}
+
+fn chapter_heading(text: &str) -> String {
+    format!(
+        r#"<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>"#
+    )
+}
+
+fn page_break() -> &'static str {
+    r#"<w:p><w:r><w:br w:type="page"/></w:r></w:p>"#
+}
+
+#[test]
+fn a_section_reads_its_start_from_its_own_type() {
+    let body = p("a")
+        + &section_end("")
+        + &p("b")
+        + &section_end(r#"<w:type w:val="continuous"/>"#)
+        + &p("c")
+        + &section_end(r#"<w:type w:val="oddPage"/>"#)
+        + &p("d")
+        + &final_section(r#"<w:type w:val="evenPage"/>"#);
+
+    let document = read_docx(&docx(&body));
+
+    let starts: Vec<SectionStart> = document
+        .sections
+        .iter()
+        .map(|section| section.start)
+        .collect();
+    assert_eq!(
+        starts,
+        vec![
+            SectionStart::NextPage,
+            SectionStart::Continuous,
+            SectionStart::OddPage,
+            SectionStart::EvenPage
+        ]
+    );
+}
+
+#[test]
+fn an_odd_page_section_break_skips_a_page_to_reach_an_odd_number() {
+    let body = paged("a")
+        + &section_end("")
+        + &paged("b")
+        + &final_section(r#"<w:type w:val="oddPage"/>"#);
+
+    assert_eq!(
+        markdown(&body),
+        "<!-- page 1 -->\n\na 1\n\n<!-- page 3 -->\n\nb 3\n"
+    );
+}
+
+#[test]
+fn an_odd_page_section_break_after_an_even_page_adds_no_blank_page() {
+    let body = paged("a")
+        + page_break()
+        + &paged("b")
+        + &section_end("")
+        + &paged("c")
+        + &final_section(r#"<w:type w:val="oddPage"/>"#);
+
+    assert_eq!(
+        markdown(&body),
+        "<!-- page 1 -->\n\na 1\n\n<!-- page 2 -->\n\nb 2\n\n<!-- page 3 -->\n\nc 3\n"
+    );
+}
+
+#[test]
+fn an_even_page_section_break_follows_the_page_after_the_last_odd_one() {
+    let body = paged("a")
+        + &section_end("")
+        + &paged("b")
+        + &section_end(r#"<w:type w:val="evenPage"/>"#)
+        + &paged("c")
+        + &final_section(r#"<w:type w:val="evenPage"/>"#);
+
+    assert_eq!(
+        markdown(&body),
+        "<!-- page 1 -->\n\na 1\n\n<!-- page 2 -->\n\nb 2\n\n<!-- page 4 -->\n\nc 4\n"
+    );
+}
+
+#[test]
+fn a_page_number_restart_decides_the_parity_of_an_odd_page_break() {
+    let kept = paged("a")
+        + &section_end("")
+        + &paged("b")
+        + &final_section(r#"<w:type w:val="oddPage"/><w:pgNumType w:start="5"/>"#);
+    let skipped = paged("a")
+        + &section_end("")
+        + &paged("b")
+        + &final_section(r#"<w:type w:val="oddPage"/><w:pgNumType w:start="2"/>"#);
+
+    assert_eq!(
+        markdown(&kept),
+        "<!-- page 1 -->\n\na 1\n\n<!-- page 2 -->\n\nb 5\n"
+    );
+    assert_eq!(
+        markdown(&skipped),
+        "<!-- page 1 -->\n\na 1\n\n<!-- page 3 -->\n\nb 2\n"
+    );
+}
+
+fn counted(text: &str) -> String {
+    format!(
+        r#"<w:p><w:r><w:t xml:space="preserve">{text} </w:t></w:r><w:fldSimple w:instr=" PAGE "><w:r><w:t>0</w:t></w:r></w:fldSimple><w:r><w:t xml:space="preserve"> </w:t></w:r><w:fldSimple w:instr=" SECTIONPAGES "><w:r><w:t>0</w:t></w:r></w:fldSimple><w:r><w:t xml:space="preserve"> </w:t></w:r><w:fldSimple w:instr=" NUMPAGES "><w:r><w:t>0</w:t></w:r></w:fldSimple></w:p>"#
+    )
+}
+
+#[test]
+fn the_parity_blank_page_counts_in_the_previous_section() {
+    let body = counted("a")
+        + &section_end("")
+        + &counted("b")
+        + &final_section(r#"<w:type w:val="oddPage"/>"#);
+
+    assert_eq!(
+        markdown(&body),
+        "<!-- page 1 -->\n\na 1 2 3\n\n<!-- page 3 -->\n\nb 3 1 3\n"
+    );
+}
+
+#[test]
+fn a_restart_applies_to_the_first_real_page_after_the_parity_blank_page() {
+    let body = counted("a")
+        + page_break()
+        + &counted("b")
+        + &section_end("")
+        + &counted("c")
+        + &final_section(r#"<w:type w:val="oddPage"/><w:pgNumType w:start="3"/>"#);
+    let skipped = counted("a")
+        + page_break()
+        + &counted("b")
+        + &section_end("")
+        + &counted("c")
+        + &final_section(r#"<w:type w:val="oddPage"/><w:pgNumType w:start="2"/>"#);
+
+    assert_eq!(
+        markdown(&body),
+        "<!-- page 1 -->\n\na 1 2 3\n\n<!-- page 2 -->\n\nb 2 2 3\n\n<!-- page 3 -->\n\nc 3 1 3\n"
+    );
+    assert_eq!(
+        markdown(&skipped),
+        "<!-- page 1 -->\n\na 1 3 4\n\n<!-- page 2 -->\n\nb 2 3 4\n\n<!-- page 4 -->\n\nc 2 1 4\n"
+    );
+}
+
+#[test]
+fn a_continuous_section_adds_no_page_and_no_parity_page() {
+    let body = paged("a")
+        + &section_end("")
+        + &paged("b")
+        + &final_section(r#"<w:type w:val="continuous"/>"#);
+
+    assert_eq!(markdown(&body), "a 1\n\nb 1\n");
+}
+
+#[test]
+fn a_page_number_shows_the_chapter_of_the_latest_numbered_heading() {
+    let body = chapter_heading("One")
+        + &paged("a")
+        + page_break()
+        + &paged("b")
+        + &chapter_heading("Two")
+        + &paged("c")
+        + page_break()
+        + &paged("d")
+        + &final_section(r#"<w:pgNumType w:chapStyle="1" w:chapSep="colon"/>"#);
+
+    assert_eq!(
+        markdown_with(&body, &[("styles", STYLES), ("numbering", NUMBERING)]),
+        "<!-- page 1 -->\n\n# One\n\na 1:1\n\n<!-- page 2 -->\n\nb 2:2\n\n# Two\n\nc 2:2\n\n<!-- page 3 -->\n\nd 2:3\n"
+    );
+}
+
+#[test]
+fn a_chapter_separator_defaults_to_a_hyphen_and_has_four_other_forms() {
+    let separators = [
+        ("", "1-1"),
+        ("hyphen", "1-1"),
+        ("period", "1.1"),
+        ("colon", "1:1"),
+        ("emDash", "1\u{2014}1"),
+        ("enDash", "1\u{2013}1"),
+        ("other", "1-1"),
+    ];
+    for (name, expected) in separators {
+        let attribute = if name.is_empty() {
+            String::new()
+        } else {
+            format!(r#" w:chapSep="{name}""#)
+        };
+        let body = chapter_heading("One")
+            + &paged("a")
+            + &final_section(&format!(r#"<w:pgNumType w:chapStyle="1"{attribute}/>"#));
+
+        assert_eq!(
+            markdown_with(&body, &[("styles", STYLES), ("numbering", NUMBERING)]),
+            format!("# One\n\na {expected}\n")
+        );
+    }
+}
+
+#[test]
+fn a_page_number_without_a_chapter_style_or_heading_shows_only_the_page() {
+    let plain = chapter_heading("One") + &paged("a") + &final_section("");
+    let before = paged("a") + &final_section(r#"<w:pgNumType w:chapStyle="1"/>"#);
+    let past =
+        chapter_heading("One") + &paged("a") + &final_section(r#"<w:pgNumType w:chapStyle="7"/>"#);
+    let parts = [("styles", STYLES), ("numbering", NUMBERING)];
+
+    assert_eq!(markdown_with(&plain, &parts), "# One\n\na 1\n");
+    assert_eq!(markdown_with(&before, &parts), "a 1\n");
+    assert_eq!(markdown_with(&past, &parts), "# One\n\na 1\n");
+}
+
+#[test]
+fn a_chapter_label_is_cut_to_a_bounded_length() {
+    let numbering = r#"<w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="Chapter %1: LONGLONGLONGLONGLONGLONGLONGLONGLONGLONGLONGLONGLONGLONGLONGLONGLONGLONG."/></w:lvl></w:abstractNum><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num>"#;
+    let body =
+        chapter_heading("One") + &paged("a") + &final_section(r#"<w:pgNumType w:chapStyle="1"/>"#);
+
+    let text = markdown_with(&body, &[("styles", STYLES), ("numbering", numbering)]);
+
+    let shown = text.split("a ").nth(1).unwrap().trim_end();
+    assert_eq!(shown.chars().count(), 64 + "-1".len());
+}
+
+#[test]
+fn many_parity_sections_and_long_chapter_labels_keep_the_output_linear() {
+    let label = "L".repeat(200_000);
+    let numbering = format!(
+        r#"<w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="{label}%1"/></w:lvl></w:abstractNum><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num>"#
+    );
+    let sections = 3000;
+    let mut body = chapter_heading("One");
+    for _ in 0..sections {
+        body += &paged("x");
+        body += &section_end(r#"<w:type w:val="oddPage"/>"#);
+    }
+    body += &final_section(r#"<w:type w:val="oddPage"/><w:pgNumType w:chapStyle="1"/>"#);
+    let input = body.len() + numbering.len();
+
+    let text = markdown_with(&body, &[("styles", STYLES), ("numbering", &numbering)]);
+
+    assert!(text.len() < input);
+    assert!(text.len() < sections * 140);
+    assert!(text.contains("<!-- page 5999 -->"));
+    assert!(!text.contains(&"L".repeat(65)));
 }

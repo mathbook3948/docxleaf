@@ -138,7 +138,12 @@ fn walk(blocks: &mut [Block], running: bool, visit: &mut impl FnMut(&mut Vec<Inl
                     walk(&mut cell.blocks, running, visit);
                 }
             }
-            Block::PageBreak | Block::ManualPageBreak | Block::SectionEnd | Block::Math(_) => {}
+            Block::PageBreak
+            | Block::ManualPageBreak
+            | Block::ParityBreak(_)
+            | Block::SectionEnd
+            | Block::Chapter { .. }
+            | Block::Math(_) => {}
         }
     }
 }

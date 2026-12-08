@@ -36,10 +36,41 @@ pub(crate) enum Block {
     PageBreak,
     /// A page break the author typed, which starts a page even when the page before it is empty.
     ManualPageBreak,
+    /// A page break that starts a page only when the page before it has content, like
+    /// [`Block::PageBreak`], and that the new page must show a number of the given parity, so a
+    /// blank page comes first when the number it would show has the other parity.
+    ParityBreak(Parity),
     /// The end of a section. The blocks after it belong to the next section.
     SectionEnd,
+    /// The list label of the heading that the next paragraph is, at its heading level, which a
+    /// page number can show as its chapter.
+    Chapter {
+        /// The heading level, 1 to 6.
+        level: u8,
+        /// The label without its trailing period, at most 64 characters.
+        label: String,
+    },
     /// A display equation, as LaTeX.
     Math(String),
+}
+
+/// Whether a page number is odd or even.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Parity {
+    /// Odd page numbers.
+    Odd,
+    /// Even page numbers.
+    Even,
+}
+
+impl Parity {
+    /// Whether `number` has this parity.
+    pub(crate) fn holds_for(self, number: u32) -> bool {
+        match self {
+            Parity::Odd => !number.is_multiple_of(2),
+            Parity::Even => number.is_multiple_of(2),
+        }
+    }
 }
 
 /// A paragraph and the role its style or numbering gives it.
@@ -282,6 +313,27 @@ pub(crate) struct Section {
     pub(crate) number_format: Option<String>,
     /// The number of the section's first page, when the section restarts the count.
     pub(crate) number_start: Option<u32>,
+    /// How the section starts relative to the section before.
+    pub(crate) start: SectionStart,
+    /// The heading level, 1 to 6, whose list label is the chapter number in the section's page
+    /// numbers, from `w:chapStyle`.
+    pub(crate) chapter_level: Option<u8>,
+    /// The character between the chapter number and the page number, or `None` for a hyphen.
+    pub(crate) chapter_separator: Option<char>,
+}
+
+/// Where a section starts relative to the section before.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum SectionStart {
+    /// On the next page.
+    #[default]
+    NextPage,
+    /// On the same page.
+    Continuous,
+    /// On the next page with an odd number.
+    OddPage,
+    /// On the next page with an even number.
+    EvenPage,
 }
 
 /// One part for each kind of page.
