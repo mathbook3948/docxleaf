@@ -1,7 +1,7 @@
 A paragraph having background color No Color
 
-A paragraph having background color Yellow
+<mark>A paragraph having background color Yellow</mark>
 
-A paragraph having background color Bright Green
+<mark>A paragraph having background color Bright Green</mark>
 
-A paragraph having background color Green
+<mark>A paragraph having background color Green</mark>

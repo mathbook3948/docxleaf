@@ -67,7 +67,7 @@ End.
 [^c1]: **Mina**: Is this still true?
 ```
 
-- **Text and structure:** headings and the document title, paragraphs, bold, italic, strikethrough, underline as `<u>`, superscript and subscript, block quotes, and code blocks and inline code by style or monospace font.
+- **Text and structure:** headings and the document title, paragraphs, bold, italic, strikethrough, underline as `<u>`, highlight as `<mark>`, superscript and subscript, block quotes, and code blocks and inline code by style or monospace font.
 - **Lists:** bulleted and numbered lists with the labels Word computes, such as `iii)` or `2.1`, nested by level and indentation.
 - **Tables:** GitHub tables, with a merged cell shown once (a short row label repeats in each row it spans), and a nested table kept as inline HTML inside its cell, with its merges as `colspan` and `rowspan`.
 - **Links and notes:** hyperlinks, links to bookmarks with `<a id>` anchors (so a table of contents still works), footnotes, endnotes, and comments as footnotes beside the text they mark.

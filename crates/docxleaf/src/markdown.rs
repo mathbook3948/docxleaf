@@ -1425,14 +1425,19 @@ fn delimiters(style: TextStyle) -> (String, String) {
     } else {
         ("", "")
     };
+    let (mark, unmark) = if style.highlight {
+        ("<mark>", "</mark>")
+    } else {
+        ("", "")
+    };
     let (raise, lower) = match style.vertical {
         Vertical::Baseline => ("", ""),
         Vertical::Superscript => ("<sup>", "</sup>"),
         Vertical::Subscript => ("<sub>", "</sub>"),
     };
     (
-        format!("{strike}{stars}{under}{raise}"),
-        format!("{lower}{over}{stars}{strike}"),
+        format!("{strike}{stars}{under}{mark}{raise}"),
+        format!("{lower}{unmark}{over}{stars}{strike}"),
     )
 }
 

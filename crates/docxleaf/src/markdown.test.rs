@@ -1855,6 +1855,32 @@ fn underline_sits_inside_emphasis_and_outside_raised_text() {
 }
 
 #[test]
+fn highlight_sits_inside_underline_and_outside_raised_text() {
+    let both = TextStyle {
+        bold: true,
+        underline: true,
+        highlight: true,
+        vertical: Vertical::Superscript,
+        ..TextStyle::default()
+    };
+    let only = TextStyle {
+        highlight: true,
+        ..TextStyle::default()
+    };
+
+    let text = render_blocks_of(vec![body_of(vec![
+        styled("a", only),
+        plain(" "),
+        styled("b", both),
+    ])]);
+
+    assert_eq!(
+        text,
+        "<mark>a</mark> **<u><mark><sup>b</sup></mark></u>**\n"
+    );
+}
+
+#[test]
 fn a_quote_prefixes_every_line_and_joins_with_a_bare_marker_line() {
     let text = render_blocks_of(vec![
         paragraph(Role::Quote, vec![plain("a"), Inline::LineBreak, plain("b")]),

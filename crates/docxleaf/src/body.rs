@@ -41,7 +41,7 @@ use crate::styles::NumberingRef;
 use crate::styles::Styles;
 use crate::styles::font_of;
 use crate::styles::toggle_is_on;
-use crate::styles::underline_is_on;
+use crate::styles::value_is_not_none;
 use crate::styles::vertical_of;
 use crate::symbols;
 use crate::xml::Element;
@@ -875,7 +875,10 @@ impl<'e> Reader<'_, 'e> {
             .and_then(|style| style.attribute(Ns::W, "val"))
             .is_some_and(|id| self.styles.is_link_style(id));
         if !link_style && let Some(underline) = properties.child(Ns::W, "u") {
-            style.underline = underline_is_on(underline);
+            style.underline = value_is_not_none(underline);
+        }
+        if let Some(highlight) = properties.child(Ns::W, "highlight") {
+            style.highlight = value_is_not_none(highlight);
         }
         if let Some(caps) = toggle("caps") {
             style.caps = caps;
@@ -1881,6 +1884,7 @@ fn merge(inherited: TextStyle, run_style: TextStyle) -> TextStyle {
         italic: inherited.italic || run_style.italic,
         strike: inherited.strike || run_style.strike,
         underline: inherited.underline || run_style.underline,
+        highlight: inherited.highlight || run_style.highlight,
         vertical: if run_style.vertical == Vertical::Baseline {
             inherited.vertical
         } else {
