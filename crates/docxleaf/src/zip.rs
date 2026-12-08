@@ -36,6 +36,11 @@ struct Entry {
     local_offset: u64,
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static ENTRY_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 #[derive(Debug)]
 pub(crate) struct Archive<'a> {
     bytes: &'a [u8],
@@ -96,6 +101,8 @@ impl<'a> Archive<'a> {
         let Some(entry) = self.find(name) else {
             return Ok(None);
         };
+        #[cfg(test)]
+        ENTRY_READS.with(|reads| reads.set(reads.get().saturating_add(1)));
         let data = self.extract(entry)?;
         self.produced = self.produced.saturating_add(data.len() as u64);
         Ok(Some(data))

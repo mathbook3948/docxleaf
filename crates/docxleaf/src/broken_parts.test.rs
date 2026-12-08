@@ -340,3 +340,35 @@ fn a_damaged_content_types_part_reads_as_absent() {
 
     assert_eq!(to_markdown(&bytes).unwrap(), "body\n");
 }
+
+#[test]
+fn many_references_to_one_damaged_header_read_it_once() {
+    let sections = 60;
+    let reference = r#"<w:sectPr><w:headerReference w:type="default" r:id="rId2"/></w:sectPr>"#;
+    let body: String = (0..sections)
+        .map(|index| format!("<w:p><w:pPr>{reference}</w:pPr><w:r><w:t>s{index}</w:t></w:r></w:p>"))
+        .collect();
+    let header = format!(
+        "{}<w:p><w:r><w:t>text</w:t></w:r></w:p><w:p><<",
+        start("w:hdr")
+    );
+    let bytes = package(
+        &format!("{body}{reference}"),
+        &rels(&relationship("rId2", "header", "header1.xml")),
+        &[("word/header1.xml", &header)],
+    );
+    let baseline = package(
+        &format!("{body}{reference}"),
+        &rels(&relationship("rId2", "header", "header1.xml")),
+        &[],
+    );
+
+    crate::zip::ENTRY_READS.with(|reads| reads.set(0));
+    let text = to_markdown(&baseline).unwrap();
+    let without = crate::zip::ENTRY_READS.with(std::cell::Cell::get);
+    crate::zip::ENTRY_READS.with(|reads| reads.set(0));
+    assert_eq!(to_markdown(&bytes).unwrap(), text);
+    let with = crate::zip::ENTRY_READS.with(std::cell::Cell::get);
+
+    assert_eq!(with, without + 1);
+}

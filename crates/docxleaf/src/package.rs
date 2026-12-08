@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::collections::HashSet;
 
 use crate::error::Error;
 use crate::error::ErrorKind;
@@ -22,6 +23,7 @@ pub(crate) struct Package<'a> {
     main_part: String,
     relationships: Vec<Relationship>,
     content_types: Option<ContentTypes>,
+    damaged: HashSet<String>,
 }
 
 #[derive(Debug, Default)]
@@ -75,6 +77,7 @@ impl<'a> Package<'a> {
             main_part,
             relationships,
             content_types: None,
+            damaged: HashSet::new(),
         })
     }
 
@@ -137,10 +140,14 @@ impl<'a> Package<'a> {
     }
 
     fn load(&mut self, name: &str, kind: PartKind) -> Result<Option<Part>, Error> {
+        if self.damaged.contains(name) {
+            return Ok(None);
+        }
         let Some(bytes) = self.archive.read(name)? else {
             return Ok(None);
         };
         let Some(tree) = read_side_tree(&bytes, kind, &self.limits, &mut self.budget)? else {
+            self.damaged.insert(name.to_string());
             return Ok(None);
         };
         let relationships = match self.archive.read(&relationships_part(name))? {
