@@ -6,6 +6,7 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ### Added
 
+- An `upload` example that reads a file within tighter `Limits` and explains each `ErrorKind`.
 - Benchmarks against mammoth.js and markitdown, rerun with `python3 bench/run.py`.
 - Ruby text, such as Japanese furigana, keeps its reading guide as HTML `<ruby>`.
 - SmartArt text reads as a bulleted list and charts read as their title and a table of series values, after the paragraph that holds them, including in headers, footers, notes, and comments.
