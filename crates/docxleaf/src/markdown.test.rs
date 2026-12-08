@@ -1891,7 +1891,13 @@ fn a_code_block_in_a_note_is_indented() {
 fn an_equation_in_a_code_line_is_its_latex() {
     let text = render_blocks_of(vec![paragraph(
         Role::Code,
-        vec![plain("x = "), Inline::Math("\\frac{a}{b}".to_string())],
+        vec![
+            plain("x = "),
+            Inline::Math {
+                latex: "\\frac{a}{b}".to_string(),
+                display: false,
+            },
+        ],
     )]);
 
     assert_eq!(text, "```\nx = \\frac{a}{b}\n```\n");

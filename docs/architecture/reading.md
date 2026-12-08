@@ -26,6 +26,8 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A monospace font that is the document's base font, from the default paragraph style or the document defaults, never marks code.
 - An equation is read from its Office Math structure into LaTeX, with fractions, scripts, radicals, n-ary operators, delimiters, matrices, equation arrays, functions, accents, bars, limits, and group characters.
 - An equation inside a paragraph is inline math `$...$`, and a display equation, alone or inside a paragraph, is a block `$$` of its own that splits the paragraph around it.
+- A display equation in a list item stays in the item, so the `$$` block and the text after it are indented as the item's continuation.
+- In an equation array only an `&` at the row's own level aligns the row, and an `&` inside a nested construct is a literal `\&`.
 - In a table cell a display equation is inline math, and in a code line an equation is its LaTeX.
 - In Markdown `$` is escaped, so text with dollar signs never reads as math.
 - Deleted text, text hidden with `vanish`, and field instructions are left out, and inserted text and field results are read.

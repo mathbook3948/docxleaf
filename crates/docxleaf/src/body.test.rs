@@ -1797,3 +1797,32 @@ fn display_math_in_a_table_cell_is_inline_with_escaped_bars() {
 
     assert!(markdown(&body).contains("| $a\\|b$ |"));
 }
+
+#[test]
+fn display_math_in_a_list_item_stays_in_the_item() {
+    let item = |content: &str| {
+        format!(
+            r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr>{content}</w:p>"#
+        )
+    };
+    let display = |text: &str| {
+        format!(
+            r#"<m:oMathPara {MATH_NS}><m:oMath>{}</m:oMath></m:oMathPara>"#,
+            math_run(text)
+        )
+    };
+    let body = format!(
+        "{}{}{}",
+        item(&format!(
+            "<w:r><w:t>energy is</w:t><w:br/></w:r>{}<w:r><w:t>for mass</w:t></w:r>",
+            display("E=mc")
+        )),
+        item(&display("a=b")),
+        item("<w:r><w:t>last</w:t></w:r>"),
+    );
+
+    assert_eq!(
+        markdown_with(&body, &[("styles", STYLES), ("numbering", NUMBERING)]),
+        "1. energy is\n\n   $$\n   E=mc\n   $$\n\n   for mass\n2. $$\n   a=b\n   $$\n3. last\n"
+    );
+}

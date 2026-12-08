@@ -418,7 +418,6 @@ struct Field {
 enum Piece {
     Inline(Inline),
     PageBreak,
-    Display(String),
 }
 
 #[derive(Default)]
@@ -592,16 +591,17 @@ impl<'e> Reader<'_, 'e> {
     }
 
     fn equation(&mut self, element: &Element, content: &mut Content) {
-        if element.is(Ns::Math, "oMathPara") {
-            let latex = math::display(element);
-            if !latex.is_empty() {
-                content.push(&mut self.fields, Piece::Display(latex));
-            }
+        let display = element.is(Ns::Math, "oMathPara");
+        let latex = if display {
+            math::display(element)
         } else {
-            let latex = math::inline(element);
-            if !latex.is_empty() {
-                content.push(&mut self.fields, Piece::Inline(Inline::Math(latex)));
-            }
+            math::inline(element)
+        };
+        if !latex.is_empty() {
+            content.push(
+                &mut self.fields,
+                Piece::Inline(Inline::Math { latex, display }),
+            );
         }
     }
 
@@ -733,7 +733,6 @@ impl<'e> Reader<'_, 'e> {
             match piece {
                 Piece::Inline(inline) => inlines.push(inline),
                 Piece::PageBreak => breaks = breaks.saturating_add(1),
-                Piece::Display(latex) => inlines.push(Inline::Math(latex)),
             }
         }
         content.push(
@@ -1071,16 +1070,6 @@ fn split_at_page_breaks(role: Role, pieces: Vec<Piece>, blocks: &mut Vec<Block>)
                 }
                 blocks.push(Block::PageBreak);
             }
-            Piece::Display(latex) => {
-                if has_text(&inlines) {
-                    let role = role.take().unwrap_or(Role::Body);
-                    blocks.push(Block::Paragraph(Paragraph {
-                        role,
-                        inlines: mem::take(&mut inlines),
-                    }));
-                }
-                blocks.push(Block::Math(latex));
-            }
         }
     }
     blocks.push(Block::Paragraph(Paragraph {
@@ -1096,7 +1085,7 @@ fn has_text(inlines: &[Inline]) -> bool {
         Inline::NoteRef(_)
         | Inline::CommentRef(_)
         | Inline::Page(_)
-        | Inline::Math(_)
+        | Inline::Math { .. }
         | Inline::Image { .. } => true,
         Inline::LineBreak => false,
     })

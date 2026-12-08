@@ -360,3 +360,12 @@ fn deep_nesting_translates_in_linear_output() {
 
     assert!(inline(&root).len() < xml.len());
 }
+
+#[test]
+fn equation_array_aligns_only_on_marks_at_its_own_level() {
+    let body = r#"<m:eqArr><m:e><m:f><m:num>‹a&amp;b›</m:num><m:den>‹c›</m:den></m:f>‹=1›</m:e><m:e>‹y&amp;=2›</m:e></m:eqArr>"#;
+    assert_eq!(
+        latex(body),
+        r#"\begin{aligned} &\frac{a\&b}{c}=1 \\ y&=2 \end{aligned}"#
+    );
+}

@@ -36,7 +36,8 @@ pub(crate) fn display(element: &Element) -> String {
 struct Writer {
     out: String,
     command_open: bool,
-    aligning: bool,
+    depth: usize,
+    align_depth: Option<usize>,
     alignments: usize,
 }
 
@@ -92,6 +93,21 @@ impl Writer {
     }
 
     fn element(&mut self, element: &Element) {
+        let structural = element.ns == Ns::Math
+            && !matches!(
+                element.name.as_str(),
+                "r" | "t" | "e" | "oMath" | "oMathPara"
+            );
+        if structural {
+            self.depth = self.depth.saturating_add(1);
+        }
+        self.dispatch(element);
+        if structural {
+            self.depth = self.depth.saturating_sub(1);
+        }
+    }
+
+    fn dispatch(&mut self, element: &Element) {
         match (element.ns, element.name.as_str()) {
             (Ns::Math | Ns::W, "r") => self.run(element),
             (Ns::Math, "t") => self.text(&element.text()),
@@ -192,7 +208,7 @@ impl Writer {
             }
             let mut buffer = [0u8; 4];
             match character {
-                '&' if self.aligning => {
+                '&' if self.align_depth == Some(self.depth) => {
                     self.alignments = self.alignments.saturating_add(1);
                     self.put("&");
                 }
@@ -345,7 +361,7 @@ impl Writer {
     }
 
     fn matrix(&mut self, element: &Element) {
-        let aligning = std::mem::replace(&mut self.aligning, false);
+        let align_depth = self.align_depth.take();
         self.put("\\begin{matrix} ");
         let mut first_row = true;
         for row in element.elements().filter(|child| child.is(Ns::Math, "mr")) {
@@ -363,11 +379,11 @@ impl Writer {
             }
         }
         self.put(" \\end{matrix}");
-        self.aligning = aligning;
+        self.align_depth = align_depth;
     }
 
     fn equation_array(&mut self, element: &Element) {
-        let aligning = std::mem::replace(&mut self.aligning, true);
+        let align_depth = self.align_depth.replace(self.depth);
         self.put("\\begin{aligned} ");
         let mut first = true;
         for row in element.elements().filter(|child| child.is(Ns::Math, "e")) {
@@ -383,7 +399,7 @@ impl Writer {
             }
         }
         self.put(" \\end{aligned}");
-        self.aligning = aligning;
+        self.align_depth = align_depth;
     }
 
     fn function(&mut self, element: &Element) {
