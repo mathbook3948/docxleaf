@@ -43,6 +43,8 @@ use crate::xml::Element;
 use crate::xml::Ns;
 use crate::xml::is_document_char;
 
+mod graphics;
+
 const MAX_LIST_DEPTH: usize = 9;
 const MAX_GRID_COLUMNS: usize = 1024;
 const DEFAULT_LEVEL_INDENT: i64 = 720;
@@ -76,8 +78,20 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
         .ok_or_else(|| Error::new(ErrorKind::MissingPart, "the main document has no body"))?;
     let (running_parts, sections) = load_sections(package, &document, body)?;
 
+    let graphics = load_graphics(
+        package,
+        [&document]
+            .into_iter()
+            .chain(footnotes.as_ref())
+            .chain(endnotes.as_ref())
+            .chain(comments.as_ref())
+            .chain(&running_parts),
+    )?;
+
     let mut reader = Reader {
         part: &document,
+        graphics: &graphics,
+        rendered_graphics: HashSet::new(),
         styles: &styles,
         numbering: &numbering,
         counters: Counters::default(),
@@ -128,6 +142,32 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
     };
     anchors::resolve(&mut document);
     Ok(document)
+}
+
+fn load_graphics<'p>(
+    package: &mut Package<'_>,
+    parts: impl Iterator<Item = &'p Part>,
+) -> Result<HashMap<String, Part>, Error> {
+    let mut loaded: HashMap<String, Part> = HashMap::new();
+    let mut tried: HashSet<String> = HashSet::new();
+    for part in parts {
+        for kind in [PartKind::DiagramData, PartKind::Chart] {
+            for name in part.related_part_names(kind) {
+                if !tried.insert(name.clone()) {
+                    continue;
+                }
+                match package.part_named(&name) {
+                    Ok(Some(graphic)) => {
+                        loaded.insert(name, graphic);
+                    }
+                    Ok(None) => {}
+                    Err(error) if error.kind() == ErrorKind::BadXml => {}
+                    Err(error) => return Err(error),
+                }
+            }
+        }
+    }
+    Ok(loaded)
 }
 
 fn load_sections(
@@ -402,6 +442,8 @@ struct ReferencedComment {
 
 struct Reader<'r, 'e> {
     part: &'e Part,
+    graphics: &'e HashMap<String, Part>,
+    rendered_graphics: HashSet<String>,
     styles: &'r Styles,
     numbering: &'r Numbering,
     counters: Counters,
@@ -1017,7 +1059,41 @@ impl<'e> Reader<'_, 'e> {
                 }));
             }
         }
+        if element.is(Ns::W, "drawing") {
+            let mut blocks = self.graphic_blocks(element);
+            content.floating.append(&mut blocks);
+        }
         self.text_boxes(element, content);
+    }
+
+    fn graphic_blocks(&mut self, drawing: &'e Element) -> Vec<Block> {
+        let mut found = Vec::new();
+        find_graphic_data(drawing, &mut found);
+        let graphics = self.graphics;
+        let mut blocks = Vec::new();
+        for data in found {
+            let (id, kind) = if let Some(ids) = data.child(Ns::Diagram, "relIds") {
+                (ids.attribute(Ns::R, "dm"), PartKind::DiagramData)
+            } else if let Some(chart) = data.child(Ns::Chart, "chart") {
+                (chart.attribute(Ns::R, "id"), PartKind::Chart)
+            } else {
+                continue;
+            };
+            let Some(name) = id.and_then(|id| self.part.part_name(id, kind)) else {
+                continue;
+            };
+            let Some(part) = graphics.get(&name) else {
+                continue;
+            };
+            if !self.rendered_graphics.insert(name) {
+                continue;
+            }
+            blocks.extend(match kind {
+                PartKind::DiagramData => graphics::diagram_blocks(&part.root),
+                _ => graphics::chart_blocks(&part.root),
+            });
+        }
+        blocks
     }
 
     fn text_boxes(&mut self, element: &'e Element, content: &mut Content) {
@@ -1289,6 +1365,16 @@ fn wrapped<'e>(parent: &'e Element, name: &'e str) -> Vec<&'e Element> {
         }
     }
     found
+}
+
+fn find_graphic_data<'e>(element: &'e Element, found: &mut Vec<&'e Element>) {
+    for child in element.elements() {
+        if child.is(Ns::A, "graphicData") {
+            found.push(child);
+        } else {
+            find_graphic_data(child, found);
+        }
+    }
 }
 
 fn find_text_boxes<'e>(element: &'e Element, found: &mut Vec<&'e Element>) {
