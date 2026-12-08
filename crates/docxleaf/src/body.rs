@@ -746,32 +746,32 @@ impl<'e> Reader<'_, 'e> {
             return;
         }
         let style = self.run_style(properties, inherited);
-        let symbol_font = properties
-            .and_then(font_of)
-            .filter(|font| symbols::is_symbol_font(font));
+        let symbol_font = symbol_font_of(properties);
         for element in run.elements() {
+            if let Some(text) = character_text(element, symbol_font.as_deref()) {
+                content.text(&mut self.fields, &text, style);
+                continue;
+            }
             match (element.ns, element.name.as_str()) {
-                (Ns::W, "t") => {
-                    let text = element.text();
-                    let text = match &symbol_font {
-                        Some(font) => symbols::convert_text(font, &text),
-                        None => symbols::without_private_use(text),
-                    };
-                    content.text(&mut self.fields, &text, style);
-                }
-                (Ns::W, "tab" | "ptab") => content.text(&mut self.fields, "\t", style),
-                (Ns::W, "noBreakHyphen") => content.text(&mut self.fields, "-", style),
-                (Ns::W, "sym") => {
-                    if let Some(symbol) = symbol(element) {
-                        content.text(&mut self.fields, &symbol.to_string(), style);
-                    }
-                }
                 (Ns::W, "br") => match element.attribute(Ns::W, "type") {
                     Some("page") => content.push(&mut self.fields, Piece::PageBreak),
                     Some("column") => content.text(&mut self.fields, " ", style),
                     _ => content.push(&mut self.fields, Piece::Inline(Inline::LineBreak)),
                 },
                 (Ns::W, "cr") => content.push(&mut self.fields, Piece::Inline(Inline::LineBreak)),
+                (Ns::W, "ruby") => {
+                    let part_text =
+                        |name: &str| element.child(Ns::W, name).map(run_text).unwrap_or_default();
+                    let (base, reading) = (part_text("rubyBase"), part_text("rt"));
+                    if reading.trim().is_empty() {
+                        content.text(&mut self.fields, &base, style);
+                    } else if !base.is_empty() {
+                        content.push(
+                            &mut self.fields,
+                            Piece::Inline(Inline::Ruby { base, reading }),
+                        );
+                    }
+                }
                 (Ns::W, "lastRenderedPageBreak") => {
                     content.push(&mut self.fields, Piece::PageBreak);
                 }
@@ -1265,6 +1265,7 @@ fn has_text(inlines: &[Inline]) -> bool {
         | Inline::CommentRef(_)
         | Inline::Page(_)
         | Inline::Math { .. }
+        | Inline::Ruby { .. }
         | Inline::Image { .. } => true,
         Inline::LineBreak | Inline::Anchor(_) => false,
     })
@@ -1319,6 +1320,44 @@ fn empty_cell(columns: u32) -> Cell {
         blocks: Vec::new(),
         columns,
         rows: 1,
+    }
+}
+
+fn run_text(container: &Element) -> String {
+    let mut text = String::new();
+    for run in wrapped(container, "r") {
+        let symbol_font = symbol_font_of(run.child(Ns::W, "rPr"));
+        for part in run.elements() {
+            if let Some(part) = character_text(part, symbol_font.as_deref()) {
+                text.push_str(&part);
+            }
+        }
+    }
+    text
+}
+
+fn symbol_font_of(properties: Option<&Element>) -> Option<String> {
+    properties
+        .and_then(font_of)
+        .filter(|font| symbols::is_symbol_font(font))
+}
+
+fn character_text(element: &Element, symbol_font: Option<&str>) -> Option<String> {
+    if element.ns != Ns::W {
+        return None;
+    }
+    match element.name.as_str() {
+        "t" => {
+            let text = element.text();
+            Some(match symbol_font {
+                Some(font) => symbols::convert_text(font, &text),
+                None => symbols::without_private_use(text),
+            })
+        }
+        "tab" | "ptab" => Some("\t".to_string()),
+        "noBreakHyphen" => Some("-".to_string()),
+        "sym" => Some(symbol(element).map(String::from).unwrap_or_default()),
+        _ => None,
     }
 }
 
