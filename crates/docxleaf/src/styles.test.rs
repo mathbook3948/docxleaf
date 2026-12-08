@@ -145,7 +145,8 @@ fn run_toggles() {
         TextStyle {
             bold: true,
             italic: true,
-            strike: false
+            strike: false,
+            ..TextStyle::default()
         }
     );
     assert_eq!(
@@ -153,7 +154,8 @@ fn run_toggles() {
         TextStyle {
             bold: false,
             italic: true,
-            strike: true
+            strike: true,
+            ..TextStyle::default()
         }
     );
 }
@@ -203,4 +205,36 @@ fn numbering_style_num_id_follows_based_on() {
     assert_eq!(s.numbering_style_num_id("Sub"), Some("3"));
     assert_eq!(s.numbering_style_num_id("P"), None);
     assert_eq!(s.numbering_style_num_id("Missing"), None);
+}
+
+#[test]
+fn vertical_alignment_and_caps_resolve_through_based_on() {
+    let s = styles(
+        r#"<w:style w:type="character" w:styleId="A"><w:rPr><w:vertAlign w:val="subscript"/><w:caps/></w:rPr></w:style>
+        <w:style w:type="character" w:styleId="B"><w:basedOn w:val="A"/><w:rPr><w:caps w:val="0"/></w:rPr></w:style>
+        <w:style w:type="character" w:styleId="C"><w:basedOn w:val="B"/><w:rPr><w:vertAlign w:val="baseline"/></w:rPr></w:style>"#,
+    );
+    assert_eq!(s.run("A").vertical, Vertical::Subscript);
+    assert!(s.run("A").caps);
+    assert_eq!(s.run("B").vertical, Vertical::Subscript);
+    assert!(!s.run("B").caps);
+    assert_eq!(s.run("C").vertical, Vertical::Baseline);
+}
+
+#[test]
+fn code_and_quote_names_are_found_along_the_chain() {
+    let s = styles(&format!(
+        "{}{}{}{}{}",
+        paragraph_style("Q", "Intense QUOTE", ""),
+        r#"<w:style w:type="paragraph" w:styleId="K"><w:name w:val="Kid"/><w:basedOn w:val="Q"/></w:style>"#,
+        paragraph_style("S", "Source Code", ""),
+        paragraph_style("P", "html preformatted", ""),
+        paragraph_style("N", "Decoder", ""),
+    ));
+    assert!(s.paragraph("Q").quote);
+    assert!(s.paragraph("K").quote);
+    assert!(s.paragraph("S").code);
+    assert!(s.paragraph("P").code);
+    assert!(!s.paragraph("N").code);
+    assert!(!s.paragraph("N").quote);
 }

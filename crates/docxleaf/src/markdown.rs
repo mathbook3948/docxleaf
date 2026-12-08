@@ -17,6 +17,7 @@ use crate::model::Section;
 use crate::model::Slots;
 use crate::model::Table;
 use crate::model::TextStyle;
+use crate::model::Vertical;
 use crate::numbering::format_number;
 
 const MAX_GRID_COLUMNS: usize = 1024;
@@ -46,6 +47,8 @@ enum Mode {
 enum Kind {
     Body,
     List,
+    Quote,
+    Code,
     Other,
 }
 
@@ -96,27 +99,90 @@ impl Layout {
 #[derive(Debug, Default)]
 struct Blocks {
     text: String,
-    last_was_list: bool,
+    last: Option<Kind>,
+    code: Option<CodeRun>,
+}
+
+#[derive(Debug)]
+struct CodeRun {
+    rollback: usize,
+    raw: String,
 }
 
 impl Blocks {
     fn push(&mut self, block: &str, kind: Kind) {
-        let is_list = kind == Kind::List;
+        if kind == Kind::Code
+            && let Some(run) = self.code.as_mut()
+        {
+            run.raw.push('\n');
+            run.raw.push_str(block);
+            return;
+        }
+        self.flush_code();
+        let rollback = self.text.len();
         if !self.text.is_empty() {
-            let separator = if self.last_was_list && is_list {
-                "\n"
-            } else {
-                "\n\n"
+            let separator = match (self.last, kind) {
+                (Some(Kind::List), Kind::List) => "\n",
+                (Some(Kind::Quote), Kind::Quote) => "\n>\n",
+                _ => "\n\n",
             };
             self.text.push_str(separator);
         }
-        self.text.push_str(block);
-        self.last_was_list = is_list;
+        if kind == Kind::Code {
+            self.code = Some(CodeRun {
+                rollback,
+                raw: block.to_string(),
+            });
+        } else {
+            self.text.push_str(block);
+        }
+        self.last = Some(kind);
+    }
+
+    fn flush_code(&mut self) {
+        let Some(run) = self.code.take() else {
+            return;
+        };
+        let lines = run.raw.trim_matches('\n');
+        if lines.is_empty() {
+            self.text.truncate(run.rollback);
+            return;
+        }
+        let fence = "`".repeat(longest_backtick_run(lines).saturating_add(1).max(3));
+        self.text.push_str(&fence);
+        self.text.push('\n');
+        self.text.push_str(lines);
+        self.text.push('\n');
+        self.text.push_str(&fence);
+    }
+
+    fn take(&mut self) -> String {
+        self.flush_code();
+        self.last = None;
+        mem::take(&mut self.text)
     }
 
     fn is_empty(&self) -> bool {
         self.text.is_empty()
+            && self
+                .code
+                .as_ref()
+                .is_none_or(|run| run.raw.trim_matches('\n').is_empty())
     }
+}
+
+fn longest_backtick_run(text: &str) -> usize {
+    let mut longest = 0usize;
+    let mut current = 0usize;
+    for character in text.chars() {
+        if character == '`' {
+            current = current.saturating_add(1);
+            longest = longest.max(current);
+        } else {
+            current = 0;
+        }
+    }
+    longest
 }
 
 pub(crate) fn render(document: &Document) -> String {
@@ -180,7 +246,7 @@ pub(crate) fn render(document: &Document) -> String {
             "footer",
         );
     }
-    let mut result = out.text;
+    let mut result = out.take();
     let definitions = render_definitions(document, heading_shift);
     if !definitions.is_empty() {
         if !result.is_empty() {
@@ -276,7 +342,7 @@ fn body_pages(document: &Document, lists: &mut Layout) -> Vec<Page> {
             lists.open.clear();
             pages.push(Page {
                 section: page_section,
-                text: mem::take(&mut current.text),
+                text: current.take(),
             });
             current = Blocks::default();
             break_pending = false;
@@ -290,7 +356,7 @@ fn body_pages(document: &Document, lists: &mut Layout) -> Vec<Page> {
     }
     pages.push(Page {
         section: page_section,
-        text: current.text,
+        text: current.take(),
     });
     pages
 }
@@ -484,7 +550,7 @@ fn render_running(blocks: &[Block], heading_shift: u8) -> String {
             out.push(&text, kind);
         }
     }
-    out.text
+    out.take()
 }
 
 fn render_block(block: &Block, lists: &mut Layout) -> Option<(String, Kind)> {
@@ -514,6 +580,27 @@ fn render_paragraph(paragraph: &Paragraph, lists: &mut Layout) -> Option<(String
             };
             let text = inline_text(&paragraph.inlines, context, true);
             (!text.is_empty()).then_some((text, Kind::Body))
+        }
+        Role::Quote => {
+            let context = Context {
+                mode: Mode::Block,
+                indent: 0,
+            };
+            let text = inline_text(&paragraph.inlines, context, true);
+            if text.is_empty() {
+                return None;
+            }
+            let quoted = text
+                .split('\n')
+                .map(|line| format!("> {line}"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            Some((quoted, Kind::Quote))
+        }
+        Role::Code => {
+            let mut raw = String::new();
+            raw_text(&paragraph.inlines, &mut raw);
+            Some((raw, Kind::Code))
         }
         Role::Title | Role::Heading(_) => {
             let context = Context {
@@ -758,7 +845,16 @@ fn cell_text(cell: &Cell) -> String {
                     }
                     format!("{}{text}", marker_prefix(marker, true))
                 }
-                Role::Body | Role::Title | Role::Heading(_) => {
+                Role::Code => {
+                    let mut raw = String::new();
+                    raw_text(&paragraph.inlines, &mut raw);
+                    raw.split('\n')
+                        .filter(|line| !line.is_empty())
+                        .map(|line| code_span(line, true))
+                        .collect::<Vec<_>>()
+                        .join("<br>")
+                }
+                Role::Body | Role::Quote | Role::Title | Role::Heading(_) => {
                     inline_text(&paragraph.inlines, context, false)
                 }
             },
@@ -828,7 +924,7 @@ fn render_comment(index: usize, comment: &Comment, heading_shift: u8) -> (String
             for (text, kind) in with_author(&author, render_blocks(&reply.blocks, heading_shift)) {
                 parts.push(&text, kind);
             }
-            (!parts.is_empty()).then_some(parts.text)
+            (!parts.is_empty()).then(|| parts.take())
         })
         .collect();
     definition(&label, rendered, replies)
@@ -874,15 +970,17 @@ fn definition(
     for text in &extra {
         rest.push(text, Kind::Other);
     }
-    let text = match (first, rest.is_empty()) {
+    let rest_empty = rest.is_empty();
+    let rest = rest.take();
+    let text = match (first, rest_empty) {
         (Some(first), true) => format!("{label} {}", indent_lines(&first, true)),
         (Some(first), false) => format!(
             "{label} {}\n\n{}",
             indent_lines(&first, true),
-            indent_lines(&rest.text, false)
+            indent_lines(&rest, false)
         ),
         (None, true) => label.to_string(),
-        (None, false) => format!("{label}\n{}", indent_lines(&rest.text, false)),
+        (None, false) => format!("{label}\n{}", indent_lines(&rest, false)),
     };
     (text, spanned_blocks)
 }
@@ -899,6 +997,39 @@ fn indent_lines(text: &str, skip_first: bool) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+fn raw_text(inlines: &[Inline], out: &mut String) {
+    for inline in inlines {
+        match inline {
+            Inline::Text { text, .. } => {
+                out.push_str(&text.replace("\r\n", "\n").replace('\r', "\n"))
+            }
+            Inline::LineBreak => out.push('\n'),
+            Inline::NoteRef(index) => out.push_str(&format!("[^{}]", index.saturating_add(1))),
+            Inline::CommentRef(index) => {
+                out.push_str(&format!("[^c{}]", index.saturating_add(1)));
+            }
+            Inline::Page(field) => out.push(slot_of(*field)),
+            Inline::Link { inlines, .. } => raw_text(inlines, out),
+            Inline::Image { .. } => {}
+        }
+    }
+}
+
+fn code_span(text: &str, in_table: bool) -> String {
+    let ticks = "`".repeat(longest_backtick_run(text).saturating_add(1));
+    let content = if in_table {
+        text.replace('|', "\\|")
+    } else {
+        text.to_string()
+    };
+    let pad = if content.starts_with([' ', '`']) || content.ends_with([' ', '`']) {
+        " "
+    } else {
+        ""
+    };
+    format!("{ticks}{pad}{content}{pad}{ticks}")
 }
 
 fn inline_text(inlines: &[Inline], context: Context, line_start: bool) -> String {
@@ -935,6 +1066,14 @@ fn flatten(inlines: &[Inline], context: Context, in_link: bool, pieces: &mut Vec
 }
 
 fn push_text(text: &str, style: TextStyle, pieces: &mut Vec<Piece>) {
+    let style = if style.code {
+        TextStyle {
+            code: true,
+            ..TextStyle::default()
+        }
+    } else {
+        style
+    };
     let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
     for (index, segment) in normalized.split('\n').enumerate() {
         if index > 0 {
@@ -1015,11 +1154,15 @@ fn render_pieces(pieces: &[Piece], context: Context, line_start: bool) -> String
                 let lead_length = text.len().saturating_sub(text.trim_start().len());
                 let trail_start = lead_length.saturating_add(core.len());
                 out.push_str(text.get(..lead_length).unwrap_or_default());
-                let (open, close) = delimiters(*style);
-                out.push_str(&open);
-                let escape_start = at_line_start && open.is_empty() && !in_table;
-                out.push_str(&escape(core, in_table, escape_start));
-                out.push_str(&close);
+                if style.code {
+                    out.push_str(&code_span(core, in_table));
+                } else {
+                    let (open, close) = delimiters(*style);
+                    out.push_str(&open);
+                    let escape_start = at_line_start && open.is_empty() && !in_table;
+                    out.push_str(&escape(core, in_table, escape_start));
+                    out.push_str(&close);
+                }
                 out.push_str(text.get(trail_start..).unwrap_or_default());
                 at_line_start = false;
             }
@@ -1065,7 +1208,15 @@ fn delimiters(style: TextStyle) -> (String, String) {
         (false, false) => "",
     };
     let strike = if style.strike { "~~" } else { "" };
-    (format!("{strike}{stars}"), format!("{stars}{strike}"))
+    let (raise, lower) = match style.vertical {
+        Vertical::Baseline => ("", ""),
+        Vertical::Superscript => ("<sup>", "</sup>"),
+        Vertical::Subscript => ("<sub>", "</sub>"),
+    };
+    (
+        format!("{strike}{stars}{raise}"),
+        format!("{lower}{stars}{strike}"),
+    )
 }
 
 fn link_atom(target: &str, inlines: &[Inline], context: Context) -> Option<String> {
@@ -1118,7 +1269,7 @@ fn escape(text: &str, in_table: bool, line_start: bool) -> String {
             .get(index.saturating_add(character.len_utf8())..)
             .unwrap_or_default();
         let needs_escape = match character {
-            '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '~' => true,
+            '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '~' | '$' => true,
             '|' => in_table,
             '!' => rest.starts_with('['),
             '&' => starts_entity(rest),

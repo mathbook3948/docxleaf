@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use crate::model::Role;
 use crate::model::TextStyle;
+use crate::model::Vertical;
 use crate::xml::Element;
 use crate::xml::Ns;
 
@@ -16,6 +17,8 @@ pub(crate) struct Styles {
 pub(crate) struct ParagraphFacts {
     pub(crate) heading: Option<Role>,
     pub(crate) numbering: Option<NumberingRef>,
+    pub(crate) quote: bool,
+    pub(crate) code: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,6 +38,8 @@ struct StyleDef {
     bold: Option<bool>,
     italic: Option<bool>,
     strike: Option<bool>,
+    caps: Option<bool>,
+    vertical: Option<Vertical>,
 }
 
 pub(crate) fn toggle_is_on(element: &Element) -> bool {
@@ -73,6 +78,10 @@ impl StyleDef {
         if let Some(run) = style.child(Ns::W, "rPr") {
             def.bold = run.child(Ns::W, "b").map(toggle_is_on);
             def.italic = run.child(Ns::W, "i").map(toggle_is_on);
+            def.caps = run.child(Ns::W, "caps").map(toggle_is_on);
+            def.vertical = run
+                .child(Ns::W, "vertAlign")
+                .map(|element| vertical_of(element.attribute(Ns::W, "val")));
             let single = run.child(Ns::W, "strike").map(toggle_is_on);
             let double = run.child(Ns::W, "dstrike").map(toggle_is_on);
             def.strike = match (single, double) {
@@ -95,6 +104,32 @@ impl StyleDef {
             _ => None,
         }
     }
+}
+
+pub(crate) fn vertical_of(value: Option<&str>) -> Vertical {
+    match value.map(str::trim) {
+        Some("superscript") => Vertical::Superscript,
+        Some("subscript") => Vertical::Subscript,
+        _ => Vertical::Baseline,
+    }
+}
+
+fn has_word(name: &str, word: &str) -> bool {
+    name.split(|character: char| !character.is_alphanumeric())
+        .any(|part| part.eq_ignore_ascii_case(word))
+}
+
+fn is_quote_name(name: &str) -> bool {
+    let lowered = name.trim().to_lowercase();
+    lowered == "quote" || lowered == "intense quote"
+}
+
+fn is_code_paragraph_name(name: &str) -> bool {
+    name.trim().eq_ignore_ascii_case("html preformatted") || has_word(name, "code")
+}
+
+fn is_code_run_name(name: &str) -> bool {
+    has_word(name, "code")
 }
 
 fn heading_of_name(name: &str) -> Option<Role> {
@@ -157,7 +192,17 @@ impl Styles {
                     level: def.num_level.unwrap_or(0),
                 })
             });
-        ParagraphFacts { heading, numbering }
+        let named = |test: fn(&str) -> bool| {
+            chain
+                .iter()
+                .any(|def| def.name.as_deref().is_some_and(test))
+        };
+        ParagraphFacts {
+            heading,
+            numbering,
+            quote: named(is_quote_name),
+            code: named(is_code_paragraph_name),
+        }
     }
 
     pub(crate) fn run(&self, style_id: &str) -> TextStyle {
@@ -166,6 +211,14 @@ impl Styles {
             bold: chain.iter().find_map(|def| def.bold).unwrap_or(false),
             italic: chain.iter().find_map(|def| def.italic).unwrap_or(false),
             strike: chain.iter().find_map(|def| def.strike).unwrap_or(false),
+            vertical: chain
+                .iter()
+                .find_map(|def| def.vertical)
+                .unwrap_or_default(),
+            caps: chain.iter().find_map(|def| def.caps).unwrap_or(false),
+            code: chain
+                .iter()
+                .any(|def| def.name.as_deref().is_some_and(is_code_run_name)),
         }
     }
 

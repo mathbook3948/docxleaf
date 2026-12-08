@@ -7,6 +7,7 @@ fn style(bold: bool, italic: bool, strike: bool) -> TextStyle {
         bold,
         italic,
         strike,
+        ..TextStyle::default()
     }
 }
 
@@ -1720,4 +1721,168 @@ fn a_watermark_in_the_header_shows_on_every_page() {
     );
 
     assert_eq!(render(&document).matches("DRAFT").count(), 3);
+}
+
+fn quote_of(text: &str) -> Block {
+    paragraph(Role::Quote, vec![plain(text)])
+}
+
+fn code_of(text: &str) -> Block {
+    paragraph(Role::Code, vec![plain(text)])
+}
+
+fn code_style() -> TextStyle {
+    TextStyle {
+        code: true,
+        ..TextStyle::default()
+    }
+}
+
+fn render_blocks_of(blocks: Vec<Block>) -> String {
+    render(&Document {
+        blocks,
+        ..Document::default()
+    })
+}
+
+#[test]
+fn superscript_and_subscript_nest_inside_emphasis() {
+    let raised = TextStyle {
+        bold: true,
+        vertical: Vertical::Superscript,
+        ..TextStyle::default()
+    };
+    let lowered = TextStyle {
+        strike: true,
+        vertical: Vertical::Subscript,
+        ..TextStyle::default()
+    };
+
+    let text = render_blocks_of(vec![body_of(vec![
+        plain("a "),
+        styled("b", raised),
+        plain(" "),
+        styled("c", lowered),
+    ])]);
+
+    assert_eq!(text, "a **<sup>b</sup>** ~~<sub>c</sub>~~\n");
+}
+
+#[test]
+fn a_quote_prefixes_every_line_and_joins_with_a_bare_marker_line() {
+    let text = render_blocks_of(vec![
+        paragraph(Role::Quote, vec![plain("a"), Inline::LineBreak, plain("b")]),
+        quote_of("c"),
+        body("d"),
+        quote_of("e"),
+    ]);
+
+    assert_eq!(text, "> a\\\n> b\n>\n> c\n\nd\n\n> e\n");
+}
+
+#[test]
+fn a_quote_escapes_markers_at_the_start_of_each_line() {
+    let text = render_blocks_of(vec![paragraph(
+        Role::Quote,
+        vec![plain("# a"), Inline::LineBreak, plain("- b")],
+    )]);
+
+    assert_eq!(text, "> \\# a\\\n> \\- b\n");
+}
+
+#[test]
+fn adjacent_code_runs_join_into_one_span_and_drop_emphasis() {
+    let bold_code = TextStyle {
+        bold: true,
+        code: true,
+        ..TextStyle::default()
+    };
+
+    let text = render_blocks_of(vec![body_of(vec![
+        plain("x "),
+        styled("a_", code_style()),
+        styled("b", bold_code),
+        plain(" y"),
+    ])]);
+
+    assert_eq!(text, "x `a_b` y\n");
+}
+
+#[test]
+fn a_code_span_with_backticks_is_longer_and_padded_and_keeps_outer_spaces_outside() {
+    let text = render_blocks_of(vec![
+        body_of(vec![styled("a`b``c", code_style())]),
+        body_of(vec![styled("`x", code_style())]),
+        body_of(vec![styled("x ", code_style()), plain("z")]),
+        body_of(vec![plain("hi"), styled(" code()", code_style())]),
+    ]);
+
+    assert_eq!(text, "```a`b``c```\n\n`` `x ``\n\n`x` z\n\nhi `code()`\n");
+}
+
+#[test]
+fn code_in_a_table_cell_escapes_pipes() {
+    let table = Table {
+        rows: vec![Row {
+            cells: vec![cell(
+                vec![body_of(vec![styled("a|b", code_style())]), code_of("c|d")],
+                1,
+            )],
+        }],
+    };
+
+    let text = render_blocks_of(vec![Block::Table(table)]);
+
+    assert!(text.contains("`a\\|b`<br>`c\\|d`"), "{text}");
+}
+
+#[test]
+fn code_lines_form_a_fence_longer_than_their_backticks() {
+    let text = render_blocks_of(vec![
+        code_of("```"),
+        code_of(""),
+        code_of("a < b *"),
+        body("x"),
+        code_of("y"),
+    ]);
+
+    assert_eq!(text, "````\n```\n\na < b *\n````\n\nx\n\n```\ny\n```\n");
+}
+
+#[test]
+fn blank_code_lines_alone_show_nothing() {
+    assert_eq!(
+        render_blocks_of(vec![body("a"), code_of(""), body("b")]),
+        "a\n\nb\n"
+    );
+}
+
+#[test]
+fn dollar_signs_are_escaped_but_not_in_code() {
+    let text = render_blocks_of(vec![
+        body("$5 and $6"),
+        body_of(vec![styled("$x$", code_style())]),
+        code_of("$y$"),
+    ]);
+
+    assert_eq!(text, "\\$5 and \\$6\n\n`$x$`\n\n```\n$y$\n```\n");
+}
+
+#[test]
+fn a_code_block_in_a_note_is_indented() {
+    let document = Document {
+        blocks: vec![body_of(vec![plain("a"), Inline::NoteRef(0)])],
+        notes: vec![Note {
+            kind: NoteKind::Footnote,
+            blocks: vec![body("n"), code_of("c")],
+        }],
+        ..Document::default()
+    };
+
+    let text = render(&document);
+
+    assert!(
+        text.contains("[^1]: n\n\n    ```\n    c\n    ```\n"),
+        "{text}"
+    );
 }
