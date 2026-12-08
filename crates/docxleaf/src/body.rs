@@ -87,7 +87,7 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
         referenced_comments: Vec::new(),
         comment_index: HashMap::new(),
         fields: Vec::new(),
-        list_indents: Vec::new(),
+        open_lists: Vec::new(),
         ends_sections: true,
     };
     let mut blocks = reader.blocks(body);
@@ -405,8 +405,25 @@ struct Reader<'r, 'e> {
     referenced_comments: Vec<ReferencedComment>,
     comment_index: HashMap<String, usize>,
     fields: Vec<Field>,
-    list_indents: Vec<i64>,
+    open_lists: Vec<OpenList>,
     ends_sections: bool,
+}
+
+struct OpenList {
+    indent: i64,
+    list: String,
+    level: u8,
+}
+
+impl OpenList {
+    fn is_deeper_than(&self, item: &Self) -> bool {
+        self.indent > item.indent
+            || (self.indent == item.indent && self.list == item.list && self.level > item.level)
+    }
+
+    fn is_level_of(&self, item: &Self) -> bool {
+        self.indent == item.indent && (self.list != item.list || self.level == item.level)
+    }
 }
 
 struct Field {
@@ -474,7 +491,7 @@ impl<'e> Reader<'_, 'e> {
             match element.name.as_str() {
                 "p" => self.paragraph(element, blocks),
                 "tbl" => {
-                    self.list_indents.clear();
+                    self.open_lists.clear();
                     blocks.push(Block::Table(self.table(element)));
                 }
                 "sdt" => {
@@ -549,25 +566,40 @@ impl<'e> Reader<'_, 'e> {
                     .or_else(|| self.numbering.indent(&reference.num_id, reference.level))
                     .unwrap_or_else(|| default_indent(reference.level));
                 Role::ListItem {
-                    depth: self.list_depth(indent),
+                    depth: self.list_depth(OpenList {
+                        indent,
+                        list: self
+                            .numbering
+                            .list_of(&reference.num_id)
+                            .unwrap_or(reference.num_id.as_str())
+                            .to_string(),
+                        level: reference.level,
+                    }),
                     marker,
                 }
             }
             (heading, _) => {
-                self.list_indents.clear();
+                self.open_lists.clear();
                 heading.unwrap_or(plain)
             }
         }
     }
 
-    fn list_depth(&mut self, indent: i64) -> u8 {
-        while self.list_indents.last().is_some_and(|open| *open > indent) {
-            self.list_indents.pop();
+    fn list_depth(&mut self, item: OpenList) -> u8 {
+        while self
+            .open_lists
+            .last()
+            .is_some_and(|open| open.is_deeper_than(&item))
+        {
+            self.open_lists.pop();
         }
-        if self.list_indents.last() != Some(&indent) && self.list_indents.len() < MAX_LIST_DEPTH {
-            self.list_indents.push(indent);
+        let full = self.open_lists.len() >= MAX_LIST_DEPTH;
+        match self.open_lists.last_mut() {
+            Some(open) if open.is_level_of(&item) => *open = item,
+            _ if !full => self.open_lists.push(item),
+            _ => {}
         }
-        u8::try_from(self.list_indents.len().saturating_sub(1)).unwrap_or(u8::MAX)
+        u8::try_from(self.open_lists.len().saturating_sub(1)).unwrap_or(u8::MAX)
     }
 
     fn inlines(&mut self, parent: &'e Element, style: TextStyle, content: &mut Content) {
@@ -928,14 +960,14 @@ impl<'e> Reader<'_, 'e> {
 
     fn isolated_blocks(&mut self, part: &'e Part, container: &'e Element) -> Vec<Block> {
         let outer_fields = mem::take(&mut self.fields);
-        let outer_lists = mem::take(&mut self.list_indents);
+        let outer_lists = mem::take(&mut self.open_lists);
         let outer_part = mem::replace(&mut self.part, part);
         let outer_ends = mem::replace(&mut self.ends_sections, false);
         let blocks = self.blocks(container);
         self.ends_sections = outer_ends;
         self.part = outer_part;
         self.fields = outer_fields;
-        self.list_indents = outer_lists;
+        self.open_lists = outer_lists;
         blocks
     }
 

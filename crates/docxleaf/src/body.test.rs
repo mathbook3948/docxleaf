@@ -1830,3 +1830,37 @@ fn display_math_in_a_list_item_stays_in_the_item() {
         "1. energy is\n\n   $$\n   E=mc\n   $$\n\n   for mass\n2. $$\n   a=b\n   $$\n3. last\n"
     );
 }
+
+#[test]
+fn list_depth_follows_the_level_when_indentation_is_the_same() {
+    let numbering = r#"<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:pPr><w:ind w:start="0" w:hanging="0"/></w:pPr></w:lvl><w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/><w:lvlText w:val="%2)"/><w:pPr><w:ind w:start="0" w:hanging="0"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>"#;
+    let body = [
+        numbered(1, 0, "first"),
+        numbered(1, 1, "sub"),
+        numbered(1, 0, "second"),
+    ]
+    .concat();
+
+    assert_eq!(
+        markdown_with(&body, &[("numbering", numbering)]),
+        "1. first\n   - a) sub\n2. second\n"
+    );
+}
+
+#[test]
+fn levels_compare_only_within_one_list_definition() {
+    let numbering = r#"<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:pPr><w:ind w:left="360"/></w:pPr></w:lvl><w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="o"/><w:pPr><w:ind w:left="720"/></w:pPr></w:lvl></w:abstractNum><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:lvlText w:val="o"/><w:pPr><w:ind w:left="720"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num>"#;
+    let body = [
+        numbered(1, 0, "top"),
+        numbered(1, 1, "level one"),
+        numbered(2, 0, "other list"),
+        numbered(1, 1, "level one again"),
+        numbered(2, 0, "other again"),
+    ]
+    .concat();
+
+    assert_eq!(
+        markdown_with(&body, &[("numbering", numbering)]),
+        "1. top\n   - level one\n   - other list\n   - level one again\n   - other again\n"
+    );
+}
