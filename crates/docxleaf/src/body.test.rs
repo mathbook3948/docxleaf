@@ -1912,3 +1912,29 @@ fn a_drop_cap_joins_the_paragraph_it_starts() {
         "Once upon a time.\n\nT\n\n| cell |\n| --- |\n\nFramed\n\nE\n"
     );
 }
+
+#[test]
+fn a_drop_cap_keeps_its_page_break_and_section_end() {
+    let cap = |text: &str, before: &str, after: &str| {
+        format!(
+            r#"<w:p><w:pPr><w:framePr w:dropCap="drop" w:lines="3"/>{after}</w:pPr><w:r>{before}<w:t>{text}</w:t></w:r></w:p>"#
+        )
+    };
+    let body = format!(
+        "{}{}{}{}<w:p/>{}",
+        p("first"),
+        cap("N", "<w:lastRenderedPageBreak/>", ""),
+        p("ext"),
+        cap(
+            "E",
+            "",
+            r#"<w:sectPr><w:type w:val="nextPage"/></w:sectPr>"#
+        ),
+        p("nd"),
+    );
+
+    assert_eq!(
+        markdown(&body),
+        "<!-- page 1 -->\n\nfirst\n\n<!-- page 2 -->\n\nNext\n\n<!-- page 3 -->\n\nEnd\n"
+    );
+}

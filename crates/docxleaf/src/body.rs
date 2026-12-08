@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::mem;
+use std::slice;
 
 use crate::anchors;
 use crate::anchors::is_anchor_name;
@@ -537,19 +538,12 @@ impl<'e> Reader<'_, 'e> {
 
     fn paragraph(&mut self, paragraph: &'e Element, blocks: &mut Vec<Block>) {
         let properties = paragraph.child(Ns::W, "pPr");
-        if is_drop_cap(properties) {
-            let mut content = Content::default();
-            self.inlines(paragraph, TextStyle::default(), &mut content);
-            self.flush_fields(&mut content);
-            for piece in content.pieces {
-                if let Piece::Inline(inline) = piece {
-                    self.drop_cap.push(inline);
-                }
-            }
-            blocks.extend(content.floating);
-            return;
-        }
-        let role = self.role(properties);
+        let drop_cap = is_drop_cap(properties);
+        let role = if drop_cap {
+            Role::Body
+        } else {
+            self.role(properties)
+        };
         if properties
             .and_then(|properties| properties.child(Ns::W, "pageBreakBefore"))
             .is_some_and(toggle_is_on)
@@ -558,12 +552,27 @@ impl<'e> Reader<'_, 'e> {
         }
 
         let mut content = Content::default();
-        content
-            .pieces
-            .extend(mem::take(&mut self.drop_cap).into_iter().map(Piece::Inline));
         self.inlines(paragraph, TextStyle::default(), &mut content);
         self.flush_fields(&mut content);
-        split_at_page_breaks(role, content.pieces, blocks);
+        if drop_cap {
+            for piece in content.pieces {
+                match piece {
+                    Piece::Inline(inline) => self.drop_cap.push(inline),
+                    Piece::PageBreak => blocks.push(Block::PageBreak),
+                }
+            }
+        } else {
+            let has_content = content.pieces.iter().any(
+                |piece| matches!(piece, Piece::Inline(inline) if has_text(slice::from_ref(inline))),
+            );
+            if has_content && !self.drop_cap.is_empty() {
+                let cap = mem::take(&mut self.drop_cap);
+                content
+                    .pieces
+                    .splice(0..0, cap.into_iter().map(Piece::Inline));
+            }
+            split_at_page_breaks(role, content.pieces, blocks);
+        }
         blocks.extend(content.floating);
 
         if let Some(section) = properties.and_then(|properties| properties.child(Ns::W, "sectPr")) {
