@@ -185,9 +185,16 @@ fn is_named(name: &str, names: &[&str]) -> bool {
     names.contains(&lowered.as_str())
 }
 
+const QUOTE_NAMES: [&str; 5] = [
+    "quote",
+    "intense quote",
+    "block text",
+    "block quotation",
+    "quotations",
+];
+
 fn is_quote_name(name: &str) -> bool {
-    let lowered = name.trim().to_lowercase();
-    lowered == "quote" || lowered == "intense quote"
+    is_named(name, &QUOTE_NAMES)
 }
 
 fn is_code_paragraph_name(name: &str) -> bool {

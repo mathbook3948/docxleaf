@@ -241,6 +241,21 @@ fn code_and_quote_names_are_found_along_the_chain() {
     assert!(!s.paragraph("Z").code);
 }
 
+#[test]
+fn quote_styles_of_other_writers_are_quotes() {
+    let s = styles(&format!(
+        "{}{}{}{}",
+        paragraph_style("B", "Block Quotation", ""),
+        paragraph_style("Q", "Quotations", ""),
+        paragraph_style("T", "Block Text", ""),
+        paragraph_style("N", "Quoted Price", ""),
+    ));
+    assert!(s.paragraph("B").quote);
+    assert!(s.paragraph("Q").quote);
+    assert!(s.paragraph("T").quote);
+    assert!(!s.paragraph("N").quote);
+}
+
 fn character_style(id: &str, name: &str, extra: &str) -> String {
     format!(
         r#"<w:style w:type="character" w:styleId="{id}"><w:name w:val="{name}"/>{extra}</w:style>"#

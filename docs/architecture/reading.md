@@ -17,10 +17,10 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A heading that is also numbered stays a heading.
 - A numbered paragraph is a list item whose marker is the label Word computes from the numbering definitions, counted per abstract numbering definition.
 - A decimal label of the form `N.` becomes a Markdown ordered item, a bullet becomes `-`, and any other label is written as text after `-`.
-- A list item's depth follows its left indentation relative to the list items before it, since Word nests lists with separate single-level definitions as often as with levels.
+- A list item's depth follows its left indentation relative to the list items before it, since Word nests lists with separate single-level definitions as often as with levels, and its numbering level when the indentation is the same within the same list definition, as other writers leave it.
 - A run raised or lowered with `vertAlign` renders inside `<sup>` or `<sub>`, innermost of its emphasis.
 - Text in `caps` is read in capital letters.
-- A paragraph whose style chain has the name `Quote` or `Intense Quote` is a block quote, and consecutive quote paragraphs form one quote.
+- A paragraph whose style chain has a quote style name, `Quote`, `Intense Quote`, Word's `Block Text`, or LibreOffice's `Block Quotation` or `Quotations`, is a block quote, and consecutive quote paragraphs form one quote.
 - A paragraph is a line of code when its style chain has a known code style name, such as `HTML Preformatted` or `Source Code`, or a monospace font, and consecutive code lines form one fenced code block.
 - A run is an inline code span when its character style chain has a known code style name, such as `HTML Code` or `Verbatim Char`, or a monospace font, and a font the run sets itself decides instead.
 - A font slot that names a theme font is read as no font, since the theme decides it.
