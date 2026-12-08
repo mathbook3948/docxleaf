@@ -2415,7 +2415,51 @@ fn a_page_number_restart_decides_the_parity_of_an_odd_page_break() {
     );
     assert_eq!(
         markdown(&skipped),
-        "<!-- page 1 -->\n\na 1\n\n<!-- page 3 -->\n\nb 3\n"
+        "<!-- page 1 -->\n\na 1\n\n<!-- page 3 -->\n\nb 2\n"
+    );
+}
+
+fn counted(text: &str) -> String {
+    format!(
+        r#"<w:p><w:r><w:t xml:space="preserve">{text} </w:t></w:r><w:fldSimple w:instr=" PAGE "><w:r><w:t>0</w:t></w:r></w:fldSimple><w:r><w:t xml:space="preserve"> </w:t></w:r><w:fldSimple w:instr=" SECTIONPAGES "><w:r><w:t>0</w:t></w:r></w:fldSimple><w:r><w:t xml:space="preserve"> </w:t></w:r><w:fldSimple w:instr=" NUMPAGES "><w:r><w:t>0</w:t></w:r></w:fldSimple></w:p>"#
+    )
+}
+
+#[test]
+fn the_parity_blank_page_counts_in_the_previous_section() {
+    let body = counted("a")
+        + &section_end("")
+        + &counted("b")
+        + &final_section(r#"<w:type w:val="oddPage"/>"#);
+
+    assert_eq!(
+        markdown(&body),
+        "<!-- page 1 -->\n\na 1 2 3\n\n<!-- page 3 -->\n\nb 3 1 3\n"
+    );
+}
+
+#[test]
+fn a_restart_applies_to_the_first_real_page_after_the_parity_blank_page() {
+    let body = counted("a")
+        + page_break()
+        + &counted("b")
+        + &section_end("")
+        + &counted("c")
+        + &final_section(r#"<w:type w:val="oddPage"/><w:pgNumType w:start="3"/>"#);
+    let skipped = counted("a")
+        + page_break()
+        + &counted("b")
+        + &section_end("")
+        + &counted("c")
+        + &final_section(r#"<w:type w:val="oddPage"/><w:pgNumType w:start="2"/>"#);
+
+    assert_eq!(
+        markdown(&body),
+        "<!-- page 1 -->\n\na 1 2 3\n\n<!-- page 2 -->\n\nb 2 2 3\n\n<!-- page 3 -->\n\nc 3 1 3\n"
+    );
+    assert_eq!(
+        markdown(&skipped),
+        "<!-- page 1 -->\n\na 1 3 4\n\n<!-- page 2 -->\n\nb 2 3 4\n\n<!-- page 4 -->\n\nc 2 1 4\n"
     );
 }
 
