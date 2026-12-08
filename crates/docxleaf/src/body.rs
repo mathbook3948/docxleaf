@@ -755,7 +755,7 @@ impl<'e> Reader<'_, 'e> {
                     let text = element.text();
                     let text = match &symbol_font {
                         Some(font) => symbols::convert_text(font, &text),
-                        None => text,
+                        None => symbols::without_private_use(text),
                     };
                     content.text(&mut self.fields, &text, style);
                 }

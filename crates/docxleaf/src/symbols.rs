@@ -1,6 +1,7 @@
 use crate::xml::is_document_char;
 
 const PRIVATE_USE_BASE: u32 = 0xF000;
+const PRIVATE_USE_SPACE: u32 = 0xF020;
 const PRIVATE_USE_GLYPHS: std::ops::RangeInclusive<u32> = 0xF020..=0xF0FF;
 
 type Table = &'static [(u8, char)];
@@ -13,6 +14,20 @@ pub(crate) fn to_unicode(font: &str, code: u32) -> Option<char> {
     lookup(table_of(font)?, code)
 }
 
+pub(crate) fn without_private_use(text: String) -> String {
+    if text.chars().any(is_private_use) {
+        text.chars()
+            .filter(|character| !is_private_use(*character))
+            .collect()
+    } else {
+        text
+    }
+}
+
+fn is_private_use(character: char) -> bool {
+    matches!(u32::from(character), 0xE000..=0xF8FF | 0xF_0000..=0x10_FFFF)
+}
+
 pub(crate) fn convert_text(font: &str, text: &str) -> String {
     let Some(table) = table_of(font) else {
         return text.to_string();
@@ -20,7 +35,11 @@ pub(crate) fn convert_text(font: &str, text: &str) -> String {
     text.chars()
         .filter_map(|character| {
             let code = u32::from(character);
-            if code > 0xFF && !PRIVATE_USE_GLYPHS.contains(&code) {
+            if character.is_whitespace() {
+                Some(character)
+            } else if code == PRIVATE_USE_SPACE {
+                Some(' ')
+            } else if code > 0xFF && !PRIVATE_USE_GLYPHS.contains(&code) {
                 Some(character)
             } else {
                 lookup(table, code)
@@ -35,6 +54,8 @@ fn table_of(font: &str) -> Option<Table> {
         Some(&SYMBOL)
     } else if font.eq_ignore_ascii_case("Wingdings") {
         Some(&WINGDINGS)
+    } else if font.eq_ignore_ascii_case("Wingdings 2") {
+        Some(&WINGDINGS_2)
     } else {
         None
     }
@@ -54,7 +75,7 @@ fn lookup(table: Table, code: u32) -> Option<char> {
         .filter(|character| is_document_char(*character))
 }
 
-const SYMBOL: [(u8, char); 186] = [
+const SYMBOL: [(u8, char); 188] = [
     (0x20, ' '),
     (0x21, '!'),
     (0x22, '\u{2200}'),
@@ -178,6 +199,8 @@ const SYMBOL: [(u8, char); 186] = [
     (0xBA, '\u{2261}'),
     (0xBB, '\u{2248}'),
     (0xBC, '\u{2026}'),
+    (0xBD, '\u{23d0}'),
+    (0xBE, '\u{23af}'),
     (0xBF, '\u{21b5}'),
     (0xC0, '\u{2135}'),
     (0xC1, '\u{2111}'),
@@ -243,7 +266,15 @@ const SYMBOL: [(u8, char); 186] = [
     (0xFE, '\u{23ad}'),
 ];
 
-const WINGDINGS: [(u8, char); 24] = [
+const WINGDINGS_2: [(u8, char); 5] = [
+    (0x4F, '\u{2717}'),
+    (0x50, '\u{2713}'),
+    (0x52, '\u{2611}'),
+    (0x54, '\u{2612}'),
+    (0xA3, '\u{25a1}'),
+];
+
+const WINGDINGS: [(u8, char); 25] = [
     (0x21, '\u{270f}'),
     (0x22, '\u{2702}'),
     (0x28, '\u{260e}'),
@@ -261,11 +292,12 @@ const WINGDINGS: [(u8, char); 24] = [
     (0x6F, '\u{25a1}'),
     (0x71, '\u{2751}'),
     (0x76, '\u{2756}'),
+    (0x9F, '\u{2022}'),
     (0xA7, '\u{25aa}'),
     (0xA8, '\u{2610}'),
     (0xD8, '\u{27a2}'),
     (0xE0, '\u{2794}'),
-    (0xFC, '\u{2714}'),
+    (0xFC, '\u{2713}'),
     (0xFD, '\u{2612}'),
     (0xFE, '\u{2611}'),
 ];

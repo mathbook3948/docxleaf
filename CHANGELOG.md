@@ -7,7 +7,7 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 ### Added
 
 - SmartArt text reads as a bulleted list and charts read as their title and a table of series values, after the paragraph that holds them, including in headers, footers, notes, and comments.
-- Characters in the `Symbol` font and common glyphs of the `Wingdings` font, such as check boxes, arrows, and bullets, read as their Unicode characters, in `sym` elements and in runs set in those fonts.
+- Characters in the `Symbol` font and common glyphs of the `Wingdings` and `Wingdings 2` fonts, such as check boxes, arrows, and bullets, read as their Unicode characters, in `sym` elements and in runs set in those fonts, and private-use characters no longer leak from other fonts.
 - Links to bookmarks, such as table of contents entries, land on an `<a id>` anchor where the bookmark starts, and a link to a bookmark that does not exist keeps only its text.
 - Equations render as LaTeX math, `$...$` inside text and `$$` blocks for display equations, and a display equation outside any paragraph is no longer dropped.
 - Superscript and subscript render as `<sup>` and `<sub>`, all-caps text reads in capitals, quote styles render as block quotes, and code styles render as code spans and fenced code blocks.
