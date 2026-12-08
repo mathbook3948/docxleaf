@@ -562,7 +562,7 @@ fn columns_past_the_cap_fold_into_the_last() {
 }
 
 #[test]
-fn table_cell_joins_paragraphs_list_items_and_breaks() {
+fn table_cell_joins_paragraphs_and_breaks_and_renders_lists_as_html() {
     let cell_blocks = vec![
         body("one"),
         body(" "),
@@ -581,7 +581,7 @@ fn table_cell_joins_paragraphs_list_items_and_breaks() {
     let blocks = vec![Block::Table(table(vec![row(vec![cell(cell_blocks, 1)])]))];
     assert_eq!(
         render_blocks(blocks),
-        "| one<br>- item<br>2. second<br>x<br>y<br>head |\n| --- |\n"
+        "| one<ul><li>item</li></ul><ol start=\"2\"><li>second</li></ol>x<br>y<br>head |\n| --- |\n"
     );
 }
 
@@ -1855,6 +1855,32 @@ fn underline_sits_inside_emphasis_and_outside_raised_text() {
 }
 
 #[test]
+fn highlight_sits_inside_underline_and_outside_raised_text() {
+    let both = TextStyle {
+        bold: true,
+        underline: true,
+        highlight: true,
+        vertical: Vertical::Superscript,
+        ..TextStyle::default()
+    };
+    let only = TextStyle {
+        highlight: true,
+        ..TextStyle::default()
+    };
+
+    let text = render_blocks_of(vec![body_of(vec![
+        styled("a", only),
+        plain(" "),
+        styled("b", both),
+    ])]);
+
+    assert_eq!(
+        text,
+        "<mark>a</mark> **<u><mark><sup>b</sup></mark></u>**\n"
+    );
+}
+
+#[test]
 fn a_quote_prefixes_every_line_and_joins_with_a_bare_marker_line() {
     let text = render_blocks_of(vec![
         paragraph(Role::Quote, vec![plain("a"), Inline::LineBreak, plain("b")]),
@@ -2090,4 +2116,122 @@ fn nested_tables_render_each_cell_once() {
 
     assert_eq!(text.matches("<th>c</th>").count(), width);
     assert!(text.len() < width * "<th>c</th>".len() + 100);
+}
+
+fn bullet(depth: u8, text: &str) -> Block {
+    item(depth, Marker::Bullet, text)
+}
+
+#[test]
+fn a_cell_list_is_inline_html_between_paragraphs_without_br() {
+    let text = in_a_cell(vec![
+        body("Intro"),
+        bullet(0, "one"),
+        bullet(0, "two"),
+        body("Outro"),
+        body("End"),
+    ]);
+
+    assert_eq!(
+        text,
+        "| Intro<ul><li>one</li><li>two</li></ul>Outro<br>End |\n| --- |\n"
+    );
+}
+
+#[test]
+fn a_cell_list_nests_numbered_levels_and_keeps_their_start() {
+    let text = in_a_cell(vec![
+        item(0, Marker::Number(3), "three"),
+        item(1, Marker::Bullet, "sub"),
+        item(0, Marker::Number(4), "four"),
+    ]);
+
+    assert_eq!(
+        text,
+        "| <ol start=\"3\"><li>three<ul><li>sub</li></ul></li><li>four</li></ol> |\n| --- |\n"
+    );
+}
+
+#[test]
+fn a_cell_list_item_keeps_a_computed_label_as_text() {
+    let text = in_a_cell(vec![
+        item(0, Marker::Label("(a)".to_string()), "first"),
+        item(0, Marker::Label("iv.".to_string()), "second"),
+        item(0, Marker::Label("1.2.".to_string()), "a|b"),
+    ]);
+
+    assert_eq!(
+        text,
+        "| <ul><li>(a) first</li><li>iv. second</li><li>1.2. a\\|b</li></ul> |\n| --- |\n"
+    );
+}
+
+#[test]
+fn a_cell_list_item_keeps_inline_markup_and_escapes_html() {
+    let bold = TextStyle {
+        bold: true,
+        ..TextStyle::default()
+    };
+    let text = in_a_cell(vec![paragraph(
+        Role::ListItem {
+            depth: 0,
+            marker: Marker::Bullet,
+        },
+        vec![
+            styled("b", bold),
+            plain(" <i> "),
+            link("http://x.test/", vec![plain("l")]),
+        ],
+    )]);
+
+    assert_eq!(
+        text,
+        "| <ul><li>**b** \\<i\\> [l](http://x.test/)</li></ul> |\n| --- |\n"
+    );
+}
+
+#[test]
+fn a_nested_table_cell_renders_its_lists_as_html() {
+    let inner = cell(vec![bullet(0, "x"), bullet(0, "y")], 1);
+    let text = in_a_cell(vec![nested(vec![row(vec![inner])])]);
+
+    assert_eq!(
+        text,
+        "| <table><tr><th><ul><li>x</li><li>y</li></ul></th></tr></table> |\n| --- |\n"
+    );
+}
+
+#[test]
+fn a_cell_with_a_list_is_not_repeated_as_a_label() {
+    let tall = Cell {
+        blocks: vec![bullet(0, "x")],
+        columns: 1,
+        rows: 2,
+    };
+    let text = render_blocks(vec![nested(vec![
+        row(vec![tall, text_cell("a")]),
+        row(vec![text_cell("b")]),
+        row(vec![text_cell("c"), text_cell("d")]),
+    ])]);
+
+    assert_eq!(
+        text,
+        "| <ul><li>x</li></ul> | a |\n| --- | --- |\n|  | b |\n| c | d |\n"
+    );
+}
+
+#[test]
+fn a_cell_with_very_many_list_items_and_levels_renders_linearly() {
+    let count = 20_000usize;
+    let flat: Vec<Block> = (0..count).map(|_| bullet(0, "x")).collect();
+    let flat_text = in_a_cell(flat);
+    assert_eq!(flat_text.matches("<li>x</li>").count(), count);
+    assert!(flat_text.len() < count * "<li>x</li>".len() + 100);
+
+    let deep: Vec<Block> = (0..count)
+        .map(|index| bullet(u8::try_from(index % 256).unwrap_or(0), "x"))
+        .collect();
+    let deep_text = in_a_cell(deep);
+    assert_eq!(deep_text.matches("<li>").count(), count);
+    assert!(deep_text.len() < count * "<ul><li>x</li></ul></li>".len() + 100);
 }

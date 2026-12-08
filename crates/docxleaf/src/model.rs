@@ -264,6 +264,8 @@ pub(crate) struct TextStyle {
     pub(crate) strike: bool,
     /// Underlined, other than a link's own underline.
     pub(crate) underline: bool,
+    /// Marked with a highlight color, from `w:highlight` and never from shading.
+    pub(crate) highlight: bool,
     /// Raised or lowered.
     pub(crate) vertical: Vertical,
     /// Shown in capital letters. The reader turns the text to capitals and clears this.
