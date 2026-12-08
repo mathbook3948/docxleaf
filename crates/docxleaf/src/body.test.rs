@@ -2292,3 +2292,20 @@ fn ruby_base_reads_symbols_and_tabs_like_any_run() {
         "<ruby>\u{2713}\u{3b1}\tb<rt>r</rt></ruby>\n"
     );
 }
+
+#[test]
+fn run_content_outside_a_run_is_read_as_if_in_one() {
+    let body = r#"<w:p><w:hyperlink w:anchor="top"><w:r><w:t>before</w:t></w:r><w:br/><w:r><w:t>after</w:t></w:r></w:hyperlink><w:tab/><w:t>loose</w:t></w:p>"#;
+
+    assert_eq!(markdown(body), "before\\\nafter\tloose\n");
+}
+
+#[test]
+fn a_rendered_page_break_after_a_manual_one_is_the_same_page() {
+    let body = r#"<w:p><w:r><w:t>one</w:t><w:br w:type="page"/></w:r></w:p><w:p><w:r><w:lastRenderedPageBreak/><w:br w:type="page"/></w:r></w:p><w:p><w:r><w:lastRenderedPageBreak/><w:t>three</w:t></w:r></w:p>"#;
+
+    assert_eq!(
+        markdown(body),
+        "<!-- page 1 -->\n\none\n\n<!-- page 3 -->\n\nthree\n"
+    );
+}

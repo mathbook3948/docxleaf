@@ -29,6 +29,9 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 - A drop cap joins the paragraph it starts instead of standing alone as its first letter.
 - List items at different numbering levels nest even when their indentation is the same, as LibreOffice writes them.
 - Links in footnotes and endnotes resolve against the relationships of the note part instead of the main document's.
+- Two page breaks in a row leave a blank page that counts in page numbers, and a break Word laid out right after a typed one no longer hides it.
+- Headers and footers repeat on every page of a short document instead of stopping once they outgrow its body.
+- A break or text that a producer placed outside a run is read instead of dropped.
 
 ## 0.0.1
 

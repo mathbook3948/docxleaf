@@ -30,9 +30,12 @@ pub(crate) enum Block {
     Paragraph(Paragraph),
     /// A table.
     Table(Table),
-    /// The start of a new page, where the file records one: a page or section break, or a page
-    /// boundary that the program which last saved the file laid out.
+    /// The start of a new page, where the file records one: a page break before a paragraph, a
+    /// section that starts a new page, or a page boundary that the program which last saved the
+    /// file laid out. It starts a page only when the page before it has content.
     PageBreak,
+    /// A page break the author typed, which starts a page even when the page before it is empty.
+    ManualPageBreak,
     /// The end of a section. The blocks after it belong to the next section.
     SectionEnd,
     /// A display equation, as LaTeX.

@@ -1321,6 +1321,61 @@ fn page_fields_in_the_body_are_filled_in_too() {
 }
 
 #[test]
+fn manual_page_breaks_count_blank_pages_that_are_not_shown() {
+    let numbered = || {
+        body_of(vec![
+            page(PageValue::Page),
+            plain("/"),
+            page(PageValue::Count),
+        ])
+    };
+    let document = Document {
+        blocks: vec![
+            Block::ManualPageBreak,
+            numbered(),
+            Block::ManualPageBreak,
+            Block::PageBreak,
+            Block::ManualPageBreak,
+            Block::PageBreak,
+            numbered(),
+            Block::ManualPageBreak,
+        ],
+        ..Document::default()
+    };
+
+    assert_eq!(
+        render(&document),
+        "<!-- page 2 -->\n\n2/5\n\n<!-- page 4 -->\n\n4/5\n"
+    );
+}
+
+#[test]
+fn a_section_that_ends_on_a_blank_page_after_a_manual_break_keeps_that_page() {
+    let numbered = || {
+        body_of(vec![
+            page(PageValue::Page),
+            plain("/"),
+            page(PageValue::Count),
+        ])
+    };
+    let document = Document {
+        blocks: vec![
+            numbered(),
+            Block::ManualPageBreak,
+            Block::SectionEnd,
+            Block::PageBreak,
+            numbered(),
+        ],
+        ..Document::default()
+    };
+
+    assert_eq!(
+        render(&document),
+        "<!-- page 1 -->\n\n1/3\n\n<!-- page 3 -->\n\n3/3\n"
+    );
+}
+
+#[test]
 fn a_header_that_renders_to_no_text_is_left_out_with_its_markers() {
     let document = with_running(
         vec![body("text")],
@@ -1376,10 +1431,11 @@ fn a_document_with_only_a_header_still_shows_it() {
 }
 
 #[test]
-fn repeated_showings_stay_within_the_body_rendered_so_far() {
+fn repeated_showings_stay_within_the_body_rendered_so_far_and_an_allowance() {
+    let header = "H".repeat(REPEAT_ALLOWANCE / 2 + 4);
     let document = with_running(
         pages(&["a", "b", "c", "d"]),
-        vec![vec![body("HH")]],
+        vec![vec![body(&header)]],
         vec![section(
             false,
             slots(Some(0), None, None),
@@ -1389,7 +1445,7 @@ fn repeated_showings_stay_within_the_body_rendered_so_far() {
 
     let text = render(&document);
 
-    assert_eq!(text.matches("HH").count(), 3);
+    assert_eq!(text.matches(header.as_str()).count(), 2);
 }
 
 #[test]

@@ -279,7 +279,7 @@ fn remap_comment_references(blocks: &mut [Block], map: &[Option<usize>]) {
                     remap_comment_references(&mut cell.blocks, map);
                 }
             }
-            Block::PageBreak | Block::SectionEnd | Block::Math(_) => {}
+            Block::PageBreak | Block::ManualPageBreak | Block::SectionEnd | Block::Math(_) => {}
         }
     }
 }
@@ -484,7 +484,22 @@ struct Field {
 
 enum Piece {
     Inline(Inline),
-    PageBreak,
+    PageBreak(Break),
+}
+
+#[derive(Clone, Copy)]
+enum Break {
+    Manual,
+    Rendered,
+}
+
+impl Break {
+    fn block(self) -> Block {
+        match self {
+            Break::Manual => Block::ManualPageBreak,
+            Break::Rendered => Block::PageBreak,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -601,7 +616,7 @@ impl<'e> Reader<'_, 'e> {
             for piece in content.pieces {
                 match piece {
                     Piece::Inline(inline) => self.drop_cap.push(inline),
-                    Piece::PageBreak => blocks.push(Block::PageBreak),
+                    Piece::PageBreak(kind) => blocks.push(kind.block()),
                 }
             }
         } else {
@@ -711,13 +726,12 @@ impl<'e> Reader<'_, 'e> {
                 (Ns::W, "ins" | "moveTo" | "smartTag" | "customXml" | "dir" | "bdo") => {
                     self.inlines(element, style, content);
                 }
-                (Ns::Math, "oMath" | "oMathPara") => self.equation(element, content),
                 (Ns::W, "bookmarkStart") => {
                     if let Some(anchor) = anchor_of(element) {
                         content.push(&mut self.fields, Piece::Inline(anchor));
                     }
                 }
-                _ => {}
+                _ => self.run_part(element, style, None, content),
             }
         }
     }
@@ -748,52 +762,60 @@ impl<'e> Reader<'_, 'e> {
         let style = self.run_style(properties, inherited);
         let symbol_font = symbol_font_of(properties);
         for element in run.elements() {
-            if let Some(text) = character_text(element, symbol_font.as_deref()) {
-                content.text(&mut self.fields, &text, style);
-                continue;
+            self.run_part(element, style, symbol_font.as_deref(), content);
+        }
+    }
+
+    fn run_part(
+        &mut self,
+        element: &'e Element,
+        style: TextStyle,
+        symbol_font: Option<&str>,
+        content: &mut Content,
+    ) {
+        if let Some(text) = character_text(element, symbol_font) {
+            content.text(&mut self.fields, &text, style);
+            return;
+        }
+        match (element.ns, element.name.as_str()) {
+            (Ns::W, "br") => match element.attribute(Ns::W, "type") {
+                Some("page") => content.push(&mut self.fields, Piece::PageBreak(Break::Manual)),
+                Some("column") => content.text(&mut self.fields, " ", style),
+                _ => content.push(&mut self.fields, Piece::Inline(Inline::LineBreak)),
+            },
+            (Ns::W, "cr") => content.push(&mut self.fields, Piece::Inline(Inline::LineBreak)),
+            (Ns::W, "ruby") => {
+                let part_text =
+                    |name: &str| element.child(Ns::W, name).map(run_text).unwrap_or_default();
+                let (base, reading) = (part_text("rubyBase"), part_text("rt"));
+                if reading.trim().is_empty() {
+                    content.text(&mut self.fields, &base, style);
+                } else if !base.is_empty() {
+                    content.push(
+                        &mut self.fields,
+                        Piece::Inline(Inline::Ruby { base, reading }),
+                    );
+                }
             }
-            match (element.ns, element.name.as_str()) {
-                (Ns::W, "br") => match element.attribute(Ns::W, "type") {
-                    Some("page") => content.push(&mut self.fields, Piece::PageBreak),
-                    Some("column") => content.text(&mut self.fields, " ", style),
-                    _ => content.push(&mut self.fields, Piece::Inline(Inline::LineBreak)),
-                },
-                (Ns::W, "cr") => content.push(&mut self.fields, Piece::Inline(Inline::LineBreak)),
-                (Ns::W, "ruby") => {
-                    let part_text =
-                        |name: &str| element.child(Ns::W, name).map(run_text).unwrap_or_default();
-                    let (base, reading) = (part_text("rubyBase"), part_text("rt"));
-                    if reading.trim().is_empty() {
-                        content.text(&mut self.fields, &base, style);
-                    } else if !base.is_empty() {
-                        content.push(
-                            &mut self.fields,
-                            Piece::Inline(Inline::Ruby { base, reading }),
-                        );
-                    }
-                }
-                (Ns::W, "lastRenderedPageBreak") => {
-                    content.push(&mut self.fields, Piece::PageBreak);
-                }
-                (Ns::W, "footnoteReference") => {
-                    self.note_reference(NoteKind::Footnote, element, content)
-                }
-                (Ns::W, "endnoteReference") => {
-                    self.note_reference(NoteKind::Endnote, element, content)
-                }
-                (Ns::W, "commentReference") => self.comment_reference(element, content),
-                (Ns::W, "fldChar") => self.field_char(element, content),
-                (Ns::W, "instrText") => {
-                    if let Some(field) = self.fields.last_mut()
-                        && !field.in_result
-                    {
-                        field.instruction.push_str(&element.text());
-                    }
-                }
-                (Ns::W, "drawing" | "pict" | "object") => self.picture(element, content),
-                (Ns::Math, "oMath" | "oMathPara") => self.equation(element, content),
-                _ => {}
+            (Ns::W, "lastRenderedPageBreak") => {
+                content.push(&mut self.fields, Piece::PageBreak(Break::Rendered));
             }
+            (Ns::W, "footnoteReference") => {
+                self.note_reference(NoteKind::Footnote, element, content)
+            }
+            (Ns::W, "endnoteReference") => self.note_reference(NoteKind::Endnote, element, content),
+            (Ns::W, "commentReference") => self.comment_reference(element, content),
+            (Ns::W, "fldChar") => self.field_char(element, content),
+            (Ns::W, "instrText") => {
+                if let Some(field) = self.fields.last_mut()
+                    && !field.in_result
+                {
+                    field.instruction.push_str(&element.text());
+                }
+            }
+            (Ns::W, "drawing" | "pict" | "object") => self.picture(element, content),
+            (Ns::Math, "oMath" | "oMathPara") => self.equation(element, content),
+            _ => {}
         }
     }
 
@@ -870,11 +892,11 @@ impl<'e> Reader<'_, 'e> {
             return;
         };
         let mut inlines = Vec::new();
-        let mut breaks = 0usize;
+        let mut breaks = Vec::new();
         for piece in pieces {
             match piece {
                 Piece::Inline(inline) => inlines.push(inline),
-                Piece::PageBreak => breaks = breaks.saturating_add(1),
+                Piece::PageBreak(kind) => breaks.push(Piece::PageBreak(kind)),
             }
         }
         if target.starts_with('#') {
@@ -884,8 +906,8 @@ impl<'e> Reader<'_, 'e> {
             &mut self.fields,
             Piece::Inline(Inline::Link { target, inlines }),
         );
-        for _ in 0..breaks {
-            content.push(&mut self.fields, Piece::PageBreak);
+        for piece in breaks {
+            content.push(&mut self.fields, piece);
         }
     }
 
@@ -1239,7 +1261,7 @@ fn split_at_page_breaks(role: Role, pieces: Vec<Piece>, blocks: &mut Vec<Block>)
     for piece in pieces {
         match piece {
             Piece::Inline(inline) => inlines.push(inline),
-            Piece::PageBreak => {
+            Piece::PageBreak(kind) => {
                 if has_text(&inlines) {
                     let role = role.take().unwrap_or(Role::Body);
                     blocks.push(Block::Paragraph(Paragraph {
@@ -1247,7 +1269,7 @@ fn split_at_page_breaks(role: Role, pieces: Vec<Piece>, blocks: &mut Vec<Block>)
                         inlines: mem::take(&mut inlines),
                     }));
                 }
-                blocks.push(Block::PageBreak);
+                blocks.push(kind.block());
             }
         }
     }

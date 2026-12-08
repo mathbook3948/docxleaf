@@ -11,6 +11,7 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - The reader is a pipeline of a ZIP reader, an XML reader that builds a small tree with resolved namespaces, a package reader that follows relationships, style and numbering resolvers, a body reader that builds an internal document model, and a Markdown renderer.
 - The strict and transitional namespaces of ECMA-376 read the same.
 - Of alternate content, the fallback is read, or the first choice when there is no fallback.
+- Run content that a producer placed directly in a paragraph, hyperlink, or other inline container, such as a break or text, is read as if it were in a run with no properties.
 - A paragraph is a heading when its own outline level, its style's name `heading N`, or the outline level of its style chain says so, and levels past six become six.
 - A paragraph in the `Title` style is the document title, kept apart from headings in the model.
 - In Markdown the title is `#`, and when a document has a title every heading moves one level down, so one document has one heading hierarchy.
@@ -59,7 +60,9 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - Every picture in a drawing or VML group becomes its own image in document order, where a lone picture takes the drawing's alternative text before its own and a picture among several takes the nearest alternative text from itself up through its groups to the drawing.
 - Footnotes and endnotes share one numbering in the order of their first reference.
 - A page marker is an HTML comment `<!-- page N -->` that counts only pages holding content, and once a document has a second page every page, the first included, starts with one.
-- An explicit page break, a page break before a paragraph, a section that starts a new page, and Word's last rendered page break each start a page, and breaks with no content between them count once.
+- A page break the author typed always starts a page, so two in a row leave a blank page.
+- A page break before a paragraph, a section that starts a new page, and Word's last rendered page break start a page only when the page before them has content, and the paragraph that ends a section counts as content even when it is empty.
+- Blank pages count in page numbers and the page count but are not rendered, and page markers appear when more than one page has content.
 - A table's first row is the Markdown header row.
 - The model keeps a table as a grid of cells with spans, like HTML `rowspan` and `colspan`, and a cell that continues a vertical merge is not a cell of its row.
 - Markdown shows a cell once in its first column, leaves the other columns it spans empty, and repeats it in the first column of each further row it spans only when it is a label of one line, at most 64 characters, and no nested table.
@@ -67,7 +70,7 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - Headers and footers appear on every page the way Word shows them, the header between `<!-- header -->` and `<!-- /header -->` after the page marker and the footer between `<!-- footer -->` and `<!-- /footer -->` at the end of the page.
 - A page uses the headers and footers of the section its first block is in, where a section without a header or footer of a kind inherits it from the section before.
 - The first page of a section with a title page uses its first-page header and footer, a page whose number is even uses the even ones when the settings ask for them, and every other page uses the default ones.
-- Each header and footer part is read and rendered once, and its first showing is free while later showings appear only while all repeated showings together stay within the body rendered so far, so repetition at most doubles the output.
+- Each header and footer part is read and rendered once, and its first showing is free while later showings appear only while all repeated showings together stay within the body rendered so far plus a fixed allowance, so repetition at most doubles the output beyond that allowance.
 - A comment is a footnote definition labelled `[^cN]` after the notes, numbered in the order of its first reference, that starts with its author in bold.
 - A reply, found through the comments extension part, appears inside the thread it answers in comment order, and a resolved thread marks its author with `(resolved)`.
 - A comment that nothing in the shown text refers to is left out.
@@ -89,3 +92,4 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 
 - Chapter numbers in page numbers, and number formats beyond those list labels use.
 - Text that a font places in the private-use area on purpose, such as old Hangul in Hanyang PUA fonts, is dropped with the other private-use characters.
+- Blank pages that an odd-page or even-page section break inserts to reach the right parity.
