@@ -91,6 +91,7 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
         fields: Vec::new(),
         open_lists: Vec::new(),
         ends_sections: true,
+        drop_cap: Vec::new(),
     };
     let mut blocks = reader.blocks(body);
     reader.ends_sections = false;
@@ -411,6 +412,7 @@ struct Reader<'r, 'e> {
     fields: Vec<Field>,
     open_lists: Vec<OpenList>,
     ends_sections: bool,
+    drop_cap: Vec<Inline>,
 }
 
 struct OpenList {
@@ -475,9 +477,21 @@ impl Content {
 
 impl<'e> Reader<'_, 'e> {
     fn blocks(&mut self, container: &'e Element) -> Vec<Block> {
+        let outer_drop_cap = mem::take(&mut self.drop_cap);
         let mut blocks = Vec::new();
         self.collect_blocks(container, &mut blocks);
+        self.flush_drop_cap(&mut blocks);
+        self.drop_cap = outer_drop_cap;
         blocks
+    }
+
+    fn flush_drop_cap(&mut self, blocks: &mut Vec<Block>) {
+        if !self.drop_cap.is_empty() {
+            blocks.push(Block::Paragraph(Paragraph {
+                role: Role::Body,
+                inlines: mem::take(&mut self.drop_cap),
+            }));
+        }
     }
 
     fn collect_blocks(&mut self, container: &'e Element, blocks: &mut Vec<Block>) {
@@ -495,6 +509,7 @@ impl<'e> Reader<'_, 'e> {
             match element.name.as_str() {
                 "p" => self.paragraph(element, blocks),
                 "tbl" => {
+                    self.flush_drop_cap(blocks);
                     self.open_lists.clear();
                     let anchors = table_anchors(element);
                     if !anchors.is_empty() {
@@ -522,6 +537,18 @@ impl<'e> Reader<'_, 'e> {
 
     fn paragraph(&mut self, paragraph: &'e Element, blocks: &mut Vec<Block>) {
         let properties = paragraph.child(Ns::W, "pPr");
+        if is_drop_cap(properties) {
+            let mut content = Content::default();
+            self.inlines(paragraph, TextStyle::default(), &mut content);
+            self.flush_fields(&mut content);
+            for piece in content.pieces {
+                if let Piece::Inline(inline) = piece {
+                    self.drop_cap.push(inline);
+                }
+            }
+            blocks.extend(content.floating);
+            return;
+        }
         let role = self.role(properties);
         if properties
             .and_then(|properties| properties.child(Ns::W, "pageBreakBefore"))
@@ -531,6 +558,9 @@ impl<'e> Reader<'_, 'e> {
         }
 
         let mut content = Content::default();
+        content
+            .pieces
+            .extend(mem::take(&mut self.drop_cap).into_iter().map(Piece::Inline));
         self.inlines(paragraph, TextStyle::default(), &mut content);
         self.flush_fields(&mut content);
         split_at_page_breaks(role, content.pieces, blocks);
@@ -1194,6 +1224,13 @@ fn empty_cell(columns: u32) -> Cell {
         columns,
         rows: 1,
     }
+}
+
+fn is_drop_cap(properties: Option<&Element>) -> bool {
+    properties
+        .and_then(|properties| properties.child(Ns::W, "framePr"))
+        .and_then(|frame| frame.attribute(Ns::W, "dropCap"))
+        .is_some_and(|kind| matches!(kind.trim(), "drop" | "margin"))
 }
 
 fn anchor_of(element: &Element) -> Option<Inline> {

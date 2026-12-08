@@ -45,6 +45,7 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - Bookmarks in headers and footers give no anchor, since a header can show on many pages.
 - A link to a bookmark that gives no anchor keeps only its text, so every internal link in the Markdown lands somewhere.
 - Text boxes are read as blocks after the paragraph that anchors them.
+- A drop cap paragraph, framed with `dropCap` set to `drop` or `margin`, is read as the start of the next paragraph, and stands alone only when no paragraph follows it in its container before a table.
 - A relationship id is resolved against the relationships of the part whose XML holds it, so a link or image in a footnote or endnote uses that note part's own relationships.
 - A drawing or VML picture becomes an image inline in the run's place that carries its alternative text, falling back to its title, and the part name or URL of its picture when it has one.
 - A drawing or picture with no alternative text and no picture is dropped, and in Markdown an image is `![alt](target)` and inside a link it sits in the link text.

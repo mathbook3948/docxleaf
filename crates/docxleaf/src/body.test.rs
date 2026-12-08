@@ -1894,3 +1894,21 @@ fn a_table_of_contents_entry_drops_its_page_number() {
         "[Intro](#_Toc1)\n\n[Step\ttwo](#_Toc1)\n\n<a id=\"_Toc1\"></a>Intro\n"
     );
 }
+
+#[test]
+fn a_drop_cap_joins_the_paragraph_it_starts() {
+    let frame = |kind: &str| {
+        format!(r#"<w:pPr><w:framePr w:dropCap="{kind}" w:lines="3" w:wrap="around"/></w:pPr>"#)
+    };
+    let body = format!(
+        r#"<w:p>{}<w:r><w:t>O</w:t></w:r></w:p><w:p><w:r><w:t>nce upon a time.</w:t></w:r></w:p><w:p>{}<w:r><w:t>T</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:pPr><w:framePr w:dropCap="none"/></w:pPr><w:r><w:t>Framed</w:t></w:r></w:p><w:p>{}<w:r><w:t>E</w:t></w:r></w:p>"#,
+        frame("drop"),
+        frame("margin"),
+        frame("drop"),
+    );
+
+    assert_eq!(
+        markdown(&body),
+        "Once upon a time.\n\nT\n\n| cell |\n| --- |\n\nFramed\n\nE\n"
+    );
+}

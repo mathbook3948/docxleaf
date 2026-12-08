@@ -23,6 +23,7 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ### Fixed
 
+- A drop cap joins the paragraph it starts instead of standing alone as its first letter.
 - List items at different numbering levels nest even when their indentation is the same, as LibreOffice writes them.
 - Links in footnotes and endnotes resolve against the relationships of the note part instead of the main document's.
 
