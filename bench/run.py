@@ -36,7 +36,7 @@ PANDOC_URL = f"https://github.com/jgm/pandoc/releases/download/{PANDOC_VERSION}/
 PANDOC_SHA256 = "3252c5fd8234925f46973f4f17f852ccda64777a0c631d5735861c7eb4d69132"
 TARGET_SECONDS = 2.0
 MINIMUM_RUNS = 5
-MEMORY_SAMPLES = 3
+MEMORY_SAMPLES = 7
 WHOLE_PROCESS_RUNS = 10
 QUALITY_ONLY_RESULTS = WORK / "quality-only.md"
 PROCESS_TIMEOUT = 1800
@@ -53,6 +53,7 @@ class Tool:
     note: str = ""
     skipped: str = ""
     extra: dict = field(default_factory=dict)
+    mapped: object = None
 
     def convert_command(self, path):
         if self.in_process:
@@ -135,13 +136,14 @@ def bootstrap():
         os.execv(str(PYTHON), [str(PYTHON), *sys.argv])
 
 
-def prepare(quality_only):
+def prepare(quality_only, memory_only):
     if not (BENCH / "node_modules").exists():
         run(["npm", "ci", "--no-audit", "--no-fund"], cwd=BENCH)
     run(["cargo", "build", "--release", "-p", "bench"], cwd=ROOT)
-    if not quality_only:
+    if not quality_only and not memory_only:
         run([str(PYTHON), str(BENCH / "generate.py")])
-    run([str(PYTHON), str(BENCH / "quality.py"), "generate", str(QUALITY_INPUTS)])
+    if not memory_only:
+        run([str(PYTHON), str(BENCH / "quality.py"), "generate", str(QUALITY_INPUTS)])
     return prepare_pandoc(), prepare_docling()
 
 
@@ -228,31 +230,86 @@ def measure_speed(tool, path):
     return runs, timed(tool.command, path, runs)
 
 
-def evict_from_page_cache(command):
-    """Drop the executable's cached pages so every sample starts from the same state.
+PROBE_RUNS = 3
+EXTENSION_PATTERNS = ("*.so", "*.so.*", "*.node")
 
-    A launched process's peak counts the mapped file pages of its binary, and how many get
-    mapped depends on how the file sits in the page cache. Pandoc is a 160 MiB binary, and
-    right after a long sequential read or write of it the same conversion reports about 50 MiB
-    more than when its pages are loaded on demand.
-    """
-    path = shutil.which(command[0])
-    if path is None or not hasattr(os, "posix_fadvise"):
-        return
-    descriptor = os.open(path, os.O_RDONLY)
+
+def maps_of(pid):
+    found = set()
     try:
-        os.posix_fadvise(descriptor, 0, 0, os.POSIX_FADV_DONTNEED)
-    finally:
-        os.close(descriptor)
+        text = Path(f"/proc/{pid}/maps").read_text()
+    except OSError:
+        return found
+    for line in text.splitlines():
+        parts = line.split(None, 5)
+        if len(parts) == 6 and parts[5].startswith("/") and not parts[5].endswith("(deleted)"):
+            found.add(parts[5])
+    return found
 
 
-def launched_peak_rss_mib(command):
-    evict_from_page_cache(command)
+def extension_roots(command):
+    roots = []
+    executable = Path(command[0])
+    for venv in (VENV, VENV_DOCLING):
+        if venv in executable.parents:
+            roots += list((venv / "lib").glob("python*/site-packages"))
+    if executable.name.startswith("node"):
+        roots.append(BENCH / "node_modules")
+    return roots
+
+
+def mapped_files(command):
+    """List the files a tool maps, so each sample can start with them out of the page cache.
+
+    The command runs PROBE_RUNS times while /proc/<pid>/maps is read in a loop, and the file
+    backed mappings seen at any moment are collected: the executable, its interpreter, and the
+    shared libraries it loads. The real path of the executable, and every extension module under
+    the site-packages of its virtual environment or under node_modules, are added, because a
+    short probe can miss one that is mapped late. The set is the same for every sample.
+    """
+    found = set()
+    executable = shutil.which(command[0])
+    if executable is not None:
+        found.update({executable, os.path.realpath(executable)})
+    for _ in range(PROBE_RUNS):
+        child = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        while child.poll() is None:
+            found |= maps_of(child.pid)
+        child.wait()
+    for root in extension_roots(command):
+        for pattern in EXTENSION_PATTERNS:
+            found.update(str(path) for path in root.rglob(pattern))
+    return sorted(path for path in found if os.path.isfile(path))
+
+
+def evict(paths):
+    if not hasattr(os, "posix_fadvise"):
+        return
+    for path in paths:
+        try:
+            descriptor = os.open(path, os.O_RDONLY)
+        except OSError:
+            continue
+        try:
+            os.posix_fadvise(descriptor, 0, 0, os.POSIX_FADV_DONTNEED)
+        finally:
+            os.close(descriptor)
+
+
+def tool_files(tool):
+    if tool.mapped is None:
+        tool.mapped = mapped_files(tool.convert_command(INPUTS / "small.docx"))
+    return tool.mapped
+
+
+def launched_peak_rss_mib(command, files):
+    evict([*files, *maps_of("self")])
     output = capture([sys.executable, "-S", "-E", str(SPAWN), *command], timeout=PROCESS_TIMEOUT)
     return json.loads(output.splitlines()[-1])["peak_rss_kib"] / 1024
 
 
-def reported_peak_rss_mib(command):
+def reported_peak_rss_mib(command, files):
+    evict(files)
     child = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     output = child.stdout.read()
     _, status, usage = os.wait4(child.pid, 0)
@@ -268,16 +325,28 @@ def reported_peak_rss_mib(command):
     return usage.ru_maxrss * scale / 1024 / 1024
 
 
-def median_peak_rss_mib(command, reports_itself):
+@dataclass
+class Peak:
+    median: float
+    low: float
+    high: float
+
+    def full(self):
+        return f"{self.median:.1f} ({self.low:.1f} to {self.high:.1f})"
+
+
+def peak_rss_mib(command, reports_itself, files):
     measure = reported_peak_rss_mib if reports_itself else launched_peak_rss_mib
-    return statistics.median(measure(command) for _ in range(MEMORY_SAMPLES))
+    samples = [measure(command, files) for _ in range(MEMORY_SAMPLES)]
+    return Peak(statistics.median(samples), min(samples), max(samples))
 
 
 def launcher_floor_mib():
     true = shutil.which("true")
     if true is None:
         return 0.0
-    return median_peak_rss_mib([true], False)
+    files = [*mapped_files([true]), *maps_of("self")]
+    return peak_rss_mib([true], False, files).median
 
 
 def whole_process(tool, path):
@@ -356,7 +425,7 @@ def input_section(name, path, tools):
     for tool in tools:
         speed = measure_speed(tool, path) if tool.in_process else None
         command = [*tool.command, "once", str(path)] if tool.in_process else [*tool.command, str(path)]
-        rss = median_peak_rss_mib(command, tool.in_process)
+        rss = peak_rss_mib(command, tool.in_process, tool_files(tool))
         whole, whole_bytes = whole_process(tool, path)
         rows.append((tool, speed, rss, whole, whole_bytes))
         print(f"{name} {tool.name}: {whole:.0f} ms whole process", file=sys.stderr)
@@ -386,7 +455,7 @@ def input_section(name, path, tools):
         lines.append(
             f"| {tool.name} | {tool.version} | {cells[0]} | {cells[1]} | {cells[2]} | {cells[3]} "
             f"| {whole:.0f} | {format_speed(whole, baseline_whole)} "
-            f"| {rss:.1f} | {output_bytes / 1024:.1f} |"
+            f"| {rss.full()} | {output_bytes / 1024:.1f} |"
         )
     return [*lines, ""]
 
@@ -404,8 +473,9 @@ def baseline_section(tools, floor):
     ]
     for tool in tools:
         command = [*tool.command, "noop"] if tool.in_process else [tool.command[0], "--version"]
-        value = median_peak_rss_mib(command, tool.in_process)
-        shown = f"at most {floor:.1f}" if not tool.in_process and value <= floor * 1.02 else f"{value:.1f}"
+        value = peak_rss_mib(command, tool.in_process, tool_files(tool))
+        at_floor = not tool.in_process and value.median <= floor * 1.02
+        shown = f"at most {floor:.1f}" if at_floor else value.full()
         lines.append(f"| {tool.name} | {shown} |")
     return [*lines, ""]
 
@@ -422,7 +492,7 @@ def launcher_check(tools, floor):
         "",
         f"The launcher floor, the peak it reports for `true`, is {floor:.1f} MiB.",
         "",
-        "Docling differs by about 110 MiB. Its own peak is read just before it exits, and the "
+        "Docling differs by about 80 MiB. Its own peak is read just before it exits, and the "
         "launcher's value is higher because the process's resident set grows during interpreter "
         "shutdown, after the report. Checked on `small.docx`, with the same command each way. "
         "A run that ends with `os._exit(0)`, which skips shutdown, reports the same peak "
@@ -442,9 +512,9 @@ def launcher_check(tools, floor):
         if not tool.in_process or tool.name not in ("mammoth.js", "markitdown", "docling"):
             continue
         command = [*tool.command, "once", str(path)]
-        own = median_peak_rss_mib(command, True)
-        launched = median_peak_rss_mib(command, False)
-        lines.append(f"| {tool.name} | {own:.1f} | {launched:.1f} |")
+        own = peak_rss_mib(command, True, tool_files(tool))
+        launched = peak_rss_mib(command, False, tool_files(tool))
+        lines.append(f"| {tool.name} | {own.full()} | {launched.full()} |")
     return [*lines, ""]
 
 
@@ -557,11 +627,16 @@ def caveats(tools):
         "- Pandoc's peak memory is the `ru_maxrss` that a small launcher reads from `wait4` "
         "after starting it, because pandoc cannot report its own. The launcher is a Python "
         "process, and its own peak is a floor under every value it reports.",
-        "- Pandoc's launcher peak counts the mapped pages of its 160 MiB binary, and how many are "
-        "mapped depends on how that file sits in the page cache: a sample right after a long sequential "
-        "read of the binary reads about 50 MiB higher on every input. The launcher therefore drops the "
-        "binary from the page cache before every sample, so each one starts from the same state.",
-        "- Docling's launcher peak is about 110 MiB above its own report, because its resident "
+        "- A process's peak counts the mapped pages of its executable and libraries, and how "
+        "many are mapped depends on how those files sit in the page cache: right after a long "
+        "sequential read, pandoc's 160 MiB binary reads about 50 MiB higher on every input. Every "
+        "tool therefore starts from the same page-cache state. Before every memory sample the "
+        "files the tool maps are dropped from the page cache: its executable and interpreter, "
+        "its shared libraries, and the extension modules in its site-packages or node_modules. "
+        "The set comes from reading `/proc/<pid>/maps` while the tool runs a probe conversion.",
+        f"- Memory is the median of {MEMORY_SAMPLES} processes, and the range beside it is the "
+        "minimum and maximum of those processes.",
+        "- Docling's launcher peak is about 80 MiB above its own report, because its resident "
         "set grows during interpreter shutdown. See the method check above.",
         "- The python-docx row is a plain-text reader written for this benchmark. It is a "
         "baseline for the cost of parsing the file, not a converter.",
@@ -580,10 +655,51 @@ def caveats(tools):
     return [*lines, ""]
 
 
-def main(quality_only):
-    pandoc, docling_problem = prepare(quality_only)
+def replace_section(text, title, lines):
+    head = f"## {title}\n"
+    start = text.index(head)
+    end = text.find("\n## ", start + 1)
+    end = len(text) if end == -1 else end + 1
+    return text[:start] + "\n".join(lines) + "\n" + text[end:]
+
+
+def patch_memory_cells(text, name, tools, path):
+    head = f"## {name}.docx ("
+    start = text.index(head)
+    end = text.find("\n## ", start + 1)
+    end = len(text) if end == -1 else end
+    rows = text[start:end].split("\n")
+    for tool in tools:
+        command = [*tool.command, "once", str(path)] if tool.in_process else [*tool.command, str(path)]
+        rss = peak_rss_mib(command, tool.in_process, tool_files(tool))
+        for index, row in enumerate(rows):
+            if row.startswith(f"| {tool.name} | {tool.version} |"):
+                cells = row.split(" | ")
+                cells[-2] = rss.full()
+                rows[index] = " | ".join(cells)
+        print(f"{name} {tool.name}: {rss.full()} MiB", file=sys.stderr)
+    return text[:start] + "\n".join(rows) + text[end:]
+
+
+def rewrite_memory(tools, active):
+    text = RESULTS.read_text()
+    for name in INPUT_NAMES:
+        text = patch_memory_cells(text, name, active, INPUTS / f"{name}.docx")
+    floor = launcher_floor_mib()
+    text = replace_section(text, "Runtime start without converting", baseline_section(active, floor))
+    text = replace_section(text, "Pandoc memory method check", launcher_check(active, floor))
+    text = replace_section(text, "Caveats", caveats(tools))
+    RESULTS.write_text(text)
+    print(text)
+
+
+def main(quality_only, memory_only):
+    pandoc, docling_problem = prepare(quality_only, memory_only)
     tools = build_tools(pandoc, docling_problem)
     active = [tool for tool in tools if not tool.skipped]
+    if memory_only:
+        rewrite_memory(tools, active)
+        return
     problems = quality.selftest()
     if problems:
         sys.exit("quality checks failed their self-test:\n" + "\n".join(problems))
@@ -611,4 +727,4 @@ if __name__ == "__main__":
     bootstrap()
     import quality
 
-    main("--quality-only" in sys.argv[1:])
+    main("--quality-only" in sys.argv[1:], "--memory-only" in sys.argv[1:])
