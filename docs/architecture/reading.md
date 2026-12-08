@@ -22,7 +22,8 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - Text in `caps` is read in capital letters.
 - A paragraph whose style chain has the name `Quote` or `Intense Quote` is a block quote, and consecutive quote paragraphs form one quote.
 - A paragraph is a line of code when its style chain has a known code style name, such as `HTML Preformatted` or `Source Code`, or a monospace font, and consecutive code lines form one fenced code block.
-- A run is an inline code span when its character style chain has a known code style name, such as `HTML Code` or `Verbatim Char`, or a monospace font, or when the run itself sets a monospace font.
+- A run is an inline code span when its character style chain has a known code style name, such as `HTML Code` or `Verbatim Char`, or a monospace font, and a font the run sets itself decides instead.
+- A font slot that names a theme font is read as no font, since the theme decides it.
 - A monospace font that is the document's base font, from the default paragraph style or the document defaults, never marks code.
 - An equation is read from its Office Math structure into LaTeX, with fractions, scripts, radicals, n-ary operators, delimiters, matrices, equation arrays, functions, accents, bars, limits, and group characters.
 - An equation inside a paragraph is inline math `$...$`, and a display equation, alone or inside a paragraph, is a block `$$` of its own that splits the paragraph around it.

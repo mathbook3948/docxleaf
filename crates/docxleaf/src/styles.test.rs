@@ -283,6 +283,9 @@ fn a_monospace_style_font_is_code_unless_it_is_the_document_font() {
     assert!(s.run("Term").code);
     assert!(!s.run("Script").code);
     assert!(s.is_code_font("Consolas"));
+    assert!(s.is_code_font("D2Coding"));
+    assert!(s.is_code_font("NanumGothicCoding"));
+    assert!(!s.is_code_font("GulimChe"));
     assert!(!s.is_code_font("Calibri"));
 
     let screenplay = styles(&format!(
@@ -304,4 +307,29 @@ fn the_document_default_font_counts_when_normal_sets_none() {
     );
     assert!(!s.is_code_font("Consolas"));
     assert!(s.is_code_font("Menlo"));
+}
+
+#[test]
+fn a_theme_font_hides_the_named_font() {
+    let s = styles(&format!(
+        "{}{}{}",
+        character_style(
+            "A",
+            "A",
+            r#"<w:rPr><w:rFonts w:asciiTheme="minorHAnsi" w:ascii="Courier New"/></w:rPr>"#
+        ),
+        character_style(
+            "H",
+            "H",
+            r#"<w:rPr><w:rFonts w:hAnsiTheme="minorHAnsi" w:hAnsi="Courier New"/></w:rPr>"#
+        ),
+        character_style(
+            "B",
+            "B",
+            r#"<w:rPr><w:rFonts w:hAnsiTheme="minorHAnsi" w:ascii="Consolas"/></w:rPr>"#
+        ),
+    ));
+    assert!(!s.run("A").code);
+    assert!(!s.run("H").code);
+    assert!(s.run("B").code);
 }
