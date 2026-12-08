@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use miniz_oxide::inflate::TINFLStatus;
 use miniz_oxide::inflate::decompress_to_vec_with_limit;
 
@@ -38,6 +40,7 @@ struct Entry {
 pub(crate) struct Archive<'a> {
     bytes: &'a [u8],
     entries: Vec<Entry>,
+    index: HashMap<String, usize>,
     max_part_bytes: u64,
     max_total_bytes: u64,
     produced: u64,
@@ -68,9 +71,11 @@ impl<'a> Archive<'a> {
             ));
         }
         let entries = read_entries(bytes, &directory)?;
+        let index = index_entries(&entries);
         Ok(Self {
             bytes,
             entries,
+            index,
             max_part_bytes: limits.max_part_bytes,
             max_total_bytes: limits.max_total_bytes,
             produced: 0,
@@ -82,10 +87,9 @@ impl<'a> Archive<'a> {
     }
 
     fn find(&self, name: &str) -> Option<&Entry> {
-        let wanted = name.trim_start_matches('/');
-        self.entries
-            .iter()
-            .find(|entry| entry.name.eq_ignore_ascii_case(wanted))
+        let wanted = name.trim_start_matches('/').to_ascii_lowercase();
+        let position = *self.index.get(&wanted)?;
+        self.entries.get(position)
     }
 
     pub(crate) fn read(&mut self, name: &str) -> Result<Option<Vec<u8>>, Error> {
@@ -270,6 +274,16 @@ fn read_entries(bytes: &[u8], directory: &Directory) -> Result<Vec<Entry>, Error
         at = next;
     }
     Ok(entries)
+}
+
+fn index_entries(entries: &[Entry]) -> HashMap<String, usize> {
+    let mut index = HashMap::with_capacity(entries.len());
+    for (position, entry) in entries.iter().enumerate() {
+        index
+            .entry(entry.name.to_ascii_lowercase())
+            .or_insert(position);
+    }
+    index
 }
 
 struct Zip64Fields<'a> {
