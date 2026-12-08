@@ -19,6 +19,7 @@ fn median(sorted: &[f64]) -> f64 {
 fn time(bytes: &[u8], runs: usize) -> Result<String, docxleaf::Error> {
     let mut output_bytes = 0;
     let mut millis = Vec::with_capacity(runs);
+    convert(bytes)?;
     for _ in 0..runs {
         let start = Instant::now();
         output_bytes = convert(bytes)?;

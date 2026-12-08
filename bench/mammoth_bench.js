@@ -30,6 +30,7 @@ async function main() {
     const runs = Number(runsArg);
     const millis = [];
     let outputBytes = 0;
+    await convert(buffer);
     for (let i = 0; i < runs; i++) {
       const start = process.hrtime.bigint();
       outputBytes = await convert(buffer);

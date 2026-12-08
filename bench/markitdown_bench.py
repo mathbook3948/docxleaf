@@ -41,6 +41,7 @@ def main(args):
         return 0
     millis = []
     output_bytes = 0
+    convert(converter, data)
     for _ in range(int(args[2])):
         start = time.perf_counter()
         output_bytes = convert(converter, data)

@@ -12,25 +12,25 @@
 
 | Tool | Version | Median ms | Speed vs docxleaf | Min ms | Runs | Peak RSS MiB | Output KiB |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| docxleaf | 0.0.1 | 5.8 | 1.0 x (baseline) | 5.6 | 259 | 6.9 | 1.4 |
-| mammoth.js | 1.13.1 | 54.7 | 9.4 x slower | 38.2 | 14 | 77.2 | 1.3 |
-| markitdown | 0.1.10 | 164.5 | 28.3 x slower | 98.8 | 15 | 121.9 | 1.4 |
+| docxleaf | 0.0.1 | 5.6 | 1.0 x (baseline) | 5.3 | 297 | 6.9 | 1.4 |
+| mammoth.js | 1.13.1 | 35.2 | 6.3 x slower | 31.3 | 35 | 76.7 | 1.3 |
+| markitdown | 0.1.10 | 131.4 | 23.5 x slower | 101.3 | 14 | 107.3 | 1.4 |
 
 ## report.docx (189 KiB)
 
 | Tool | Version | Median ms | Speed vs docxleaf | Min ms | Runs | Peak RSS MiB | Output KiB |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| docxleaf | 0.0.1 | 61.6 | 1.0 x (baseline) | 58.9 | 19 | 36.7 | 588.8 |
-| mammoth.js | 1.13.1 | 475.8 | 7.7 x slower | 435.5 | 5 | 243.6 | 577.2 |
-| markitdown | 0.1.10 | 3472.2 | 56.4 x slower | 3324.7 | 5 | 187.3 | 583.4 |
+| docxleaf | 0.0.1 | 68.0 | 1.0 x (baseline) | 63.0 | 32 | 36.6 | 588.8 |
+| mammoth.js | 1.13.1 | 615.4 | 9.0 x slower | 537.2 | 5 | 242.2 | 577.2 |
+| markitdown | 0.1.10 | 3220.8 | 47.4 x slower | 2923.3 | 5 | 172.6 | 583.4 |
 
 ## tables.docx (253 KiB)
 
 | Tool | Version | Median ms | Speed vs docxleaf | Min ms | Runs | Peak RSS MiB | Output KiB |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| docxleaf | 0.0.1 | 213.3 | 1.0 x (baseline) | 210.1 | 6 | 137.8 | 786.2 |
-| mammoth.js | 1.13.1 | 2219.0 | 10.4 x slower | 1976.9 | 5 | 741.9 | 717.8 |
-| markitdown | 0.1.10 | 14469.5 | 67.8 x slower | 13954.2 | 5 | 406.0 | 791.3 |
+| docxleaf | 0.0.1 | 240.3 | 1.0 x (baseline) | 234.1 | 8 | 137.7 | 786.2 |
+| mammoth.js | 1.13.1 | 2190.7 | 9.1 x slower | 1986.7 | 5 | 737.6 | 717.8 |
+| markitdown | 0.1.10 | 15017.5 | 62.5 x slower | 13960.8 | 5 | 391.2 | 791.3 |
 
 ## Runtime start without converting
 
@@ -39,5 +39,5 @@ Peak RSS of a process that starts the runtime and loads the library, then exits.
 | Tool | Peak RSS MiB |
 | --- | ---: |
 | docxleaf | 2.2 |
-| mammoth.js | 48.4 |
-| markitdown | 82.8 |
+| mammoth.js | 47.4 |
+| markitdown | 68.0 |
