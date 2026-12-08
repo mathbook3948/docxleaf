@@ -329,6 +329,7 @@ fn body_pages(document: &Document, lists: &mut Layout) -> Vec<Page> {
         let starts_page = match block {
             Block::SectionEnd => {
                 section = section.saturating_add(1);
+                has_content = true;
                 continue;
             }
             Block::PageBreak => has_content,

@@ -1350,6 +1350,32 @@ fn manual_page_breaks_count_blank_pages_that_are_not_shown() {
 }
 
 #[test]
+fn a_section_that_ends_on_a_blank_page_after_a_manual_break_keeps_that_page() {
+    let numbered = || {
+        body_of(vec![
+            page(PageValue::Page),
+            plain("/"),
+            page(PageValue::Count),
+        ])
+    };
+    let document = Document {
+        blocks: vec![
+            numbered(),
+            Block::ManualPageBreak,
+            Block::SectionEnd,
+            Block::PageBreak,
+            numbered(),
+        ],
+        ..Document::default()
+    };
+
+    assert_eq!(
+        render(&document),
+        "<!-- page 1 -->\n\n1/3\n\n<!-- page 3 -->\n\n3/3\n"
+    );
+}
+
+#[test]
 fn a_header_that_renders_to_no_text_is_left_out_with_its_markers() {
     let document = with_running(
         vec![body("text")],

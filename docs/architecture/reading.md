@@ -61,7 +61,7 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - Footnotes and endnotes share one numbering in the order of their first reference.
 - A page marker is an HTML comment `<!-- page N -->` that counts only pages holding content, and once a document has a second page every page, the first included, starts with one.
 - A page break the author typed always starts a page, so two in a row leave a blank page.
-- A page break before a paragraph, a section that starts a new page, and Word's last rendered page break start a page only when the page before them has content.
+- A page break before a paragraph, a section that starts a new page, and Word's last rendered page break start a page only when the page before them has content, and the paragraph that ends a section counts as content even when it is empty.
 - Blank pages count in page numbers and the page count but are not rendered, and page markers appear when more than one page has content.
 - A table's first row is the Markdown header row.
 - The model keeps a table as a grid of cells with spans, like HTML `rowspan` and `colspan`, and a cell that continues a vertical merge is not a cell of its row.
@@ -92,3 +92,4 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 
 - Chapter numbers in page numbers, and number formats beyond those list labels use.
 - Text that a font places in the private-use area on purpose, such as old Hangul in Hanyang PUA fonts, is dropped with the other private-use characters.
+- Blank pages that an odd-page or even-page section break inserts to reach the right parity.
