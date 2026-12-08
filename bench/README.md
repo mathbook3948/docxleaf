@@ -8,7 +8,7 @@ Run it with one command from the repository root.
 python3 bench/run.py
 ```
 
-It needs Python 3, Node.js with npm, a Rust toolchain, and network access for the first run. It creates `bench/.venv` and `bench/.venv-docling`, runs `npm ci`, downloads the pinned pandoc release into `bench/tools`, builds `docxleaf-bench` in release mode, generates the inputs, runs every tool, and writes the tables to `bench/results.md`. The first run installs docling, which pulls several GiB of Python packages, so it takes a few minutes. A full run takes about 20 minutes.
+It needs Python 3, Node.js with npm, a Rust toolchain, and network access for the first run. It creates `bench/.venv` and `bench/.venv-docling`, runs `npm ci`, downloads the pinned pandoc release into `bench/tools`, builds `docxleaf-bench` in release mode, generates the inputs, runs every tool, and writes the tables to `bench/results.md`. The first run installs docling, which pulls several GiB of Python packages, so it takes a few minutes. A full run takes about 40 minutes.
 
 ## Tools
 
@@ -62,7 +62,7 @@ A feature passes only when every check passes. The matrix shows pass, or fail wi
 
 `python3 bench/quality.py selftest` feeds the checks valid and invalid renderings in several syntaxes, and `run.py` runs it before scoring. Among the invalid ones are the cases a pattern match gets wrong, such as a one-space nested bullet, a heading, list, table, link, or image inside a code fence, an HTML comment, an escaped marker, a link reference with no definition, a note with no link, and a picture that does not decode to the right pixels.
 
-Each tool runs with its default options, with one exception described below. The Markdown each tool wrote for each feature is kept in `bench/work/quality/`.
+Each tool runs with its default options, with one exception described below, and docxleaf's opt-in picture embedding is that exception. The Markdown each tool wrote for each feature is kept in `bench/work/quality/`.
 
 ### Where the features come from
 
@@ -71,7 +71,7 @@ The first 19 features are the ones docxleaf was built for. The rest were added a
 - From the mammoth.js README list of supported features: tables, which led to the nested table; images; bold, italics, underlines, strikethrough, superscript and subscript; links, which led to the bookmark link; lists, which led to numbering restart; and line breaks.
 - From the pandoc manual: `--extract-media` for the embedded image, the `--track-changes` option, which the tracked changes and comments features already cover, and the small caps construct. The manual describes the Markdown, HTML, and list and table constructs that the docx reader produces, which is where the nested table, numbering restart, and bookmark link checks come from.
 - From ECMA-376 and Word's behavior, because neither tool names them: a heading set only by an outline level, `w:sym` characters, and a table header row.
-- Added features that docxleaf fails on purpose or by design are kept and shown. Docxleaf writes no image files, only alt text and a path, so the embedded image feature fails. It drops underline and small caps, because Markdown has no syntax for them, and it flattens a nested table into its outer cell.
+- Added features that docxleaf leaves out on purpose are kept and shown. It writes small caps as plain text, because Markdown has no syntax for them, so that feature fails. Underline as `<u>`, a nested table as inline HTML, and an embedded picture with `Options::embed_images(true)` pass.
 - The set is still a map and not a ranking. Other tools advertise more than is here, such as style maps in mammoth.js and citations in pandoc, and a feature that cannot be checked objectively from output alone was left out.
 
 ### The embedded image invocation
@@ -80,7 +80,7 @@ Keeping a picture needs an option in most tools, so the embedded image feature r
 
 | Tool | Invocation for the embedded image feature | What a pass needs |
 | --- | --- | --- |
-| docxleaf | default, which has no option | |
+| docxleaf | `Options::default().embed_images(true)`, which the bench binary runs as `convert --embed-images` | the picture decodes to the same pixels |
 | mammoth.js | default, which inlines a data URI | the picture decodes to the same pixels |
 | markitdown | `keep_data_uris=True` | the same |
 | pandoc | `--extract-media=<directory>` | the extracted file has the same pixels, and the Markdown points at it |

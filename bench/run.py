@@ -157,7 +157,12 @@ def build_tools(pandoc, docling_problem):
         )
 
     tools = [
-        Tool("docxleaf", docxleaf, [str(RUST_BINARY)]),
+        Tool(
+            "docxleaf",
+            docxleaf,
+            [str(RUST_BINARY)],
+            images=lambda path, media: [str(RUST_BINARY), "convert", "--embed-images", path],
+        ),
         Tool("mammoth.js", mammoth, ["node", str(BENCH / "mammoth_bench.js")]),
         python_tool("markitdown", "markitdown"),
     ]

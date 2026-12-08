@@ -22,37 +22,37 @@ Tool versions:
 
 | Tool | Version | Timing | Median ms | Speed vs docxleaf | Min ms | Runs | Whole process ms | Whole process vs docxleaf | Peak RSS MiB | Output KiB |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| docxleaf | 0.0.1 | in process | 4.4 | 1.0 x (baseline) | 4.3 | 427 | 6 | 1.0 x (baseline) | 3.6 | 1.4 |
-| mammoth.js | 1.13.1 | in process | 31.4 | 7.1 x slower | 29.2 | 34 | 147 | 23.6 x slower | 76.5 | 1.3 |
-| markitdown | 0.1.10 | in process | 119.9 | 27.2 x slower | 94.3 | 16 | 414 | 66.1 x slower | 107.7 | 1.4 |
-| pandoc | 3.8.2 | whole process | 82.3 | n/a (whole process only) | 69.1 | 30 | 98 | 15.7 x slower | 118.6 | 1.5 |
-| python-docx | 1.2.0 | in process | 7.7 | 1.7 x slower | 7.3 | 214 | 104 | 16.6 x slower | 32.4 | 1.3 |
-| docx2python | 3.7.2 | in process | 4.5 | 1.0 x slower | 4.2 | 446 | 61 | 9.7 x slower | 24.2 | 1.3 |
-| docling | 2.156.0 | in process | 15.3 | 3.5 x slower | 14.9 | 125 | 2655 | 424.3 x slower | 663.3 | 1.5 |
+| docxleaf | 0.0.1 | in process | 4.4 | 1.0 x (baseline) | 4.2 | 434 | 6 | 1.0 x (baseline) | 3.7 | 1.4 |
+| mammoth.js | 1.13.1 | in process | 33.1 | 7.5 x slower | 30.8 | 35 | 140 | 23.0 x slower | 76.5 | 1.3 |
+| markitdown | 0.1.10 | in process | 111.4 | 25.2 x slower | 95.1 | 16 | 432 | 70.9 x slower | 107.7 | 1.4 |
+| pandoc | 3.8.2 | whole process | 111.3 | n/a (whole process only) | 92.7 | 21 | 111 | 18.2 x slower | 118.4 | 1.5 |
+| python-docx | 1.2.0 | in process | 8.0 | 1.8 x slower | 7.6 | 213 | 108 | 17.8 x slower | 32.2 | 1.3 |
+| docx2python | 3.7.2 | in process | 4.4 | 1.0 x faster | 4.0 | 456 | 68 | 11.2 x slower | 24.2 | 1.3 |
+| docling | 2.156.0 | in process | 16.9 | 3.8 x slower | 16.2 | 115 | 3568 | 585.7 x slower | 662.9 | 1.5 |
 
 ## report.docx (189 KiB)
 
 | Tool | Version | Timing | Median ms | Speed vs docxleaf | Min ms | Runs | Whole process ms | Whole process vs docxleaf | Peak RSS MiB | Output KiB |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| docxleaf | 0.0.1 | in process | 40.1 | 1.0 x (baseline) | 39.0 | 49 | 46 | 1.0 x (baseline) | 11.6 | 588.8 |
-| mammoth.js | 1.13.1 | in process | 356.0 | 8.9 x slower | 319.4 | 6 | 545 | 11.8 x slower | 242.0 | 577.2 |
-| markitdown | 0.1.10 | in process | 2882.3 | 71.9 x slower | 2837.5 | 5 | 2957 | 63.8 x slower | 173.1 | 583.4 |
-| pandoc | 3.8.2 | whole process | 1610.6 | n/a (whole process only) | 1520.0 | 5 | 1834 | 39.6 x slower | 243.7 | 584.3 |
-| python-docx | 1.2.0 | in process | 1332.5 | 33.2 x slower | 1279.4 | 5 | 1403 | 30.3 x slower | 50.7 | 553.3 |
-| docx2python | 3.7.2 | in process | 1829.9 | 45.6 x slower | 1800.2 | 5 | 1896 | 40.9 x slower | 77.1 | 559.1 |
-| docling | 2.156.0 | in process | 3164.6 | 78.9 x slower | 2938.6 | 5 | 5883 | 127.0 x slower | 724.7 | 654.8 |
+| docxleaf | 0.0.1 | in process | 44.2 | 1.0 x (baseline) | 41.2 | 48 | 48 | 1.0 x (baseline) | 11.5 | 588.8 |
+| mammoth.js | 1.13.1 | in process | 449.4 | 10.2 x slower | 441.1 | 5 | 597 | 12.4 x slower | 242.5 | 577.2 |
+| markitdown | 0.1.10 | in process | 2868.7 | 64.9 x slower | 2803.3 | 5 | 3361 | 69.8 x slower | 173.0 | 583.4 |
+| pandoc | 3.8.2 | whole process | 1662.0 | n/a (whole process only) | 1583.7 | 5 | 1786 | 37.1 x slower | 243.5 | 584.3 |
+| python-docx | 1.2.0 | in process | 1304.9 | 29.5 x slower | 1282.8 | 5 | 1458 | 30.3 x slower | 50.7 | 553.3 |
+| docx2python | 3.7.2 | in process | 1824.6 | 41.3 x slower | 1788.0 | 5 | 1860 | 38.6 x slower | 77.2 | 559.1 |
+| docling | 2.156.0 | in process | 3488.5 | 79.0 x slower | 3271.0 | 5 | 6675 | 138.6 x slower | 724.1 | 654.8 |
 
 ## tables.docx (253 KiB)
 
 | Tool | Version | Timing | Median ms | Speed vs docxleaf | Min ms | Runs | Whole process ms | Whole process vs docxleaf | Peak RSS MiB | Output KiB |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| docxleaf | 0.0.1 | in process | 121.5 | 1.0 x (baseline) | 119.3 | 17 | 145 | 1.0 x (baseline) | 38.5 | 786.2 |
-| mammoth.js | 1.13.1 | in process | 1357.7 | 11.2 x slower | 1322.8 | 5 | 1639 | 11.3 x slower | 735.3 | 717.8 |
-| markitdown | 0.1.10 | in process | 12577.3 | 103.5 x slower | 11945.0 | 5 | 13227 | 91.4 x slower | 391.6 | 791.3 |
-| pandoc | 3.8.2 | whole process | 4742.7 | n/a (whole process only) | 4689.5 | 5 | 4710 | 32.6 x slower | 525.4 | 784.6 |
-| python-docx | 1.2.0 | in process | 1732.2 | 14.3 x slower | 1703.3 | 5 | 1869 | 12.9 x slower | 103.0 | 676.6 |
-| docx2python | 3.7.2 | in process | 8870.5 | 73.0 x slower | 8369.0 | 5 | 9909 | 68.5 x slower | 246.0 | 717.6 |
-| docling | 2.156.0 | in process | 6831.6 | 56.2 x slower | 6732.2 | 5 | 9796 | 67.7 x slower | 796.6 | 1238.1 |
+| docxleaf | 0.0.1 | in process | 129.9 | 1.0 x (baseline) | 127.0 | 15 | 149 | 1.0 x (baseline) | 38.5 | 786.2 |
+| mammoth.js | 1.13.1 | in process | 1551.6 | 11.9 x slower | 1406.2 | 5 | 1712 | 11.5 x slower | 651.0 | 717.8 |
+| markitdown | 0.1.10 | in process | 14150.8 | 108.9 x slower | 13414.2 | 5 | 14978 | 100.7 x slower | 391.5 | 791.3 |
+| pandoc | 3.8.2 | whole process | 4970.3 | n/a (whole process only) | 4561.5 | 5 | 4227 | 28.4 x slower | 525.1 | 784.6 |
+| python-docx | 1.2.0 | in process | 1775.3 | 13.7 x slower | 1729.5 | 5 | 1952 | 13.1 x slower | 103.1 | 676.6 |
+| docx2python | 3.7.2 | in process | 9634.7 | 74.2 x slower | 8969.6 | 5 | 10106 | 67.9 x slower | 245.9 | 717.6 |
+| docling | 2.156.0 | in process | 7417.8 | 57.1 x slower | 6919.2 | 5 | 10456 | 70.3 x slower | 796.2 | 1238.1 |
 
 ## Runtime start without converting
 
@@ -62,11 +62,11 @@ Peak RSS of a process that starts the runtime and loads the library, then exits.
 | --- | ---: |
 | docxleaf | 2.2 |
 | mammoth.js | 47.4 |
-| markitdown | 91.5 |
+| markitdown | 91.6 |
 | pandoc | at most 12.1 |
 | python-docx | 26.3 |
 | docx2python | 23.1 |
-| docling | 657.5 |
+| docling | 657.2 |
 
 ## Pandoc memory method check
 
@@ -76,9 +76,9 @@ The launcher floor, the peak it reports for `true`, is 12.1 MiB.
 
 | Tool | Self-reported MiB | Through the launcher MiB |
 | --- | ---: | ---: |
-| mammoth.js | 76.4 | 76.2 |
-| markitdown | 107.7 | 107.4 |
-| docling | 663.3 | 774.9 |
+| mammoth.js | 76.8 | 76.2 |
+| markitdown | 107.7 | 107.5 |
+| docling | 663.0 | 774.4 |
 
 ## Output quality
 
@@ -105,10 +105,10 @@ Each tool's Markdown is parsed with markdown-it-py (CommonMark with tables, stri
 | tracked insertions | docxleaf | pass | pass | pass | pass | fail (1/2) | pass | pass |
 | tracked deletions | docxleaf | pass | pass | pass | pass | pass | pass | pass |
 | fields | docxleaf | pass | fail (1/2) | fail (1/2) | fail (1/2) | fail (1/2) | pass | pass |
-| nested table | mammoth.js README, pandoc manual | fail (2/3) | fail (1/3) | fail (1/3) | pass | fail | fail (1/3) | fail (2/3) |
-| embedded image kept | mammoth.js README, pandoc manual | fail | pass | pass | pass | fail | fail (1/2) | pass |
+| nested table | mammoth.js README, pandoc manual | pass | fail (1/3) | fail (1/3) | pass | fail | fail (1/3) | fail (2/3) |
+| embedded image kept | mammoth.js README, pandoc manual | pass | pass | pass | pass | fail | fail (1/2) | pass |
 | strikethrough | mammoth.js README | pass | fail (1/2) | pass | pass | fail (1/2) | fail (1/2) | pass |
-| underline | mammoth.js README | fail (1/2) | fail (1/2) | pass | pass | fail (1/2) | fail (1/2) | fail (1/2) |
+| underline | mammoth.js README | pass | fail (1/2) | pass | pass | fail (1/2) | fail (1/2) | fail (1/2) |
 | superscript | mammoth.js README | pass | fail (1/2) | fail (1/2) | pass | fail (1/2) | fail (1/2) | fail (1/2) |
 | subscript | mammoth.js README | pass | fail (1/2) | fail (1/2) | pass | fail (1/2) | fail (1/2) | fail (1/2) |
 | small caps | pandoc manual | fail (1/2) | fail (1/2) | fail (1/2) | pass | fail (1/2) | fail (1/2) | fail (1/2) |
@@ -119,8 +119,8 @@ Each tool's Markdown is parsed with markdown-it-py (CommonMark with tables, stri
 | list numbering restart | mammoth.js README, pandoc manual | pass | pass | pass | pass | fail | pass | pass |
 | bookmark link | mammoth.js README, pandoc manual | pass | pass | fail (1/2) | pass | fail | fail | fail |
 | **Docxleaf's own list** | | **19 of 19** | **12 of 19** | **11 of 19** | **14 of 19** | **2 of 19** | **9 of 19** | **11 of 19** |
-| **Other tools' lists and the specification** | | **9 of 13** | **5 of 13** | **6 of 13** | **12 of 13** | **0 of 13** | **1 of 13** | **5 of 13** |
-| **All features** | | **28 of 32** | **17 of 32** | **17 of 32** | **26 of 32** | **2 of 32** | **10 of 32** | **16 of 32** |
+| **Other tools' lists and the specification** | | **12 of 13** | **5 of 13** | **6 of 13** | **12 of 13** | **0 of 13** | **1 of 13** | **5 of 13** |
+| **All features** | | **31 of 32** | **17 of 32** | **17 of 32** | **26 of 32** | **2 of 32** | **10 of 32** | **16 of 32** |
 
 ### Every check
 
@@ -168,13 +168,13 @@ Each tool's Markdown is parsed with markdown-it-py (CommonMark with tables, stri
 | fields | field results are kept | pass | fail | fail | fail | fail | pass | pass |
 | fields | field instructions do not leak | pass | pass | pass | pass | pass | pass | pass |
 | nested table | outer cells keep their place | pass | fail | pass | pass | fail | fail | pass |
-| nested table | inner table stays a table inside the outer cell | fail | fail | fail | pass | fail | fail | fail |
+| nested table | inner table stays a table inside the outer cell | pass | fail | fail | pass | fail | fail | fail |
 | nested table | inner text is kept | pass | pass | fail | pass | fail | pass | pass |
-| embedded image kept | the picture itself is saved or inlined | fail | pass | pass | pass | fail | pass | pass |
-| embedded image kept | the Markdown shows the picture | fail | pass | pass | pass | fail | fail | pass |
+| embedded image kept | the picture itself is saved or inlined | pass | pass | pass | pass | fail | pass | pass |
+| embedded image kept | the Markdown shows the picture | pass | pass | pass | pass | fail | fail | pass |
 | strikethrough | phrase is struck | pass | fail | pass | pass | fail | fail | pass |
 | strikethrough | text kept | pass | pass | pass | pass | pass | pass | pass |
-| underline | phrase is underlined | fail | fail | pass | pass | fail | fail | fail |
+| underline | phrase is underlined | pass | fail | pass | pass | fail | fail | fail |
 | underline | text kept | pass | pass | pass | pass | pass | pass | pass |
 | superscript | phrase is superscript | pass | fail | fail | pass | fail | fail | fail |
 | superscript | text kept | pass | pass | pass | pass | pass | pass | pass |
