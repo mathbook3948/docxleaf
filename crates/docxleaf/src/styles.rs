@@ -42,6 +42,7 @@ struct StyleDef {
     underline: Option<bool>,
     highlight: Option<bool>,
     caps: Option<bool>,
+    small_caps: Option<bool>,
     vertical: Option<Vertical>,
     font: Option<String>,
 }
@@ -83,6 +84,7 @@ impl StyleDef {
             def.bold = run.child(Ns::W, "b").map(toggle_is_on);
             def.italic = run.child(Ns::W, "i").map(toggle_is_on);
             def.caps = run.child(Ns::W, "caps").map(toggle_is_on);
+            def.small_caps = run.child(Ns::W, "smallCaps").map(toggle_is_on);
             def.underline = run.child(Ns::W, "u").map(value_is_not_none);
             def.highlight = run.child(Ns::W, "highlight").map(value_is_not_none);
             def.vertical = run
@@ -356,6 +358,7 @@ impl Styles {
                 && chain.iter().find_map(|def| def.underline).unwrap_or(false),
             highlight: chain.iter().find_map(|def| def.highlight).unwrap_or(false),
             caps: chain.iter().find_map(|def| def.caps).unwrap_or(false),
+            small_caps: chain.iter().find_map(|def| def.small_caps).unwrap_or(false),
             code: chain
                 .iter()
                 .any(|def| def.name.as_deref().is_some_and(is_code_run_name))

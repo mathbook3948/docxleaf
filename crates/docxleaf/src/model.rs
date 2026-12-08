@@ -270,6 +270,8 @@ pub(crate) struct TextStyle {
     pub(crate) vertical: Vertical,
     /// Shown in capital letters. The reader turns the text to capitals and clears this.
     pub(crate) caps: bool,
+    /// Shown in small capital letters, unless `caps` is on, which wins and clears this.
+    pub(crate) small_caps: bool,
     /// Inline code.
     pub(crate) code: bool,
 }

@@ -32,6 +32,7 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - Only `highlight` marks text.
 - Shading with `shd` stays unmarked.
 - Text in `caps` is read in capital letters.
+- A run with `smallCaps` renders inside `<span style="font-variant: small-caps">`, inside `<mark>` and outside any `<sup>` or `<sub>`, and `caps` wins over it, so capitalized text carries no span.
 - A paragraph whose style chain has a quote style name, `Quote`, `Intense Quote`, Word's `Block Text`, or LibreOffice's `Block Quotation` or `Quotations`, is a block quote, and consecutive quote paragraphs form one quote.
 - A paragraph is a line of code when its style chain has a known code style name, such as `HTML Preformatted` or `Source Code`, or a monospace font, and consecutive code lines form one fenced code block.
 - A run is an inline code span when its character style chain has a known code style name, such as `HTML Code` or `Verbatim Char`, or a monospace font, and a font the run sets itself decides instead.

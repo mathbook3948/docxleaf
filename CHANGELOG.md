@@ -4,6 +4,10 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ## Unreleased
 
+### Added
+
+- Small caps, from `w:smallCaps`, render as `<span style="font-variant: small-caps">`, and `w:caps` wins over them.
+
 ## 0.1.0
 
 ### Added
