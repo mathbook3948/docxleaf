@@ -15,6 +15,7 @@ Every change is reviewed against the same rules, so the rules live in tools that
 - Every push to `main` checks the subject of each commit it adds, which is the pull request title, since pull requests merge by squash.
 - Code has no comments, and doc comments document only items with a visibility modifier, which ast-grep rules in `guards/` check.
 - Unit tests live in a sibling `<name>.test.rs` file.
+- Integration tests in `tests/fixtures.rs` read real files written by python-docx and LibreOffice, each kept with the script or source it was made from, and compare the whole Markdown with a checked-in expected file.
 - Every workflow pins each action to a full commit SHA, and no checkout keeps the token.
 
 ## Open
