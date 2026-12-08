@@ -19,6 +19,7 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A decimal label of the form `N.` becomes a Markdown ordered item, a bullet becomes `-`, and any other label is written as text after `-`.
 - A list item's depth follows its left indentation relative to the list items before it, since Word nests lists with separate single-level definitions as often as with levels, and its numbering level when the indentation is the same within the same list definition, as other writers leave it.
 - Ruby text, such as furigana, renders as HTML `<ruby>` with its reading in `<rt>`, and ruby without a reading is its base text.
+- The base and reading of ruby take the text, tabs, hyphens, and symbols of their runs, read as in any run.
 - A run raised or lowered with `vertAlign` renders inside `<sup>` or `<sub>`, innermost of its emphasis.
 - Text in `caps` is read in capital letters.
 - A paragraph whose style chain has a quote style name, `Quote`, `Intense Quote`, Word's `Block Text`, or LibreOffice's `Block Quotation` or `Quotations`, is a block quote, and consecutive quote paragraphs form one quote.
