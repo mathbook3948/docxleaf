@@ -7,6 +7,7 @@ fn accepts_conventional_subjects() {
         "fix(table): drop an empty row",
         "refactor(query-plan)!: rename the planner",
         "docs(changelog): record a fix",
+        "chore(deps): bump quick-xml from 0.42.0 to 0.43.0",
     ] {
         assert!(parse_subject(subject).is_some(), "{subject}");
     }
