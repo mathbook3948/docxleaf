@@ -4,7 +4,7 @@ use crate::error::Error;
 use crate::limits::Limits;
 use crate::model::Document;
 use crate::package::Package;
-use crate::xml::Element;
+use crate::xml::Tree;
 use crate::xml::TreeBudget;
 use crate::xml::parse_within;
 use crate::zip::crc32;
@@ -156,7 +156,7 @@ fn build(entries: &[(&str, &[u8])], deflate: bool) -> Vec<u8> {
     archive
 }
 
-pub(crate) fn parse_xml(bytes: &[u8], limits: &Limits) -> Result<Element, Error> {
+pub(crate) fn parse_xml(bytes: &[u8], limits: &Limits) -> Result<Tree, Error> {
     parse_within(bytes, limits, &mut TreeBudget::new(limits))
 }
 

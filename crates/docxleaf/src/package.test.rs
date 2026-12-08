@@ -27,10 +27,10 @@ fn finds_the_main_document_through_the_relationships() {
 
     let document = package.main_document().unwrap();
 
-    assert!(document.root.is(Ns::W, "document"));
+    assert!(document.root().is(Ns::W, "document"));
     assert!(
         document
-            .root
+            .root()
             .child(Ns::W, "body")
             .unwrap()
             .child(Ns::W, "p")
@@ -53,7 +53,7 @@ fn accepts_the_strict_office_document_type() {
         open(&bytes)
             .main_document()
             .unwrap()
-            .root
+            .root()
             .is(Ns::W, "document")
     );
 }
@@ -152,14 +152,14 @@ fn reads_a_related_part_when_present() {
     let mut package = open(&bytes);
 
     let styles = package.related_part(PartKind::Styles).unwrap().unwrap();
-    assert!(styles.root.is(Ns::W, "styles"));
-    assert!(styles.root.child(Ns::W, "style").is_some());
+    assert!(styles.root().is(Ns::W, "styles"));
+    assert!(styles.root().child(Ns::W, "style").is_some());
     assert!(
         package
             .related_part(PartKind::Footnotes)
             .unwrap()
             .unwrap()
-            .root
+            .root()
             .is(Ns::W, "footnotes")
     );
 }

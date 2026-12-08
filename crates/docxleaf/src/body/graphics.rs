@@ -30,7 +30,7 @@ struct Point {
     text: String,
 }
 
-pub(super) fn diagram_blocks(root: &Element) -> Vec<Block> {
+pub(super) fn diagram_blocks(root: Element<'_>) -> Vec<Block> {
     if !root.is(Ns::Diagram, "dataModel") {
         return Vec::new();
     }
@@ -140,7 +140,7 @@ struct Series {
     values: Vec<(u64, String)>,
 }
 
-pub(super) fn chart_blocks(root: &Element) -> Vec<Block> {
+pub(super) fn chart_blocks(root: Element<'_>) -> Vec<Block> {
     let Some(chart) = root.child(Ns::Chart, "chart") else {
         return Vec::new();
     };
@@ -165,7 +165,7 @@ pub(super) fn chart_blocks(root: &Element) -> Vec<Block> {
         .child(Ns::Chart, "plotArea")
         .into_iter()
         .flat_map(Element::elements)
-        .filter(|plot| plot.ns == Ns::Chart && plot.name.ends_with("Chart"))
+        .filter(|plot| plot.ns() == Ns::Chart && plot.name().ends_with("Chart"))
         .flat_map(Element::elements)
         .filter(|element| element.is(Ns::Chart, "ser"))
         .enumerate()
@@ -177,7 +177,7 @@ pub(super) fn chart_blocks(root: &Element) -> Vec<Block> {
     blocks
 }
 
-fn read_series(element: &Element, number: usize) -> Series {
+fn read_series(element: Element<'_>, number: usize) -> Series {
     let name = element
         .child(Ns::Chart, "tx")
         .and_then(first_value)
@@ -263,7 +263,7 @@ fn plain(text: &str, style: TextStyle) -> Inline {
     }
 }
 
-fn title_text(title: &Element) -> String {
+fn title_text(title: Element<'_>) -> String {
     let Some(text) = title.child(Ns::Chart, "tx") else {
         return String::new();
     };
@@ -275,7 +275,7 @@ fn title_text(title: &Element) -> String {
     }
 }
 
-fn first_value(container: &Element) -> Option<String> {
+fn first_value(container: Element<'_>) -> Option<String> {
     let cached = indexed_values(container).into_iter().next();
     match cached {
         Some((_, value)) => Some(value),
@@ -283,38 +283,38 @@ fn first_value(container: &Element) -> Option<String> {
     }
 }
 
-fn indexed_values(container: &Element) -> Vec<(u64, String)> {
+fn indexed_values(container: Element<'_>) -> Vec<(u64, String)> {
     let Some(reference) = container
         .elements()
-        .find(|element| element.ns == Ns::Chart && REFERENCES.contains(&element.name.as_str()))
+        .find(|element| element.ns() == Ns::Chart && REFERENCES.contains(&element.name()))
     else {
         return Vec::new();
     };
-    let cache = match reference.name.as_str() {
+    let cache = match reference.name() {
         "strLit" | "numLit" => Some(reference),
         _ => reference
             .elements()
-            .find(|element| element.ns == Ns::Chart && element.name.ends_with("Cache")),
+            .find(|element| element.ns() == Ns::Chart && element.name().ends_with("Cache")),
     };
     match cache {
-        Some(cache) if cache.name == "multiLvlStrCache" => levelled_values(cache),
+        Some(cache) if cache.name() == "multiLvlStrCache" => levelled_values(cache),
         other => other.map(points_of).unwrap_or_default(),
     }
 }
 
-fn levelled_values(cache: &Element) -> Vec<(u64, String)> {
-    let levels: Vec<&Element> = cache
+fn levelled_values(cache: Element<'_>) -> Vec<(u64, String)> {
+    let levels: Vec<Element<'_>> = cache
         .elements()
         .filter(|element| element.is(Ns::Chart, "lvl"))
         .collect();
     let Some((inner, outer)) = levels.split_first() else {
         return Vec::new();
     };
-    let mut leaves = points_of(inner);
+    let mut leaves = points_of(*inner);
     leaves.sort_by_key(|(index, _)| *index);
     let mut prefixes: Vec<Vec<String>> = vec![Vec::new(); leaves.len()];
     for level in outer.iter().rev() {
-        for (index, label) in points_of(level) {
+        for (index, label) in points_of(*level) {
             let first = leaves.partition_point(|(leaf, _)| *leaf < index);
             if let Some(prefix) = prefixes.get_mut(first) {
                 prefix.push(label);
@@ -331,7 +331,7 @@ fn levelled_values(cache: &Element) -> Vec<(u64, String)> {
         .collect()
 }
 
-fn points_of(container: &Element) -> Vec<(u64, String)> {
+fn points_of(container: Element<'_>) -> Vec<(u64, String)> {
     container
         .elements()
         .filter(|element| element.is(Ns::Chart, "pt"))
@@ -343,7 +343,7 @@ fn points_of(container: &Element) -> Vec<(u64, String)> {
         .collect()
 }
 
-fn paragraphs_text(container: &Element) -> String {
+fn paragraphs_text(container: Element<'_>) -> String {
     container
         .elements()
         .filter(|element| element.is(Ns::A, "p"))
@@ -357,7 +357,7 @@ fn paragraphs_text(container: &Element) -> String {
         .join(" ")
 }
 
-fn run_text(element: &Element, text: &mut String) {
+fn run_text(element: Element<'_>, text: &mut String) {
     for child in element.elements() {
         if child.is(Ns::A, "t") {
             text.push_str(&child.text());

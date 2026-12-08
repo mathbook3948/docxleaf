@@ -31,9 +31,9 @@ Converting the same generated files to Markdown on one machine, in one process a
 
 | Input | docxleaf | mammoth.js | markitdown |
 | --- | --- | --- | --- |
-| One page | 5.6 ms, 6.9 MiB | 6.3 x slower, 77 MiB | 23 x slower, 107 MiB |
-| 300-page report | 68 ms, 37 MiB | 9.0 x slower, 242 MiB | 47 x slower, 173 MiB |
-| 200 tables | 240 ms, 138 MiB | 9.1 x slower, 738 MiB | 62 x slower, 391 MiB |
+| One page | 4.0 ms, 3.6 MiB | 8.2 x slower, 77 MiB | 25 x slower, 107 MiB |
+| 300-page report | 38 ms, 11 MiB | 12 x slower, 243 MiB | 79 x slower, 173 MiB |
+| 200 tables | 121 ms, 39 MiB | 13 x slower, 735 MiB | 112 x slower, 391 MiB |
 
 The full results, the machine, and the method are in [bench/results.md](https://github.com/mathbook3948/docxleaf/blob/main/bench/results.md) and [bench/README.md](https://github.com/mathbook3948/docxleaf/blob/main/bench/README.md). Rerun them with `python3 bench/run.py`. The tools keep different things, so this compares cost, not output quality.
 

@@ -65,19 +65,19 @@ struct LevelState {
     start_override: Option<u32>,
 }
 
-fn value_of<'a>(parent: &'a Element, name: &str) -> Option<&'a str> {
+fn value_of<'a>(parent: Element<'a>, name: &str) -> Option<&'a str> {
     parent
         .child(Ns::W, name)
         .and_then(|element| element.attribute(Ns::W, "val"))
 }
 
-fn level_index(element: &Element) -> Option<usize> {
+fn level_index(element: Element<'_>) -> Option<usize> {
     let index: usize = element.attribute(Ns::W, "ilvl")?.trim().parse().ok()?;
     (index < LEVELS).then_some(index)
 }
 
 impl Level {
-    fn read(element: &Element) -> Self {
+    fn read(element: Element<'_>) -> Self {
         Self {
             start: value_of(element, "start")
                 .and_then(|value| value.trim().parse().ok())
@@ -95,7 +95,7 @@ impl Level {
 }
 
 impl AbstractNum {
-    fn read(element: &Element) -> Self {
+    fn read(element: Element<'_>) -> Self {
         let mut levels: [Option<Level>; LEVELS] = Default::default();
         for level in element.elements().filter(|e| e.is(Ns::W, "lvl")) {
             if let Some(slot) = level_index(level).and_then(|index| levels.get_mut(index))
@@ -113,7 +113,7 @@ impl AbstractNum {
 }
 
 impl Num {
-    fn read(element: &Element) -> Option<Self> {
+    fn read(element: Element<'_>) -> Option<Self> {
         let abstract_id = value_of(element, "abstractNumId")?.trim().to_string();
         let overrides = element
             .elements()
@@ -142,7 +142,7 @@ impl Num {
 }
 
 impl Numbering {
-    pub(crate) fn parse(root: &Element, styles: &Styles) -> Self {
+    pub(crate) fn parse(root: Element<'_>, styles: &Styles) -> Self {
         let mut abstracts: HashMap<String, AbstractNum> = HashMap::new();
         let mut nums: HashMap<String, Num> = HashMap::new();
         for element in root.elements() {
@@ -306,7 +306,7 @@ impl Counters {
     }
 }
 
-pub(crate) fn left_indent(indentation: &Element) -> Option<i64> {
+pub(crate) fn left_indent(indentation: Element<'_>) -> Option<i64> {
     ["start", "left"]
         .iter()
         .find_map(|name| indentation.attribute(Ns::W, name))

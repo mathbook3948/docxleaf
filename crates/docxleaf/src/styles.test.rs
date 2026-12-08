@@ -5,8 +5,8 @@ const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
 fn styles(body: &str) -> Styles {
     let xml = format!(r#"<w:styles xmlns:w="{W}">{body}</w:styles>"#);
-    let root = crate::fixture::parse_xml(xml.as_bytes(), &Limits::default()).unwrap();
-    Styles::parse(&root)
+    let tree = crate::fixture::parse_xml(xml.as_bytes(), &Limits::default()).unwrap();
+    Styles::parse(tree.root())
 }
 
 fn paragraph_style(id: &str, name: &str, extra: &str) -> String {
@@ -172,7 +172,11 @@ fn double_strike_counts_as_strike() {
 fn toggle_values() {
     let parse = |xml: &str| {
         let xml = format!(r#"<w:b xmlns:w="{W}" {xml}/>"#);
-        toggle_is_on(&crate::fixture::parse_xml(xml.as_bytes(), &Limits::default()).unwrap())
+        toggle_is_on(
+            crate::fixture::parse_xml(xml.as_bytes(), &Limits::default())
+                .unwrap()
+                .root(),
+        )
     };
     assert!(parse(""));
     assert!(parse(r#"w:val="true""#));
