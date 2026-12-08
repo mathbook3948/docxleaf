@@ -22,6 +22,10 @@ use crate::model::TextStyle;
 use crate::model::Vertical;
 use crate::numbering::format_number;
 
+use self::cell_list::CellList;
+
+mod cell_list;
+
 const REPEAT_ALLOWANCE: usize = 16 * 1024;
 
 const MAX_GRID_COLUMNS: usize = 1024;
@@ -750,7 +754,7 @@ fn render_paragraph(paragraph: &Paragraph, lists: &mut Layout) -> Option<(String
         }
         Role::ListItem { depth, marker } => {
             let indent = " ".repeat(lists.indent_for(*depth));
-            let prefix = marker_prefix(marker, false);
+            let prefix = marker_prefix(marker);
             let width = indent.chars().count() + prefix.chars().count();
             let context = Context {
                 mode: Mode::Block,
@@ -767,12 +771,12 @@ fn render_paragraph(paragraph: &Paragraph, lists: &mut Layout) -> Option<(String
     }
 }
 
-fn marker_prefix(marker: &Marker, in_table: bool) -> String {
+fn marker_prefix(marker: &Marker) -> String {
     match marker {
         Marker::Bullet => "- ".to_string(),
         Marker::Number(number) => format!("{number}. "),
         Marker::Label(label) if label.is_empty() => "- ".to_string(),
-        Marker::Label(label) => format!("- {} ", escape(label, in_table, !in_table)),
+        Marker::Label(label) => format!("- {} ", escape(label, false, true)),
     }
 }
 
@@ -946,10 +950,16 @@ fn span(cell: &Cell) -> usize {
 fn is_label(cell: &Cell, text: &str) -> bool {
     !text.contains("<br>")
         && text.chars().count() <= MAX_LABEL_CHARS
-        && !cell
-            .blocks
-            .iter()
-            .any(|block| matches!(block, Block::Table(_)))
+        && !cell.blocks.iter().any(|block| {
+            matches!(
+                block,
+                Block::Table(_)
+                    | Block::Paragraph(Paragraph {
+                        role: Role::ListItem { .. },
+                        ..
+                    })
+            )
+        })
 }
 
 fn row_span(cell: &Cell) -> usize {
@@ -961,16 +971,26 @@ fn cell_text(cell: &Cell) -> String {
         mode: Mode::Cell,
         indent: 0,
     };
-    let mut parts = Vec::new();
+    let mut out = String::new();
+    let mut list = CellList::default();
+    let mut after_list = false;
     for block in &cell.blocks {
         let part = match block {
             Block::Paragraph(paragraph) => match &paragraph.role {
-                Role::ListItem { marker, .. } => {
+                Role::ListItem { depth, marker } => {
                     let text = inline_text(&paragraph.inlines, context, false);
                     if text.is_empty() {
                         continue;
                     }
-                    format!("{}{text}", marker_prefix(marker, true))
+                    match marker {
+                        Marker::Number(number) => list.push(*depth, Some(*number), &text),
+                        Marker::Label(label) if !label.is_empty() => {
+                            let label = escape(label, true, false);
+                            list.push(*depth, None, &format!("{label} {text}"));
+                        }
+                        Marker::Bullet | Marker::Label(_) => list.push(*depth, None, &text),
+                    }
+                    continue;
                 }
                 Role::Code => {
                     let mut raw = String::new();
@@ -993,11 +1013,23 @@ fn cell_text(cell: &Cell) -> String {
             | Block::SectionEnd
             | Block::Chapter { .. } => continue,
         };
-        if !part.is_empty() {
-            parts.push(part);
+        if part.is_empty() {
+            continue;
         }
+        if !list.is_empty() {
+            out.push_str(&mem::take(&mut list).finish());
+            after_list = true;
+        }
+        if !out.is_empty() && !after_list {
+            out.push_str("<br>");
+        }
+        out.push_str(&part);
+        after_list = false;
     }
-    parts.join("<br>")
+    if !list.is_empty() {
+        out.push_str(&list.finish());
+    }
+    out
 }
 
 fn nested_table_html(table: &Table) -> String {

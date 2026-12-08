@@ -69,7 +69,7 @@ End.
 
 - **Text and structure:** headings and the document title, paragraphs, bold, italic, strikethrough, underline as `<u>`, highlight as `<mark>`, superscript and subscript, block quotes, and code blocks and inline code by style or monospace font.
 - **Lists:** bulleted and numbered lists with the labels Word computes, such as `iii)` or `2.1`, nested by level and indentation.
-- **Tables:** GitHub tables, with a merged cell shown once (a short row label repeats in each row it spans), and a nested table kept as inline HTML inside its cell, with its merges as `colspan` and `rowspan`.
+- **Tables:** GitHub tables, with a merged cell shown once (a short row label repeats in each row it spans), lists inside a cell kept as inline `<ul>` and `<ol>`, and a nested table kept as inline HTML inside its cell, with its merges as `colspan` and `rowspan`.
 - **Links and notes:** hyperlinks, links to bookmarks with `<a id>` anchors (so a table of contents still works), footnotes, endnotes, and comments as footnotes beside the text they mark.
 - **Pages:** a marker where the file records a new page, with that page's header and footer and live `PAGE` and `NUMPAGES` numbers.
 - **Everything else in the text:** equations as LaTeX, text boxes, SmartArt as a list, charts as a table of their data, images by their alternative text and path, or as data URIs when you ask for them, ruby (furigana), and characters in the `Symbol` and `Wingdings` fonts as Unicode.

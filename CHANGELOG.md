@@ -6,6 +6,7 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ### Added
 
+- Lists in a table cell keep their structure as single-line inline HTML: `<ul>` for bullets, `<ol>` with `start` for numbers, `<li>` nested for deeper levels, and other labels as text, also in nested tables, instead of `- item` text joined with `<br>`.
 - Highlighted text, from `w:highlight` in any color but `none`, renders as HTML `<mark>`. Shading is not highlight.
 - `Options::embed_images(true)` embeds pictures as data URIs: each picture part of a known type is one `[image-1]: data:...` definition at the end, numbered by first use, and every use is `![alt][image-1]`, also across the repeated pages of a header. The bytes of the pictures count against `Limits`. The default output is unchanged.
 - A table nested in a table cell keeps its structure as single-line inline HTML (`<table><tr><td>`), with merges as `colspan` and `rowspan`, instead of lines joined with `/` and `<br>`.

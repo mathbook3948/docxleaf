@@ -89,8 +89,14 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A table's first row is the Markdown header row.
 - The model keeps a table as a grid of cells with spans, like HTML `rowspan` and `colspan`, and a cell that continues a vertical merge is not a cell of its row.
 - Markdown shows a cell once in its first column, leaves the other columns it spans empty, and repeats it in the first column of each further row it spans only when it is a label of one line, at most 64 characters, and no nested table.
+- In a table cell a list stays on the cell's single line as inline HTML, `<ul>` for bullets and labels and `<ol>` for plain decimal numbers, each item an `<li>`.
+- A list in a cell nests a `<ul>` or `<ol>` inside the open `<li>` for each deeper level, and a jump of several levels opens only the level it needs.
+- An `<ol>` in a cell has `start` when its first number is not the default start, and a number that does not follow the one before starts a new `<ol>`.
+- A cell list item whose label is not a plain decimal or bullet is an `<li>` that begins with the label as text, as a list item outside a cell begins after `-`.
+- A cell joins paragraphs with `<br>` and puts no `<br>` next to a list.
+- A cell that holds a list item is not a label and is never repeated in the rows it spans.
 - A table inside a table cell is single-line inline HTML in the outer cell, `<table><tr><td>` with `<th>` for its first row, as the first row of a Markdown table is its header.
-- A nested cell keeps its merges as `colspan` and `rowspan`, joins its paragraphs with `<br>`, and escapes its text and pipes as the outer cell does.
+- A nested cell keeps its merges as `colspan` and `rowspan`, joins its paragraphs with `<br>` and shows its lists as in any cell, and escapes its text and pipes as the outer cell does.
 - A table nested deeper renders the same way inside its cell, each cell once, within the nesting depth that `Limits` allows.
 - A nested table with no text renders nothing, and a top-level table is always a Markdown table.
 - Markdown keeps only grid columns where some cell starts, folds cells past 64 columns into the last column, and ends each body row at its last cell, so every byte of a table's output traces back to a cell in its XML.
