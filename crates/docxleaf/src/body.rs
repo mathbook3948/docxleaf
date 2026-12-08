@@ -38,8 +38,10 @@ use crate::package::Part;
 use crate::package::PartKind;
 use crate::styles::CharacterRun;
 use crate::styles::NumberingRef;
+use crate::styles::ParagraphFacts;
 use crate::styles::RunBase;
 use crate::styles::Styles;
+use crate::styles::conveys_look;
 use crate::styles::font_of;
 use crate::styles::toggle_is_on;
 use crate::styles::value_is_not_none;
@@ -118,6 +120,8 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
         chapter: None,
         character_runs: HashMap::new(),
         plain_character_run: None,
+        paragraph_runs: HashMap::new(),
+        paragraph_facts: HashMap::new(),
     };
     let mut blocks = break_sections(reader.blocks(body), &sections);
     reader.ends_sections = false;
@@ -490,6 +494,8 @@ struct Reader<'r, 'e> {
     chapter: Option<(u8, String)>,
     character_runs: HashMap<String, CharacterRun>,
     plain_character_run: Option<CharacterRun>,
+    paragraph_runs: HashMap<(Option<String>, bool), RunBase>,
+    paragraph_facts: HashMap<String, ParagraphFacts>,
 }
 
 struct OpenList {
@@ -644,9 +650,7 @@ impl<'e> Reader<'_, 'e> {
         }
 
         let mut content = Content::default();
-        let base = self
-            .styles
-            .paragraph_run(paragraph_style_id(properties), &role);
+        let base = self.paragraph_run(paragraph_style_id(properties), &role);
         self.inlines(paragraph, base, &mut content);
         self.flush_fields(&mut content);
         if drop_cap {
@@ -683,7 +687,7 @@ impl<'e> Reader<'_, 'e> {
     fn role(&mut self, properties: Option<Element<'_>>) -> Role {
         self.chapter = None;
         let style = paragraph_style_id(properties)
-            .map(|id| self.styles.paragraph(id))
+            .map(|id| self.paragraph_facts(id))
             .unwrap_or_default();
         let direct_heading = properties
             .and_then(|properties| properties.child(Ns::W, "outlineLvl"))
@@ -861,6 +865,26 @@ impl<'e> Reader<'_, 'e> {
             (Ns::Math, "oMath" | "oMathPara") => self.equation(element, content),
             _ => {}
         }
+    }
+
+    fn paragraph_run(&mut self, id: Option<&str>, role: &Role) -> RunBase {
+        let key = (id.map(str::to_string), conveys_look(role));
+        if let Some(cached) = self.paragraph_runs.get(&key) {
+            return *cached;
+        }
+        let resolved = self.styles.paragraph_run(id, role);
+        self.paragraph_runs.insert(key, resolved);
+        resolved
+    }
+
+    fn paragraph_facts(&mut self, id: &str) -> ParagraphFacts {
+        if let Some(cached) = self.paragraph_facts.get(id) {
+            return cached.clone();
+        }
+        let resolved = self.styles.paragraph(id);
+        self.paragraph_facts
+            .insert(id.to_string(), resolved.clone());
+        resolved
     }
 
     fn character_run(&mut self, id: Option<&str>) -> CharacterRun {
