@@ -8,9 +8,9 @@ Project notes
 
 Contents
 
-[Setup	1](#__RefHeading___Toc1_1)
+[Setup](#__RefHeading___Toc1_1)
 
-[Reference	1](#__RefHeading___Toc2_1)
+[Reference](#__RefHeading___Toc2_1)
 
 ## <a id="__RefHeading___Toc1_1"></a>Setup
 
