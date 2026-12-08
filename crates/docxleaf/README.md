@@ -93,7 +93,7 @@ docxleaf is in early development, and its API may change before 1.0.
 
 Converting the same generated files to Markdown on one machine. The first three rows are the median of repeated conversions after a warm-up, in one process, with the peak memory of a separate process that converts once. Each other tool shows how many times slower it is than docxleaf, and its peak memory. Pandoc cannot run in a loop inside one process, so its cell in those rows reads n/a and shows only its memory.
 
-The last three rows are the like-for-like comparison. Every tool runs as a fresh process that reads the file, converts it once, and writes the Markdown to a pipe, so the time includes runtime start. Each tool shows that time and how many times slower it is than docxleaf.
+The last three rows are the like-for-like comparison. Every tool runs as a fresh process that reads the file, converts it once, and writes the Markdown to a pipe, so the time includes runtime start. The time is the median of 10 runs after one untimed run, and each tool shows it and how many times slower it is than docxleaf. Pandoc has this one figure and no other speed number.
 
 | Input | docxleaf | mammoth.js | markitdown | pandoc | docx2python | docling |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -104,7 +104,7 @@ The last three rows are the like-for-like comparison. Every tool runs as a fresh
 | 300-page report, a fresh process | 48 ms | 597 ms, 12 x slower | 3361 ms, 70 x slower | 1786 ms, 37 x slower | 1860 ms, 39 x slower | 6675 ms, 139 x slower |
 | 200 tables, a fresh process | 149 ms | 1712 ms, 11 x slower | 14978 ms, 101 x slower | 4227 ms, 28 x slower | 10106 ms, 68 x slower | 10456 ms, 70 x slower |
 
-Pandoc's memory comes from a small launcher that starts it and reads the child's peak from `wait4`, because pandoc cannot report its own. The launcher itself peaks near 12 MiB, which is a floor under every value, and a check on three other tools shows the launcher agreeing with their own reports for two of them. The results also list a python-docx plain-text reader as a baseline for the cost of parsing alone.
+Pandoc's memory comes from a small launcher that starts it and reads the child's peak from `wait4`, because pandoc cannot report its own. The launcher itself peaks near 12 MiB, which is a floor under every value, and a check on three other tools shows the launcher agreeing with their own reports for two of them. Docling differs by about 110 MiB, because its resident set grows during interpreter shutdown, after it reports its own peak. The results also list a python-docx plain-text reader as a baseline for the cost of parsing alone.
 
 Speed and memory say nothing about whether the Markdown is right, so the same run converts a set of small files, one per feature, each with a known right answer, and checks each tool's output. Each output is parsed with markdown-it-py as CommonMark with tables, strikethrough, footnotes, and HTML, and the checks read the parsed result, so a bullet indented one space under another counts as a sibling, a heading inside a code fence is code, and `4.` repeated reads as 4, 5, 6, as it does in any Markdown reader. A check accepts any valid Markdown or HTML for the feature, and a feature passes only when all its checks do.
 
@@ -152,7 +152,7 @@ Docxleaf fails one feature, small caps, which it writes as plain text because Ma
 
 The python-docx column is a plain-text reader written for the benchmark, not a converter. docling writes heading level n as level n + 1, so its heading row fails on level alone. The set was started by the docxleaf authors, so read it as a map of which features each tool handles, not as a ranking. Every check and the Markdown each tool wrote are in the results.
 
-The full results, the machine, the tool versions, and the method are in [bench/results.md](https://github.com/mathbook3948/docxleaf/blob/main/bench/results.md) and [bench/README.md](https://github.com/mathbook3948/docxleaf/blob/main/bench/README.md). Rerun them with `python3 bench/run.py`.
+The full results, the machine, the tool versions, and the method are in [bench/results.md](https://github.com/mathbook3948/docxleaf/blob/main/bench/results.md) and [bench/README.md](https://github.com/mathbook3948/docxleaf/blob/main/bench/README.md). Rerun them with `python3 bench/run.py`. The Python packages are installed from hash-checked pins.
 
 ## Contributing
 
