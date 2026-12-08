@@ -1386,14 +1386,19 @@ fn delimiters(style: TextStyle) -> (String, String) {
         (false, false) => "",
     };
     let strike = if style.strike { "~~" } else { "" };
+    let (under, over) = if style.underline {
+        ("<u>", "</u>")
+    } else {
+        ("", "")
+    };
     let (raise, lower) = match style.vertical {
         Vertical::Baseline => ("", ""),
         Vertical::Superscript => ("<sup>", "</sup>"),
         Vertical::Subscript => ("<sub>", "</sub>"),
     };
     (
-        format!("{strike}{stars}{raise}"),
-        format!("{lower}{stars}{strike}"),
+        format!("{strike}{stars}{under}{raise}"),
+        format!("{lower}{over}{stars}{strike}"),
     )
 }
 

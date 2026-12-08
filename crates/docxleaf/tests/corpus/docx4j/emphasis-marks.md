@@ -18,6 +18,6 @@ E3 w:em="circle": E3 日本語の文字 (end)
 
 E4 w:em="underDot": E4 日本語の文字 (end)
 
-W1 w:em="dot" and w:u single: W1 dots underlined (end)
+W1 w:em="dot" and w:u single: <u>W1 dots underlined</u> (end)
 
-W2 w:em="underDot" and w:u single: W2 underdots underlined (end)
+W2 w:em="underDot" and w:u single: <u>W2 underdots underlined</u> (end)

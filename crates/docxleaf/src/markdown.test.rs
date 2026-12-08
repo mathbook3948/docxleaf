@@ -1826,6 +1826,28 @@ fn superscript_and_subscript_nest_inside_emphasis() {
 }
 
 #[test]
+fn underline_sits_inside_emphasis_and_outside_raised_text() {
+    let both = TextStyle {
+        bold: true,
+        underline: true,
+        vertical: Vertical::Superscript,
+        ..TextStyle::default()
+    };
+    let only = TextStyle {
+        underline: true,
+        ..TextStyle::default()
+    };
+
+    let text = render_blocks_of(vec![body_of(vec![
+        styled("a", only),
+        plain(" "),
+        styled("b", both),
+    ])]);
+
+    assert_eq!(text, "<u>a</u> **<u><sup>b</sup></u>**\n");
+}
+
+#[test]
 fn a_quote_prefixes_every_line_and_joins_with_a_bare_marker_line() {
     let text = render_blocks_of(vec![
         paragraph(Role::Quote, vec![plain("a"), Inline::LineBreak, plain("b")]),

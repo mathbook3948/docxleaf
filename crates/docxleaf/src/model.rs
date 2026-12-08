@@ -240,6 +240,8 @@ pub(crate) struct TextStyle {
     pub(crate) italic: bool,
     /// Struck through.
     pub(crate) strike: bool,
+    /// Underlined, other than a link's own underline.
+    pub(crate) underline: bool,
     /// Raised or lowered.
     pub(crate) vertical: Vertical,
     /// Shown in capital letters. The reader turns the text to capitals and clears this.

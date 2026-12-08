@@ -26,6 +26,8 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - Ruby text, such as furigana, renders as HTML `<ruby>` with its reading in `<rt>`, and ruby without a reading is its base text.
 - The base and reading of ruby take the text, tabs, hyphens, and symbols of their runs, read as in any run.
 - A run raised or lowered with `vertAlign` renders inside `<sup>` or `<sub>`, innermost of its emphasis.
+- A run underlined with `u` in any style but `none` renders inside `<u>`, outside any `<sup>` or `<sub>` and inside bold, italic, and strikethrough.
+- A run in a hyperlink, a link field, or the `Hyperlink` character style gets no `<u>`, since the link already shows.
 - Text in `caps` is read in capital letters.
 - A paragraph whose style chain has a quote style name, `Quote`, `Intense Quote`, Word's `Block Text`, or LibreOffice's `Block Quotation` or `Quotations`, is a block quote, and consecutive quote paragraphs form one quote.
 - A paragraph is a line of code when its style chain has a known code style name, such as `HTML Preformatted` or `Source Code`, or a monospace font, and consecutive code lines form one fenced code block.

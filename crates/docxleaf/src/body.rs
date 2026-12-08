@@ -40,6 +40,7 @@ use crate::styles::NumberingRef;
 use crate::styles::Styles;
 use crate::styles::font_of;
 use crate::styles::toggle_is_on;
+use crate::styles::underline_is_on;
 use crate::styles::vertical_of;
 use crate::symbols;
 use crate::xml::Element;
@@ -867,6 +868,13 @@ impl<'e> Reader<'_, 'e> {
             (None, None) => {}
             (single, double) => style.strike = single == Some(true) || double == Some(true),
         }
+        let link_style = properties
+            .child(Ns::W, "rStyle")
+            .and_then(|style| style.attribute(Ns::W, "val"))
+            .is_some_and(|id| self.styles.is_link_style(id));
+        if !link_style && let Some(underline) = properties.child(Ns::W, "u") {
+            style.underline = underline_is_on(underline);
+        }
         if let Some(caps) = toggle("caps") {
             style.caps = caps;
         }
@@ -930,6 +938,11 @@ impl<'e> Reader<'_, 'e> {
         }
         if target.starts_with('#') {
             drop_page_leader(&mut inlines);
+        }
+        for inline in &mut inlines {
+            if let Inline::Text { style, .. } = inline {
+                style.underline = false;
+            }
         }
         content.push(
             &mut self.fields,
@@ -1865,6 +1878,7 @@ fn merge(inherited: TextStyle, run_style: TextStyle) -> TextStyle {
         bold: inherited.bold || run_style.bold,
         italic: inherited.italic || run_style.italic,
         strike: inherited.strike || run_style.strike,
+        underline: inherited.underline || run_style.underline,
         vertical: if run_style.vertical == Vertical::Baseline {
             inherited.vertical
         } else {

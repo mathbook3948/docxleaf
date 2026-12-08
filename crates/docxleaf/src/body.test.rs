@@ -2566,3 +2566,115 @@ fn many_parity_sections_and_long_chapter_labels_keep_the_output_linear() {
     assert!(text.contains("<!-- page 5999 -->"));
     assert!(!text.contains(&"L".repeat(65)));
 }
+
+const LINK_RELATIONSHIP: &str = r#"<Relationship Id="rIdL" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="http://x.test/" TargetMode="External"/>"#;
+const LINK_STYLES: &str = r#"<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:rPr><w:u w:val="single"/></w:rPr></w:style><w:style w:type="character" w:styleId="Under"><w:name w:val="Under"/><w:rPr><w:u w:val="double"/></w:rPr></w:style><w:style w:type="character" w:styleId="Plain"><w:name w:val="Plain"/><w:basedOn w:val="Under"/><w:rPr><w:u w:val="none"/></w:rPr></w:style>"#;
+
+fn underlined(body: &str) -> String {
+    markdown_with(
+        body,
+        &[("styles", LINK_STYLES), ("rels", LINK_RELATIONSHIP)],
+    )
+}
+
+#[test]
+fn underlined_text_is_wrapped_in_u() {
+    let body = format!(
+        "<w:p>{}{}</w:p>",
+        run("", "a "),
+        run(r#"<w:u w:val="single"/>"#, "b"),
+    );
+
+    assert_eq!(underlined(&body), "a <u>b</u>\n");
+}
+
+#[test]
+fn every_underline_value_but_none_underlines() {
+    let body = format!(
+        "<w:p>{}{}{}{}</w:p>",
+        run(r#"<w:u w:val="wave"/>"#, "a "),
+        run(r#"<w:u w:val="dotted"/>"#, "b "),
+        run(r#"<w:u w:val="none"/>"#, "c "),
+        run("<w:u/>", "d"),
+    );
+
+    assert_eq!(underlined(&body), "<u>a b</u> c <u>d</u>\n");
+}
+
+#[test]
+fn underline_nests_inside_emphasis_and_around_raised_text() {
+    let body = format!(
+        "<w:p>{}</w:p>",
+        run(
+            r#"<w:b/><w:strike/><w:u w:val="single"/><w:vertAlign w:val="superscript"/>"#,
+            "n"
+        ),
+    );
+
+    assert_eq!(underlined(&body), "~~**<u><sup>n</sup></u>**~~\n");
+}
+
+#[test]
+fn underlined_text_is_escaped_like_other_text() {
+    let body = format!("<w:p>{}</w:p>", run(r#"<w:u w:val="single"/>"#, "a*b&lt;c"));
+
+    assert_eq!(underlined(&body), "<u>a\\*b\\<c</u>\n");
+}
+
+#[test]
+fn a_character_style_underlines_and_none_turns_it_off() {
+    let body = format!(
+        "<w:p>{}{}{}</w:p>",
+        run(r#"<w:rStyle w:val="Under"/>"#, "a "),
+        run(r#"<w:rStyle w:val="Plain"/>"#, "b "),
+        run(r#"<w:rStyle w:val="Under"/><w:u w:val="none"/>"#, "c"),
+    );
+
+    assert_eq!(underlined(&body), "<u>a</u> b c\n");
+}
+
+#[test]
+fn a_run_in_a_hyperlink_gets_no_underline() {
+    let body = format!(
+        r#"<w:p><w:hyperlink r:id="rIdL">{}</w:hyperlink>{}{}</w:p>"#,
+        run(r#"<w:u w:val="single"/>"#, "link"),
+        run("", " "),
+        run(r#"<w:u w:val="single"/>"#, "after"),
+    );
+
+    assert_eq!(underlined(&body), "[link](http://x.test/) <u>after</u>\n");
+}
+
+#[test]
+fn the_hyperlink_character_style_gets_no_underline() {
+    let body = format!(
+        "<w:p>{}{}</w:p>",
+        run(r#"<w:rStyle w:val="Hyperlink"/>"#, "styled "),
+        run(
+            r#"<w:rStyle w:val="Hyperlink"/><w:u w:val="single"/>"#,
+            "direct"
+        ),
+    );
+
+    assert_eq!(underlined(&body), "styled direct\n");
+}
+
+#[test]
+fn a_hyperlink_field_gets_no_underline() {
+    let body = format!(
+        r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>HYPERLINK "http://y.test/"</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>{}<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#,
+        run(r#"<w:u w:val="single"/>"#, "field"),
+    );
+
+    assert_eq!(underlined(&body), "[field](http://y.test/)\n");
+}
+
+#[test]
+fn underlined_text_inside_a_table_cell_keeps_its_pipes_escaped() {
+    let body = format!(
+        "<w:tbl><w:tr><w:tc><w:p>{}</w:p></w:tc></w:tr></w:tbl>",
+        run(r#"<w:u w:val="single"/>"#, "a|b"),
+    );
+
+    assert_eq!(underlined(&body), "| <u>a\\|b</u> |\n| --- |\n");
+}

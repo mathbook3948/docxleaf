@@ -352,3 +352,22 @@ fn a_theme_font_hides_the_named_font() {
     assert!(!s.run("H").code);
     assert!(s.run("B").code);
 }
+
+#[test]
+fn underline_resolves_through_based_on_and_a_link_style_never_underlines() {
+    let s = styles(
+        r#"<w:style w:type="character" w:styleId="A"><w:rPr><w:u w:val="single"/></w:rPr></w:style>
+        <w:style w:type="character" w:styleId="B"><w:basedOn w:val="A"/></w:style>
+        <w:style w:type="character" w:styleId="C"><w:basedOn w:val="B"/><w:rPr><w:u w:val="none"/></w:rPr></w:style>
+        <w:style w:type="character" w:styleId="Link1"><w:name w:val="Hyperlink"/><w:rPr><w:u w:val="single"/></w:rPr></w:style>
+        <w:style w:type="character" w:styleId="Link2"><w:basedOn w:val="Link1"/><w:rPr><w:u w:val="single"/></w:rPr></w:style>"#,
+    );
+    assert!(s.run("A").underline);
+    assert!(s.run("B").underline);
+    assert!(!s.run("C").underline);
+    assert!(!s.run("Link1").underline);
+    assert!(!s.run("Link2").underline);
+    assert!(s.is_link_style("Link2"));
+    assert!(s.is_link_style("Hyperlink"));
+    assert!(!s.is_link_style("A"));
+}
