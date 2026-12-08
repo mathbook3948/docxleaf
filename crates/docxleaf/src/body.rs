@@ -496,7 +496,16 @@ impl<'e> Reader<'_, 'e> {
                 "p" => self.paragraph(element, blocks),
                 "tbl" => {
                     self.open_lists.clear();
+                    let anchors = table_anchors(element);
+                    if !anchors.is_empty() {
+                        blocks.push(anchor_paragraph(anchors));
+                    }
                     blocks.push(Block::Table(self.table(element)));
+                }
+                "bookmarkStart" => {
+                    if let Some(anchor) = anchor_of(element) {
+                        blocks.push(anchor_paragraph(vec![anchor]));
+                    }
                 }
                 "sdt" => {
                     if let Some(content) = element.child(Ns::W, "sdtContent") {
@@ -622,14 +631,8 @@ impl<'e> Reader<'_, 'e> {
                 }
                 (Ns::Math, "oMath" | "oMathPara") => self.equation(element, content),
                 (Ns::W, "bookmarkStart") => {
-                    if let Some(name) = element
-                        .attribute(Ns::W, "name")
-                        .filter(|name| is_anchor_name(name))
-                    {
-                        content.push(
-                            &mut self.fields,
-                            Piece::Inline(Inline::Anchor(name.to_string())),
-                        );
+                    if let Some(anchor) = anchor_of(element) {
+                        content.push(&mut self.fields, Piece::Inline(anchor));
                     }
                 }
                 _ => {}
@@ -757,7 +760,7 @@ impl<'e> Reader<'_, 'e> {
             content.push(&mut self.fields, Piece::Inline(inline));
             return;
         }
-        let target = instruction.and_then(hyperlink_instruction);
+        let target = instruction.and_then(link_instruction);
         let mut inner = Content::default();
         let outer_fields = mem::take(&mut self.fields);
         self.inlines(field, style, &mut inner);
@@ -781,6 +784,9 @@ impl<'e> Reader<'_, 'e> {
                 Piece::Inline(inline) => inlines.push(inline),
                 Piece::PageBreak => breaks = breaks.saturating_add(1),
             }
+        }
+        if target.starts_with('#') {
+            drop_page_leader(&mut inlines);
         }
         content.push(
             &mut self.fields,
@@ -809,7 +815,7 @@ impl<'e> Reader<'_, 'e> {
                         content.push(&mut self.fields, Piece::Inline(inline));
                         return;
                     }
-                    let target = hyperlink_instruction(&field.instruction);
+                    let target = link_instruction(&field.instruction);
                     self.wrap_link(target, field.pieces, content);
                 }
             }
@@ -1190,6 +1196,28 @@ fn empty_cell(columns: u32) -> Cell {
     }
 }
 
+fn anchor_of(element: &Element) -> Option<Inline> {
+    element
+        .attribute(Ns::W, "name")
+        .filter(|name| is_anchor_name(name))
+        .map(|name| Inline::Anchor(name.to_string()))
+}
+
+fn anchor_paragraph(anchors: Vec<Inline>) -> Block {
+    Block::Paragraph(Paragraph {
+        role: Role::Body,
+        inlines: anchors,
+    })
+}
+
+fn table_anchors(table: &Element) -> Vec<Inline> {
+    let mut anchors: Vec<Inline> = table.elements().filter_map(anchor_of).collect();
+    for row in wrapped(table, "tr") {
+        anchors.extend(row.elements().filter_map(anchor_of));
+    }
+    anchors
+}
+
 fn wrapped<'e>(parent: &'e Element, name: &'e str) -> Vec<&'e Element> {
     let mut found = Vec::new();
     for element in parent.elements() {
@@ -1416,9 +1444,15 @@ fn format_switch(name: &str) -> Option<PageFormat> {
     }
 }
 
-fn hyperlink_instruction(instruction: &str) -> Option<String> {
-    let mut words = instruction.split_whitespace();
-    if !words.next()?.eq_ignore_ascii_case("HYPERLINK") {
+fn link_instruction(instruction: &str) -> Option<String> {
+    let name = instruction.split_whitespace().next()?;
+    if ["REF", "PAGEREF", "NOTEREF"]
+        .iter()
+        .any(|field| name.eq_ignore_ascii_case(field))
+    {
+        return reference_instruction(instruction.trim_start().get(name.len()..)?);
+    }
+    if !name.eq_ignore_ascii_case("HYPERLINK") {
         return None;
     }
     let rest = instruction.trim_start();
@@ -1443,6 +1477,65 @@ fn hyperlink_instruction(instruction: &str) -> Option<String> {
         (None, Some(anchor)) => Some(format!("#{anchor}")),
         (None, None) => None,
     }
+}
+
+fn reference_instruction(rest: &str) -> Option<String> {
+    let tokens = tokenize(rest);
+    let bookmark = tokens.iter().find(|token| !token.starts_with('\\'))?;
+    tokens
+        .iter()
+        .any(|token| token.eq_ignore_ascii_case("\\h"))
+        .then(|| format!("#{bookmark}"))
+}
+
+fn drop_page_leader(inlines: &mut Vec<Inline>) {
+    let Some(tab_at) = inlines
+        .iter()
+        .rposition(|inline| matches!(inline, Inline::Text { text, .. } if text.contains('\t')))
+    else {
+        return;
+    };
+    let mut tail = String::new();
+    if let Some(Inline::Text { text, .. }) = inlines.get(tab_at) {
+        tail.push_str(text.rsplit('\t').next().unwrap_or_default());
+    }
+    for inline in inlines.get(tab_at.saturating_add(1)..).unwrap_or_default() {
+        match inline {
+            Inline::Text { text, .. } => tail.push_str(text),
+            Inline::Link { inlines, .. } => plain_text_of(inlines, &mut tail),
+            Inline::Anchor(_) => {}
+            _ => return,
+        }
+    }
+    if !is_page_number(tail.trim()) {
+        return;
+    }
+    inlines.truncate(tab_at.saturating_add(1));
+    if let Some(Inline::Text { text, .. }) = inlines.last_mut()
+        && let Some(cut) = text.rfind('\t')
+    {
+        text.truncate(cut);
+        let kept = text.trim_end().len();
+        text.truncate(kept);
+    }
+}
+
+fn plain_text_of(inlines: &[Inline], out: &mut String) {
+    for inline in inlines {
+        match inline {
+            Inline::Text { text, .. } => out.push_str(text),
+            Inline::Link { inlines, .. } => plain_text_of(inlines, out),
+            _ => {}
+        }
+    }
+}
+
+fn is_page_number(text: &str) -> bool {
+    !text.is_empty()
+        && (text.chars().all(|character| character.is_ascii_digit())
+            || text
+                .chars()
+                .all(|character| "ivxlcdmIVXLCDM".contains(character)))
 }
 
 fn tokenize(text: &str) -> Vec<String> {

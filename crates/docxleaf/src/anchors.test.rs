@@ -41,7 +41,8 @@ fn anchor_names_are_plain_identifiers() {
     assert!(!is_anchor_name(""));
     assert!(!is_anchor_name("a b"));
     assert!(!is_anchor_name("a\"b"));
-    assert!(!is_anchor_name("한글"));
+    assert!(is_anchor_name("한글_제목"));
+    assert!(!is_anchor_name("a<b"));
 }
 
 #[test]
@@ -89,5 +90,48 @@ fn a_link_in_a_header_can_point_into_the_body() {
     assert_eq!(
         inlines_of(&document.running[0]),
         vec![vec![link("#top", "back")]]
+    );
+}
+
+#[test]
+fn anchors_in_code_lines_move_before_their_code_block() {
+    let code = |inlines: Vec<Inline>| {
+        Block::Paragraph(Paragraph {
+            role: Role::Code,
+            inlines,
+        })
+    };
+    let mut document = Document {
+        blocks: vec![
+            paragraph(vec![link("#one", "1"), link("#two", "2")]),
+            code(vec![text("a")]),
+            code(vec![Inline::Anchor("one".to_string()), text("b")]),
+            code(vec![Inline::Link {
+                target: "x".to_string(),
+                inlines: vec![Inline::Anchor("two".to_string()), text("c")],
+            }]),
+            paragraph(vec![text("after")]),
+        ],
+        ..Document::default()
+    };
+
+    resolve(&mut document);
+
+    assert_eq!(
+        document.blocks,
+        vec![
+            paragraph(vec![link("#one", "1"), link("#two", "2")]),
+            paragraph(vec![
+                Inline::Anchor("one".to_string()),
+                Inline::Anchor("two".to_string())
+            ]),
+            code(vec![text("a")]),
+            code(vec![text("b")]),
+            code(vec![Inline::Link {
+                target: "x".to_string(),
+                inlines: vec![text("c")],
+            }]),
+            paragraph(vec![text("after")]),
+        ]
     );
 }
