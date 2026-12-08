@@ -25,6 +25,7 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A run is an inline code span when its character style chain has a known code style name, such as `HTML Code` or `Verbatim Char`, or a monospace font, and a font the run sets itself decides instead.
 - A font slot that names a theme font is read as no font, since the theme decides it.
 - A monospace font that is the document's base font, from the default paragraph style or the document defaults, never marks code.
+- A `sym` in the `Symbol` or `Wingdings` font, and the text of a run whose own font is one of them, is mapped to the Unicode character its glyph shows, and a glyph with no certain equivalent is dropped.
 - An equation is read from its Office Math structure into LaTeX, with fractions, scripts, radicals, n-ary operators, delimiters, matrices, equation arrays, functions, accents, bars, limits, and group characters.
 - An equation inside a paragraph is inline math `$...$`, and a display equation, alone or inside a paragraph, is a block `$$` of its own that splits the paragraph around it.
 - A display equation in a list item stays in the item, so the `$$` block and the text after it are indented as the item's continuation.

@@ -28,6 +28,7 @@ mod model;
 mod numbering;
 mod package;
 mod styles;
+mod symbols;
 mod xml;
 mod zip;
 

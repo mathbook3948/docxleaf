@@ -109,7 +109,7 @@ fn hyperlinks_resolve_through_relationships_anchors_and_fields() {
 fn breaks_tabs_and_symbols() {
     let body = r#"<w:p><w:r><w:t>a</w:t><w:tab/><w:t>b</w:t><w:br/><w:t>c</w:t><w:noBreakHyphen/><w:sym w:font="Symbol" w:char="F0B7"/><w:sym w:char="2192"/></w:r></w:p>"#;
 
-    assert_eq!(markdown(body), "a\tb\\\nc-\u{2192}\n");
+    assert_eq!(markdown(body), "a\tb\\\nc-\u{2022}\u{2192}\n");
 }
 
 #[test]
@@ -1937,4 +1937,26 @@ fn a_drop_cap_keeps_its_page_break_and_section_end() {
         markdown(&body),
         "<!-- page 1 -->\n\nfirst\n\n<!-- page 2 -->\n\nNext\n\n<!-- page 3 -->\n\nEnd\n"
     );
+}
+
+#[test]
+fn a_symbol_in_a_symbol_font_shows_its_unicode_glyph() {
+    let body = r#"<w:p><w:r><w:sym w:font="Wingdings" w:char="F0FE"/><w:sym w:font="Symbol" w:char="F061"/><w:sym w:font="wingdings" w:char="F0A8"/><w:sym w:font="Symbol" w:char="F060"/><w:sym w:font="Arial" w:char="F061"/></w:r></w:p>"#;
+
+    assert_eq!(markdown(body), "\u{2611}\u{3b1}\u{2610}\n");
+}
+
+#[test]
+fn text_in_a_symbol_font_is_mapped_to_unicode() {
+    let wingdings = r#"<w:rFonts w:ascii="Wingdings" w:hAnsi="Wingdings"/>"#;
+    let symbol = r#"<w:rFonts w:ascii="Symbol"/>"#;
+    let body = format!(
+        "<w:p>{}{}{}{}</w:p>",
+        run(wingdings, "&#xF0FE;&#xF0C0;x"),
+        run(symbol, "ab&#x20AC;"),
+        run(symbol, "&#xF067;"),
+        run(r#"<w:rFonts w:ascii="Calibri"/>"#, "ab"),
+    );
+
+    assert_eq!(markdown(&body), "\u{2611}\u{3b1}\u{3b2}\u{20ac}\u{3b3}ab\n");
 }
