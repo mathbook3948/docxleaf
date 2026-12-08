@@ -2692,3 +2692,87 @@ fn a_table_in_a_cell_with_merges_reads_as_inline_html() {
         "| outer<br><table><tr><th colspan=\"2\">head</th></tr><tr><td rowspan=\"2\">a</td><td>b\\|c</td></tr><tr><td>d<br>e</td></tr></table> |\n| --- |\n"
     );
 }
+
+fn highlighted(body: &str) -> String {
+    markdown_with(
+        body,
+        &[(
+            "styles",
+            r#"<w:style w:type="character" w:styleId="Mark"><w:name w:val="Mark"/><w:rPr><w:highlight w:val="yellow"/></w:rPr></w:style><w:style w:type="character" w:styleId="Unmark"><w:name w:val="Unmark"/><w:basedOn w:val="Mark"/><w:rPr><w:highlight w:val="none"/></w:rPr></w:style>"#,
+        )],
+    )
+}
+
+#[test]
+fn highlighted_text_is_wrapped_in_mark() {
+    let body = format!(
+        "<w:p>{}{}</w:p>",
+        run("", "a "),
+        run(r#"<w:highlight w:val="yellow"/>"#, "b"),
+    );
+
+    assert_eq!(highlighted(&body), "a <mark>b</mark>\n");
+}
+
+#[test]
+fn every_highlight_value_but_none_marks() {
+    let body = format!(
+        "<w:p>{}{}{}</w:p>",
+        run(r#"<w:highlight w:val="cyan"/>"#, "a "),
+        run(r#"<w:highlight w:val="none"/>"#, "b "),
+        run("<w:highlight/>", "c"),
+    );
+
+    assert_eq!(highlighted(&body), "<mark>a</mark> b <mark>c</mark>\n");
+}
+
+#[test]
+fn shading_is_not_highlight() {
+    let body = format!(
+        "<w:p>{}</w:p>",
+        run(
+            r#"<w:shd w:val="clear" w:color="auto" w:fill="FFFF00"/>"#,
+            "a"
+        ),
+    );
+
+    assert_eq!(highlighted(&body), "a\n");
+}
+
+#[test]
+fn highlight_nests_with_the_other_emphasis() {
+    let body = format!(
+        "<w:p>{}</w:p>",
+        run(
+            r#"<w:b/><w:u w:val="single"/><w:highlight w:val="green"/><w:vertAlign w:val="subscript"/>"#,
+            "n"
+        ),
+    );
+
+    assert_eq!(highlighted(&body), "**<u><mark><sub>n</sub></mark></u>**\n");
+}
+
+#[test]
+fn a_character_style_highlights_and_none_turns_it_off() {
+    let body = format!(
+        "<w:p>{}{}{}</w:p>",
+        run(r#"<w:rStyle w:val="Mark"/>"#, "a "),
+        run(r#"<w:rStyle w:val="Unmark"/>"#, "b "),
+        run(
+            r#"<w:rStyle w:val="Mark"/><w:highlight w:val="none"/>"#,
+            "c"
+        ),
+    );
+
+    assert_eq!(highlighted(&body), "<mark>a</mark> b c\n");
+}
+
+#[test]
+fn highlight_in_a_table_cell_and_a_link_stays_inline() {
+    let body = format!(
+        "<w:tbl><w:tr><w:tc><w:p>{}</w:p></w:tc></w:tr></w:tbl>",
+        run(r#"<w:highlight w:val="yellow"/>"#, "a|b"),
+    );
+
+    assert_eq!(highlighted(&body), "| <mark>a\\|b</mark> |\n| --- |\n");
+}

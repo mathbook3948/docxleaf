@@ -40,6 +40,7 @@ struct StyleDef {
     italic: Option<bool>,
     strike: Option<bool>,
     underline: Option<bool>,
+    highlight: Option<bool>,
     caps: Option<bool>,
     vertical: Option<Vertical>,
     font: Option<String>,
@@ -82,7 +83,8 @@ impl StyleDef {
             def.bold = run.child(Ns::W, "b").map(toggle_is_on);
             def.italic = run.child(Ns::W, "i").map(toggle_is_on);
             def.caps = run.child(Ns::W, "caps").map(toggle_is_on);
-            def.underline = run.child(Ns::W, "u").map(underline_is_on);
+            def.underline = run.child(Ns::W, "u").map(value_is_not_none);
+            def.highlight = run.child(Ns::W, "highlight").map(value_is_not_none);
             def.vertical = run
                 .child(Ns::W, "vertAlign")
                 .map(|element| vertical_of(element.attribute(Ns::W, "val")));
@@ -111,7 +113,7 @@ impl StyleDef {
     }
 }
 
-pub(crate) fn underline_is_on(element: Element<'_>) -> bool {
+pub(crate) fn value_is_not_none(element: Element<'_>) -> bool {
     element
         .attribute(Ns::W, "val")
         .is_none_or(|value| !value.trim().eq_ignore_ascii_case("none"))
@@ -352,6 +354,7 @@ impl Styles {
                 .unwrap_or_default(),
             underline: !self.is_link_style(style_id)
                 && chain.iter().find_map(|def| def.underline).unwrap_or(false),
+            highlight: chain.iter().find_map(|def| def.highlight).unwrap_or(false),
             caps: chain.iter().find_map(|def| def.caps).unwrap_or(false),
             code: chain
                 .iter()
