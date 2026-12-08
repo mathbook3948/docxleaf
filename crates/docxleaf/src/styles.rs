@@ -44,12 +44,12 @@ struct StyleDef {
     font: Option<String>,
 }
 
-pub(crate) fn toggle_is_on(element: &Element) -> bool {
+pub(crate) fn toggle_is_on(element: Element<'_>) -> bool {
     !matches!(element.attribute(Ns::W, "val"), Some("false" | "0" | "off"))
 }
 
 impl StyleDef {
-    fn read(style: &Element) -> Self {
+    fn read(style: Element<'_>) -> Self {
         let value_of = |name: &str| {
             style
                 .child(Ns::W, name)
@@ -117,7 +117,7 @@ pub(crate) fn vertical_of(value: Option<&str>) -> Vertical {
     }
 }
 
-pub(crate) fn font_of(properties: &Element) -> Option<String> {
+pub(crate) fn font_of(properties: Element<'_>) -> Option<String> {
     let fonts = properties.child(Ns::W, "rFonts")?;
     if fonts.attribute(Ns::W, "asciiTheme").is_some() {
         return None;
@@ -218,7 +218,7 @@ fn heading_of_name(name: &str) -> Option<Role> {
 }
 
 impl Styles {
-    pub(crate) fn parse(root: &Element) -> Self {
+    pub(crate) fn parse(root: Element<'_>) -> Self {
         let mut by_id = HashMap::new();
         for style in root.elements().filter(|element| element.is(Ns::W, "style")) {
             let Some(id) = style.attribute(Ns::W, "styleId") else {

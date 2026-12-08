@@ -11,13 +11,13 @@ const LIMIT_FUNCTIONS: [&str; 9] = [
     "lim", "liminf", "limsup", "max", "min", "sup", "inf", "gcd", "Pr",
 ];
 
-pub(crate) fn inline(element: &Element) -> String {
+pub(crate) fn inline(element: Element<'_>) -> String {
     let mut writer = Writer::default();
     writer.element(element);
     writer.finish()
 }
 
-pub(crate) fn display(element: &Element) -> String {
+pub(crate) fn display(element: Element<'_>) -> String {
     let mut lines = element
         .elements()
         .filter(|child| child.is(Ns::Math, "oMath"))
@@ -92,12 +92,9 @@ impl Writer {
         self.command_open = mark.command_open;
     }
 
-    fn element(&mut self, element: &Element) {
-        let structural = element.ns == Ns::Math
-            && !matches!(
-                element.name.as_str(),
-                "r" | "t" | "e" | "oMath" | "oMathPara"
-            );
+    fn element(&mut self, element: Element<'_>) {
+        let structural = element.ns() == Ns::Math
+            && !matches!(element.name(), "r" | "t" | "e" | "oMath" | "oMathPara");
         if structural {
             self.depth = self.depth.saturating_add(1);
         }
@@ -107,8 +104,8 @@ impl Writer {
         }
     }
 
-    fn dispatch(&mut self, element: &Element) {
-        match (element.ns, element.name.as_str()) {
+    fn dispatch(&mut self, element: Element<'_>) {
+        match (element.ns(), element.name()) {
             (Ns::Math | Ns::W, "r") => self.run(element),
             (Ns::Math, "t") => self.text(&element.text()),
             (Ns::Math, "sSup") => self.script(element, false, true),
@@ -133,13 +130,13 @@ impl Writer {
         }
     }
 
-    fn children(&mut self, element: &Element) {
+    fn children(&mut self, element: Element<'_>) {
         for child in element.elements() {
             self.element(child);
         }
     }
 
-    fn group_of(&mut self, parent: &Element, name: &str) {
+    fn group_of(&mut self, parent: Element<'_>, name: &str) {
         self.put("{");
         if let Some(child) = parent.child(Ns::Math, name) {
             self.children(child);
@@ -147,14 +144,14 @@ impl Writer {
         self.put("}");
     }
 
-    fn base(&mut self, parent: &Element) {
+    fn base(&mut self, parent: Element<'_>) {
         match parent.child(Ns::Math, "e") {
             Some(base) if is_single_atom(base) => self.children(base),
             _ => self.group_of(parent, "e"),
         }
     }
 
-    fn optional(&mut self, prefix: &str, parent: &Element, name: &str) {
+    fn optional(&mut self, prefix: &str, parent: Element<'_>, name: &str) {
         let mark = self.mark();
         self.put(prefix);
         self.put("{");
@@ -169,7 +166,7 @@ impl Writer {
         }
     }
 
-    fn run(&mut self, run: &Element) {
+    fn run(&mut self, run: Element<'_>) {
         let properties = run.child(Ns::Math, "rPr");
         let flag = |name: &str| {
             properties
@@ -245,7 +242,7 @@ impl Writer {
         }
     }
 
-    fn script(&mut self, element: &Element, subscript: bool, superscript: bool) {
+    fn script(&mut self, element: Element<'_>, subscript: bool, superscript: bool) {
         self.base(element);
         if subscript {
             self.put("_");
@@ -257,7 +254,7 @@ impl Writer {
         }
     }
 
-    fn pre_script(&mut self, element: &Element) {
+    fn pre_script(&mut self, element: Element<'_>) {
         self.put("{}_");
         self.group_of(element, "sub");
         self.put("^");
@@ -265,7 +262,7 @@ impl Writer {
         self.group_of(element, "e");
     }
 
-    fn fraction(&mut self, element: &Element) {
+    fn fraction(&mut self, element: Element<'_>) {
         let kind = property(element, "fPr", "type");
         match kind.as_deref() {
             Some("lin") => {
@@ -287,7 +284,7 @@ impl Writer {
         }
     }
 
-    fn radical(&mut self, element: &Element) {
+    fn radical(&mut self, element: Element<'_>) {
         self.command("sqrt");
         let hidden = element
             .child(Ns::Math, "radPr")
@@ -309,7 +306,7 @@ impl Writer {
         self.group_of(element, "e");
     }
 
-    fn nary(&mut self, element: &Element) {
+    fn nary(&mut self, element: Element<'_>) {
         let properties = element.child(Ns::Math, "naryPr");
         let hidden = |name: &str| {
             properties
@@ -334,7 +331,7 @@ impl Writer {
         self.group_of(element, "e");
     }
 
-    fn delimiters(&mut self, element: &Element) {
+    fn delimiters(&mut self, element: Element<'_>) {
         let character = |name: &str, default: &'static str| match element
             .child(Ns::Math, "dPr")
             .and_then(|properties| properties.child(Ns::Math, name))
@@ -360,7 +357,7 @@ impl Writer {
         self.put(&delimiter(close));
     }
 
-    fn matrix(&mut self, element: &Element) {
+    fn matrix(&mut self, element: Element<'_>) {
         let align_depth = self.align_depth.take();
         self.put("\\begin{matrix} ");
         let mut first_row = true;
@@ -382,7 +379,7 @@ impl Writer {
         self.align_depth = align_depth;
     }
 
-    fn equation_array(&mut self, element: &Element) {
+    fn equation_array(&mut self, element: Element<'_>) {
         let align_depth = self.align_depth.replace(self.depth);
         self.put("\\begin{aligned} ");
         let mut first = true;
@@ -402,7 +399,7 @@ impl Writer {
         self.align_depth = align_depth;
     }
 
-    fn function(&mut self, element: &Element) {
+    fn function(&mut self, element: Element<'_>) {
         if let Some(name) = element.child(Ns::Math, "fName") {
             match plain_text(name) {
                 Some(text) if FUNCTIONS.contains(&text.as_str()) => self.command(&text),
@@ -418,7 +415,7 @@ impl Writer {
         self.group_of(element, "e");
     }
 
-    fn accent(&mut self, element: &Element) {
+    fn accent(&mut self, element: Element<'_>) {
         let character = property(element, "accPr", "chr").unwrap_or_else(|| "\u{302}".to_string());
         match accent_command(&character) {
             Some(command) => {
@@ -435,7 +432,7 @@ impl Writer {
         }
     }
 
-    fn bar(&mut self, element: &Element) {
+    fn bar(&mut self, element: Element<'_>) {
         let command = match property(element, "barPr", "pos").as_deref() {
             Some("top") => "overline",
             _ => "underline",
@@ -444,7 +441,7 @@ impl Writer {
         self.group_of(element, "e");
     }
 
-    fn limit(&mut self, element: &Element, below: bool) {
+    fn limit(&mut self, element: Element<'_>, below: bool) {
         let function = element
             .child(Ns::Math, "e")
             .and_then(plain_text)
@@ -460,7 +457,7 @@ impl Writer {
         self.group_of(element, "e");
     }
 
-    fn group(&mut self, element: &Element) {
+    fn group(&mut self, element: Element<'_>) {
         let top = property(element, "groupChrPr", "pos").as_deref() == Some("top");
         let character = property(element, "groupChrPr", "chr")
             .unwrap_or_else(|| if top { "⏞" } else { "⏟" }.to_string());
@@ -484,7 +481,7 @@ impl Writer {
     }
 }
 
-fn property(element: &Element, properties: &str, name: &str) -> Option<String> {
+fn property(element: Element<'_>, properties: &str, name: &str) -> Option<String> {
     element
         .child(Ns::Math, properties)
         .and_then(|properties| properties.child(Ns::Math, name))
@@ -492,7 +489,7 @@ fn property(element: &Element, properties: &str, name: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-fn is_on(element: &Element) -> bool {
+fn is_on(element: Element<'_>) -> bool {
     !matches!(
         element.attribute(Ns::Math, "val").map(str::trim),
         Some("0" | "false" | "off")
@@ -506,13 +503,13 @@ fn is_word(text: &str) -> bool {
             .all(|character| character.is_alphabetic() || character.is_whitespace())
 }
 
-fn math_elements(element: &Element) -> impl Iterator<Item = &Element> {
+fn math_elements(element: Element<'_>) -> impl Iterator<Item = Element<'_>> {
     element
         .elements()
-        .filter(|child| !(child.ns == Ns::Math && child.name.ends_with("Pr")))
+        .filter(|child| !(child.ns() == Ns::Math && child.name().ends_with("Pr")))
 }
 
-fn is_single_atom(element: &Element) -> bool {
+fn is_single_atom(element: Element<'_>) -> bool {
     let mut content = math_elements(element);
     let (Some(only), None) = (content.next(), content.next()) else {
         return false;
@@ -535,7 +532,7 @@ fn is_single_atom(element: &Element) -> bool {
     !plain && text.trim().chars().count() == 1
 }
 
-fn plain_text(element: &Element) -> Option<String> {
+fn plain_text(element: Element<'_>) -> Option<String> {
     let mut text = String::new();
     for child in math_elements(element) {
         if !child.is(Ns::Math, "r") {

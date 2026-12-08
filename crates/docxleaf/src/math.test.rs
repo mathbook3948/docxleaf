@@ -23,7 +23,7 @@ fn runs(body: &str) -> String {
 
 fn latex(body: &str) -> String {
     let xml = format!("{OPEN}{}</m:oMath>", runs(body));
-    inline(&parse(xml.as_bytes(), &Limits::default()).unwrap())
+    inline(parse(xml.as_bytes(), &Limits::default()).unwrap().root())
 }
 
 #[test]
@@ -338,7 +338,7 @@ fn display_lines_are_joined() {
     let xml = r#"<m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:oMath><m:r><m:t>a</m:t></m:r></m:oMath><m:oMath/><m:oMath><m:r><m:t>b</m:t></m:r></m:oMath></m:oMathPara>"#;
 
     assert_eq!(
-        display(&parse(xml.as_bytes(), &Limits::default()).unwrap()),
+        display(parse(xml.as_bytes(), &Limits::default()).unwrap().root()),
         "a \\\\ b"
     );
 }
@@ -356,9 +356,9 @@ fn deep_nesting_translates_in_linear_output() {
         ..Limits::default()
     };
 
-    let root = parse(xml.as_bytes(), &limits).unwrap();
+    let tree = parse(xml.as_bytes(), &limits).unwrap();
 
-    assert!(inline(&root).len() < xml.len());
+    assert!(inline(tree.root()).len() < xml.len());
 }
 
 #[test]

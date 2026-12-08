@@ -1,20 +1,25 @@
 use super::*;
 use crate::limits::Limits;
+use crate::xml::Tree;
 
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
-fn root(body: &str) -> Element {
+fn root(body: &str) -> Tree {
     let xml = format!(r#"<w:numbering xmlns:w="{W}">{body}</w:numbering>"#);
     crate::fixture::parse_xml(xml.as_bytes(), &Limits::default()).unwrap()
 }
 
 fn styles(body: &str) -> Styles {
     let xml = format!(r#"<w:styles xmlns:w="{W}">{body}</w:styles>"#);
-    Styles::parse(&crate::fixture::parse_xml(xml.as_bytes(), &Limits::default()).unwrap())
+    Styles::parse(
+        crate::fixture::parse_xml(xml.as_bytes(), &Limits::default())
+            .unwrap()
+            .root(),
+    )
 }
 
 fn numbering(body: &str) -> Numbering {
-    Numbering::parse(&root(body), &Styles::default())
+    Numbering::parse(root(body).root(), &Styles::default())
 }
 
 fn lvl(index: u8, start: Option<u32>, format: &str, text: &str, extra: &str) -> String {
@@ -220,7 +225,7 @@ fn num_style_link_takes_levels_from_style() {
         num(1, 0, ""),
         num(2, 1, "")
     );
-    let n = Numbering::parse(&root(&body), &s);
+    let n = Numbering::parse(root(&body).root(), &s);
     let mut c = Counters::default();
     assert_eq!(c.next(&n, "2", 0), label("A)"));
     assert_eq!(c.next(&n, "1", 0), label("B)"));
@@ -236,7 +241,7 @@ fn num_style_link_cycle_gives_none() {
         r#"<w:abstractNum w:abstractNumId="0"><w:numStyleLink w:val="L"/></w:abstractNum>"#,
         num(1, 0, "")
     );
-    let n = Numbering::parse(&root(&body), &s);
+    let n = Numbering::parse(root(&body).root(), &s);
     let mut c = Counters::default();
     assert_eq!(c.next(&n, "1", 0), None);
 }

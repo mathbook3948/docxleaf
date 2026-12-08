@@ -54,11 +54,11 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
     let document = package.main_document()?;
     let styles = package
         .related_part(PartKind::Styles)?
-        .map(|part| Styles::parse(&part.root))
+        .map(|part| Styles::parse(part.root()))
         .unwrap_or_default();
     let numbering = package
         .related_part(PartKind::Numbering)?
-        .map(|part| Numbering::parse(&part.root, &styles))
+        .map(|part| Numbering::parse(part.root(), &styles))
         .unwrap_or_default();
     let footnotes = package.related_part(PartKind::Footnotes)?;
     let endnotes = package.related_part(PartKind::Endnotes)?;
@@ -67,13 +67,13 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
     let even_and_odd_headers = package
         .related_part(PartKind::Settings)?
         .and_then(|part| {
-            part.root
+            part.root()
                 .child(Ns::W, "evenAndOddHeaders")
                 .map(toggle_is_on)
         })
         .unwrap_or(false);
     let body = document
-        .root
+        .root()
         .child(Ns::W, "body")
         .ok_or_else(|| Error::new(ErrorKind::MissingPart, "the main document has no body"))?;
     let (running_parts, sections) = load_sections(package, &document, body)?;
@@ -113,7 +113,7 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
     reader.ends_sections = false;
     let mut running: Vec<Vec<Block>> = running_parts
         .iter()
-        .map(|part| reader.isolated_blocks(part, &part.root))
+        .map(|part| reader.isolated_blocks(part, part.root()))
         .collect();
     let (mut comments, map) = reader.finish_comments();
     let mut notes = reader.notes;
@@ -173,7 +173,7 @@ fn load_graphics<'p>(
 fn load_sections(
     package: &mut Package<'_>,
     document: &Part,
-    body: &Element,
+    body: Element<'_>,
 ) -> Result<(Vec<Part>, Vec<Section>), Error> {
     let mut properties = Vec::new();
     section_properties(body, &mut properties);
@@ -197,7 +197,7 @@ fn load_sections(
             ..Section::default()
         };
         for reference in section_properties.elements() {
-            let (slots, kind) = match (reference.ns, reference.name.as_str()) {
+            let (slots, kind) = match (reference.ns(), reference.name()) {
                 (Ns::W, "headerReference") => (&mut section.headers, PartKind::Header),
                 (Ns::W, "footerReference") => (&mut section.footers, PartKind::Footer),
                 _ => continue,
@@ -248,12 +248,12 @@ fn inherit(slots: Slots, previous: Slots) -> Slots {
     }
 }
 
-fn section_properties<'e>(container: &'e Element, found: &mut Vec<&'e Element>) {
+fn section_properties<'e>(container: Element<'e>, found: &mut Vec<Element<'e>>) {
     for element in container.elements() {
-        if element.ns != Ns::W {
+        if element.ns() != Ns::W {
             continue;
         }
-        match element.name.as_str() {
+        match element.name() {
             "p" => found.extend(
                 element
                     .child(Ns::W, "pPr")
@@ -304,7 +304,7 @@ fn remap_inlines(inlines: &mut Vec<Inline>, map: &[Option<usize>]) {
 struct NoteSource<'e> {
     kind: NoteKind,
     part: Option<&'e Part>,
-    by_id: HashMap<&'e str, &'e Element>,
+    by_id: HashMap<&'e str, Element<'e>>,
 }
 
 impl<'e> NoteSource<'e> {
@@ -312,7 +312,7 @@ impl<'e> NoteSource<'e> {
         let mut by_id = HashMap::new();
         for note in part
             .into_iter()
-            .flat_map(|part| part.root.elements())
+            .flat_map(|part| part.root().elements())
             .filter(|element| element.is(Ns::W, name))
         {
             if let Some(id) = note.attribute(Ns::W, "id") {
@@ -322,13 +322,13 @@ impl<'e> NoteSource<'e> {
         Self { kind, part, by_id }
     }
 
-    fn find(&self, id: &str) -> Option<(&'e Part, &'e Element)> {
+    fn find(&self, id: &str) -> Option<(&'e Part, Element<'e>)> {
         Some((self.part?, self.by_id.get(id).copied()?))
     }
 }
 
 struct CommentEntry<'e> {
-    element: &'e Element,
+    element: Element<'e>,
     order: usize,
     author: String,
     parent: Option<String>,
@@ -345,7 +345,7 @@ impl<'e> CommentSource<'e> {
         let mut extra: HashMap<&str, (Option<&str>, bool)> = HashMap::new();
         for entry in extended
             .into_iter()
-            .flat_map(|part| part.root.elements())
+            .flat_map(|part| part.root().elements())
             .filter(|element| element.is(Ns::W15, "commentEx"))
         {
             if let Some(para_id) = entry.attribute(Ns::W15, "paraId") {
@@ -355,10 +355,10 @@ impl<'e> CommentSource<'e> {
                     .or_insert((entry.attribute(Ns::W15, "paraIdParent"), resolved));
             }
         }
-        let mut found: Vec<(&str, &'e Element, Option<&str>)> = Vec::new();
+        let mut found: Vec<(&str, Element<'e>, Option<&str>)> = Vec::new();
         for comment in part
             .into_iter()
-            .flat_map(|part| part.root.elements())
+            .flat_map(|part| part.root().elements())
             .filter(|element| element.is(Ns::W, "comment"))
         {
             if let Some(id) = comment.attribute(Ns::W, "id") {
@@ -393,7 +393,7 @@ impl<'e> CommentSource<'e> {
             entries
                 .entry((*id).to_string())
                 .or_insert_with(|| CommentEntry {
-                    element,
+                    element: *element,
                     order,
                     author: element
                         .attribute(Ns::W, "author")
@@ -535,7 +535,7 @@ impl Content {
 }
 
 impl<'e> Reader<'_, 'e> {
-    fn blocks(&mut self, container: &'e Element) -> Vec<Block> {
+    fn blocks(&mut self, container: Element<'e>) -> Vec<Block> {
         let outer_drop_cap = mem::take(&mut self.drop_cap);
         let mut blocks = Vec::new();
         self.collect_blocks(container, &mut blocks);
@@ -553,7 +553,7 @@ impl<'e> Reader<'_, 'e> {
         }
     }
 
-    fn collect_blocks(&mut self, container: &'e Element, blocks: &mut Vec<Block>) {
+    fn collect_blocks(&mut self, container: Element<'e>, blocks: &mut Vec<Block>) {
         for element in container.elements() {
             if element.is(Ns::Math, "oMathPara") || element.is(Ns::Math, "oMath") {
                 let latex = math::display(element);
@@ -562,10 +562,10 @@ impl<'e> Reader<'_, 'e> {
                 }
                 continue;
             }
-            if element.ns != Ns::W {
+            if element.ns() != Ns::W {
                 continue;
             }
-            match element.name.as_str() {
+            match element.name() {
                 "p" => self.paragraph(element, blocks),
                 "tbl" => {
                     self.flush_drop_cap(blocks);
@@ -594,7 +594,7 @@ impl<'e> Reader<'_, 'e> {
         }
     }
 
-    fn paragraph(&mut self, paragraph: &'e Element, blocks: &mut Vec<Block>) {
+    fn paragraph(&mut self, paragraph: Element<'e>, blocks: &mut Vec<Block>) {
         let properties = paragraph.child(Ns::W, "pPr");
         let drop_cap = is_drop_cap(properties);
         let role = if drop_cap {
@@ -643,7 +643,7 @@ impl<'e> Reader<'_, 'e> {
         }
     }
 
-    fn role(&mut self, properties: Option<&Element>) -> Role {
+    fn role(&mut self, properties: Option<Element<'_>>) -> Role {
         let style = properties
             .and_then(|properties| properties.child(Ns::W, "pStyle"))
             .and_then(|style| style.attribute(Ns::W, "val"))
@@ -712,9 +712,9 @@ impl<'e> Reader<'_, 'e> {
         u8::try_from(self.open_lists.len().saturating_sub(1)).unwrap_or(u8::MAX)
     }
 
-    fn inlines(&mut self, parent: &'e Element, style: TextStyle, content: &mut Content) {
+    fn inlines(&mut self, parent: Element<'e>, style: TextStyle, content: &mut Content) {
         for element in parent.elements() {
-            match (element.ns, element.name.as_str()) {
+            match (element.ns(), element.name()) {
                 (Ns::W, "r") => self.run(element, style, content),
                 (Ns::W, "hyperlink") => self.hyperlink(element, style, content),
                 (Ns::W, "fldSimple") => self.simple_field(element, style, content),
@@ -736,7 +736,7 @@ impl<'e> Reader<'_, 'e> {
         }
     }
 
-    fn equation(&mut self, element: &Element, content: &mut Content) {
+    fn equation(&mut self, element: Element<'_>, content: &mut Content) {
         let display = element.is(Ns::Math, "oMathPara");
         let latex = if display {
             math::display(element)
@@ -751,7 +751,7 @@ impl<'e> Reader<'_, 'e> {
         }
     }
 
-    fn run(&mut self, run: &'e Element, inherited: TextStyle, content: &mut Content) {
+    fn run(&mut self, run: Element<'e>, inherited: TextStyle, content: &mut Content) {
         let properties = run.child(Ns::W, "rPr");
         if properties
             .and_then(|properties| properties.child(Ns::W, "vanish"))
@@ -768,7 +768,7 @@ impl<'e> Reader<'_, 'e> {
 
     fn run_part(
         &mut self,
-        element: &'e Element,
+        element: Element<'e>,
         style: TextStyle,
         symbol_font: Option<&str>,
         content: &mut Content,
@@ -777,7 +777,7 @@ impl<'e> Reader<'_, 'e> {
             content.text(&mut self.fields, &text, style);
             return;
         }
-        match (element.ns, element.name.as_str()) {
+        match (element.ns(), element.name()) {
             (Ns::W, "br") => match element.attribute(Ns::W, "type") {
                 Some("page") => content.push(&mut self.fields, Piece::PageBreak(Break::Manual)),
                 Some("column") => content.text(&mut self.fields, " ", style),
@@ -819,7 +819,7 @@ impl<'e> Reader<'_, 'e> {
         }
     }
 
-    fn run_style(&self, properties: Option<&Element>, inherited: TextStyle) -> TextStyle {
+    fn run_style(&self, properties: Option<Element<'_>>, inherited: TextStyle) -> TextStyle {
         let Some(properties) = properties else {
             return inherited;
         };
@@ -850,7 +850,7 @@ impl<'e> Reader<'_, 'e> {
         style
     }
 
-    fn hyperlink(&mut self, link: &'e Element, style: TextStyle, content: &mut Content) {
+    fn hyperlink(&mut self, link: Element<'e>, style: TextStyle, content: &mut Content) {
         let target = link
             .attribute(Ns::R, "id")
             .and_then(|id| self.part.hyperlink(id))
@@ -868,7 +868,7 @@ impl<'e> Reader<'_, 'e> {
         self.wrap_link(target, inner.pieces, content);
     }
 
-    fn simple_field(&mut self, field: &'e Element, style: TextStyle, content: &mut Content) {
+    fn simple_field(&mut self, field: Element<'e>, style: TextStyle, content: &mut Content) {
         let instruction = field.attribute(Ns::W, "instr");
         if let Some(inline) = instruction.and_then(page_field) {
             content.push(&mut self.fields, Piece::Inline(inline));
@@ -911,7 +911,7 @@ impl<'e> Reader<'_, 'e> {
         }
     }
 
-    fn field_char(&mut self, element: &Element, content: &mut Content) {
+    fn field_char(&mut self, element: Element<'_>, content: &mut Content) {
         match element.attribute(Ns::W, "fldCharType") {
             Some("begin") => self.fields.push(Field {
                 instruction: String::new(),
@@ -945,7 +945,7 @@ impl<'e> Reader<'_, 'e> {
         content.pieces.append(&mut pieces);
     }
 
-    fn note_reference(&mut self, kind: NoteKind, reference: &Element, content: &mut Content) {
+    fn note_reference(&mut self, kind: NoteKind, reference: Element<'_>, content: &mut Content) {
         let Some(id) = reference.attribute(Ns::W, "id").map(str::trim) else {
             return;
         };
@@ -977,7 +977,7 @@ impl<'e> Reader<'_, 'e> {
         content.push(&mut self.fields, Piece::Inline(Inline::NoteRef(index)));
     }
 
-    fn comment_reference(&mut self, reference: &Element, content: &mut Content) {
+    fn comment_reference(&mut self, reference: Element<'_>, content: &mut Content) {
         let Some(id) = reference.attribute(Ns::W, "id").map(str::trim) else {
             return;
         };
@@ -1061,7 +1061,7 @@ impl<'e> Reader<'_, 'e> {
         (comments, map)
     }
 
-    fn picture(&mut self, element: &'e Element, content: &mut Content) {
+    fn picture(&mut self, element: Element<'e>, content: &mut Content) {
         let images = if element.is(Ns::W, "drawing") {
             drawing_images(self.part, element)
         } else {
@@ -1088,7 +1088,7 @@ impl<'e> Reader<'_, 'e> {
         self.text_boxes(element, content);
     }
 
-    fn graphic_blocks(&mut self, drawing: &'e Element) -> Vec<Block> {
+    fn graphic_blocks(&mut self, drawing: Element<'e>) -> Vec<Block> {
         let mut found = Vec::new();
         find_graphic_data(drawing, &mut found);
         let graphics = self.graphics;
@@ -1111,14 +1111,14 @@ impl<'e> Reader<'_, 'e> {
                 continue;
             }
             blocks.extend(match kind {
-                PartKind::DiagramData => graphics::diagram_blocks(&part.root),
-                _ => graphics::chart_blocks(&part.root),
+                PartKind::DiagramData => graphics::diagram_blocks(part.root()),
+                _ => graphics::chart_blocks(part.root()),
             });
         }
         blocks
     }
 
-    fn text_boxes(&mut self, element: &'e Element, content: &mut Content) {
+    fn text_boxes(&mut self, element: Element<'e>, content: &mut Content) {
         let mut found = Vec::new();
         find_text_boxes(element, &mut found);
         for text_box in found {
@@ -1127,7 +1127,7 @@ impl<'e> Reader<'_, 'e> {
         }
     }
 
-    fn isolated_blocks(&mut self, part: &'e Part, container: &'e Element) -> Vec<Block> {
+    fn isolated_blocks(&mut self, part: &'e Part, container: Element<'e>) -> Vec<Block> {
         let outer_fields = mem::take(&mut self.fields);
         let outer_lists = mem::take(&mut self.open_lists);
         let outer_part = mem::replace(&mut self.part, part);
@@ -1140,7 +1140,7 @@ impl<'e> Reader<'_, 'e> {
         blocks
     }
 
-    fn table(&mut self, table: &'e Element) -> Table {
+    fn table(&mut self, table: Element<'e>) -> Table {
         let mut rows: Vec<Row> = Vec::new();
         let mut owners = MergeOwners::default();
         for row in wrapped(table, "tr") {
@@ -1182,7 +1182,7 @@ impl<'e> Reader<'_, 'e> {
         Table { rows }
     }
 
-    fn cell(&mut self, cell: &'e Element) -> Option<(Cell, bool)> {
+    fn cell(&mut self, cell: Element<'e>) -> Option<(Cell, bool)> {
         let properties = cell.child(Ns::W, "tcPr");
         let property = |name: &str| properties.and_then(|properties| properties.child(Ns::W, name));
         if property("hMerge").is_some_and(continues_merge) {
@@ -1294,7 +1294,7 @@ fn has_text(inlines: &[Inline]) -> bool {
 }
 
 fn direct_numbering(
-    properties: Option<&Element>,
+    properties: Option<Element<'_>>,
     inherited: Option<NumberingRef>,
 ) -> Option<NumberingRef> {
     let Some(direct) = properties.and_then(|properties| properties.child(Ns::W, "numPr")) else {
@@ -1324,7 +1324,7 @@ fn default_indent(level: u8) -> i64 {
     DEFAULT_LEVEL_INDENT.saturating_mul(i64::from(level).saturating_add(1))
 }
 
-fn starts_a_new_page(section: &Element) -> bool {
+fn starts_a_new_page(section: Element<'_>) -> bool {
     !matches!(
         section
             .child(Ns::W, "type")
@@ -1333,7 +1333,7 @@ fn starts_a_new_page(section: &Element) -> bool {
     )
 }
 
-fn continues_merge(merge: &Element) -> bool {
+fn continues_merge(merge: Element<'_>) -> bool {
     !matches!(merge.attribute(Ns::W, "val"), Some("restart"))
 }
 
@@ -1345,7 +1345,7 @@ fn empty_cell(columns: u32) -> Cell {
     }
 }
 
-fn run_text(container: &Element) -> String {
+fn run_text(container: Element<'_>) -> String {
     let mut text = String::new();
     for run in wrapped(container, "r") {
         let symbol_font = symbol_font_of(run.child(Ns::W, "rPr"));
@@ -1358,17 +1358,17 @@ fn run_text(container: &Element) -> String {
     text
 }
 
-fn symbol_font_of(properties: Option<&Element>) -> Option<String> {
+fn symbol_font_of(properties: Option<Element<'_>>) -> Option<String> {
     properties
         .and_then(font_of)
         .filter(|font| symbols::is_symbol_font(font))
 }
 
-fn character_text(element: &Element, symbol_font: Option<&str>) -> Option<String> {
-    if element.ns != Ns::W {
+fn character_text(element: Element<'_>, symbol_font: Option<&str>) -> Option<String> {
+    if element.ns() != Ns::W {
         return None;
     }
-    match element.name.as_str() {
+    match element.name() {
         "t" => {
             let text = element.text();
             Some(match symbol_font {
@@ -1383,14 +1383,14 @@ fn character_text(element: &Element, symbol_font: Option<&str>) -> Option<String
     }
 }
 
-fn is_drop_cap(properties: Option<&Element>) -> bool {
+fn is_drop_cap(properties: Option<Element<'_>>) -> bool {
     properties
         .and_then(|properties| properties.child(Ns::W, "framePr"))
         .and_then(|frame| frame.attribute(Ns::W, "dropCap"))
         .is_some_and(|kind| matches!(kind.trim(), "drop" | "margin"))
 }
 
-fn anchor_of(element: &Element) -> Option<Inline> {
+fn anchor_of(element: Element<'_>) -> Option<Inline> {
     element
         .attribute(Ns::W, "name")
         .filter(|name| is_anchor_name(name))
@@ -1404,7 +1404,7 @@ fn anchor_paragraph(anchors: Vec<Inline>) -> Block {
     })
 }
 
-fn table_anchors(table: &Element) -> Vec<Inline> {
+fn table_anchors(table: Element<'_>) -> Vec<Inline> {
     let mut anchors: Vec<Inline> = table.elements().filter_map(anchor_of).collect();
     for row in wrapped(table, "tr") {
         anchors.extend(row.elements().filter_map(anchor_of));
@@ -1412,7 +1412,7 @@ fn table_anchors(table: &Element) -> Vec<Inline> {
     anchors
 }
 
-fn wrapped<'e>(parent: &'e Element, name: &'e str) -> Vec<&'e Element> {
+fn wrapped<'e>(parent: Element<'e>, name: &'e str) -> Vec<Element<'e>> {
     let mut found = Vec::new();
     for element in parent.elements() {
         if element.is(Ns::W, name) {
@@ -1428,7 +1428,7 @@ fn wrapped<'e>(parent: &'e Element, name: &'e str) -> Vec<&'e Element> {
     found
 }
 
-fn find_graphic_data<'e>(element: &'e Element, found: &mut Vec<&'e Element>) {
+fn find_graphic_data<'e>(element: Element<'e>, found: &mut Vec<Element<'e>>) {
     for child in element.elements() {
         if child.is(Ns::A, "graphicData") {
             found.push(child);
@@ -1438,7 +1438,7 @@ fn find_graphic_data<'e>(element: &'e Element, found: &mut Vec<&'e Element>) {
     }
 }
 
-fn find_text_boxes<'e>(element: &'e Element, found: &mut Vec<&'e Element>) {
+fn find_text_boxes<'e>(element: Element<'e>, found: &mut Vec<Element<'e>>) {
     for child in element.elements() {
         if child.is(Ns::W, "txbxContent") {
             found.push(child);
@@ -1449,9 +1449,9 @@ fn find_text_boxes<'e>(element: &'e Element, found: &mut Vec<&'e Element>) {
 }
 
 fn descendant<'e>(
-    element: &'e Element,
-    matches: &impl Fn(&Element) -> bool,
-) -> Option<&'e Element> {
+    element: Element<'e>,
+    matches: &impl Fn(Element<'_>) -> bool,
+) -> Option<Element<'e>> {
     element.elements().find_map(|child| {
         if matches(child) {
             Some(child)
@@ -1466,7 +1466,7 @@ fn non_empty(text: &str) -> Option<String> {
     (!trimmed.is_empty()).then(|| trimmed.to_string())
 }
 
-fn drawing_images(part: &Part, drawing: &Element) -> Vec<Inline> {
+fn drawing_images(part: &Part, drawing: Element<'_>) -> Vec<Inline> {
     let properties = descendant(drawing, &|element| element.is(Ns::Wp, "docPr"));
     if properties.is_some_and(is_decorative) {
         return Vec::new();
@@ -1474,7 +1474,7 @@ fn drawing_images(part: &Part, drawing: &Element) -> Vec<Inline> {
     let drawing_alt = properties.and_then(alt_of).unwrap_or_default();
     let mut pictures = Vec::new();
     collect_pictures(drawing, None, &mut pictures);
-    let target = |blip: &Element| {
+    let target = |blip: Element<'_>| {
         let id = |name| blip.attribute(Ns::R, name);
         id("embed")
             .or_else(|| id("link"))
@@ -1488,22 +1488,22 @@ fn drawing_images(part: &Part, drawing: &Element) -> Vec<Inline> {
             } else {
                 drawing_alt
             };
-            image(alt, target(blip)).into_iter().collect()
+            image(alt, target(*blip)).into_iter().collect()
         }
         several => several
             .iter()
             .filter_map(|(own_alt, blip)| {
                 let alt = own_alt.clone().unwrap_or_else(|| drawing_alt.clone());
-                image(alt, target(blip))
+                image(alt, target(*blip))
             })
             .collect(),
     }
 }
 
 fn collect_pictures<'e>(
-    element: &'e Element,
+    element: Element<'e>,
     inherited: Option<&str>,
-    pictures: &mut Vec<(Option<String>, &'e Element)>,
+    pictures: &mut Vec<(Option<String>, Element<'e>)>,
 ) {
     let own = shape_properties(element);
     if own.is_some_and(is_decorative) {
@@ -1520,25 +1520,25 @@ fn collect_pictures<'e>(
     }
 }
 
-fn shape_properties(element: &Element) -> Option<&Element> {
+fn shape_properties(element: Element<'_>) -> Option<Element<'_>> {
     element.elements().find_map(|child| {
-        if child.name == "cNvPr" {
+        if child.name() == "cNvPr" {
             Some(child)
-        } else if child.name.starts_with("nv") {
-            child.elements().find(|inner| inner.name == "cNvPr")
+        } else if child.name().starts_with("nv") {
+            child.elements().find(|inner| inner.name() == "cNvPr")
         } else {
             None
         }
     })
 }
 
-fn alt_of(properties: &Element) -> Option<String> {
+fn alt_of(properties: Element<'_>) -> Option<String> {
     let attribute = |name| properties.attribute(Ns::None, name).and_then(non_empty);
     attribute("descr").or_else(|| attribute("title"))
 }
 
-fn is_decorative(properties: &Element) -> bool {
-    descendant(properties, &|element| element.name == "decorative").is_some_and(|mark| {
+fn is_decorative(properties: Element<'_>) -> bool {
+    descendant(properties, &|element| element.name() == "decorative").is_some_and(|mark| {
         matches!(
             mark.attribute(Ns::None, "val").map(str::trim),
             Some("1" | "true")
@@ -1546,11 +1546,11 @@ fn is_decorative(properties: &Element) -> bool {
     })
 }
 
-fn vml_images(part: &Part, picture: &Element) -> Vec<Inline> {
+fn vml_images(part: &Part, picture: Element<'_>) -> Vec<Inline> {
     let mut shapes = Vec::new();
     collect_vml_pictures(picture, &mut shapes);
     if shapes.is_empty() {
-        let alt = descendant(picture, &|element| element.ns == Ns::Vml)
+        let alt = descendant(picture, &|element| element.ns() == Ns::Vml)
             .and_then(|shape| shape.attribute(Ns::None, "alt"))
             .and_then(non_empty)
             .unwrap_or_default();
@@ -1570,27 +1570,27 @@ fn vml_images(part: &Part, picture: &Element) -> Vec<Inline> {
         .collect()
 }
 
-fn collect_vml_pictures<'e>(element: &'e Element, shapes: &mut Vec<(&'e Element, &'e Element)>) {
+fn collect_vml_pictures<'e>(element: Element<'e>, shapes: &mut Vec<(Element<'e>, Element<'e>)>) {
     for child in element.elements() {
         match child.child(Ns::Vml, "imagedata") {
-            Some(data) if child.ns == Ns::Vml => shapes.push((child, data)),
+            Some(data) if child.ns() == Ns::Vml => shapes.push((child, data)),
             _ => collect_vml_pictures(child, shapes),
         }
     }
 }
 
-fn text_paths(element: &Element) -> Vec<String> {
+fn text_paths(element: Element<'_>) -> Vec<String> {
     let mut texts = Vec::new();
     collect_text_paths(element, &mut texts);
     texts
 }
 
-fn collect_text_paths(element: &Element, texts: &mut Vec<String>) {
+fn collect_text_paths(element: Element<'_>, texts: &mut Vec<String>) {
     for child in element.elements() {
         if child.is(Ns::W, "txbxContent") {
             continue;
         }
-        if child.ns == Ns::Vml
+        if child.ns() == Ns::Vml
             && let Some(path) = child.child(Ns::Vml, "textpath")
         {
             texts.extend(path.attribute(Ns::None, "string").and_then(non_empty));
@@ -1603,7 +1603,7 @@ fn image(alt: String, target: Option<String>) -> Option<Inline> {
     (!alt.is_empty() || target.is_some()).then_some(Inline::Image { alt, target })
 }
 
-fn symbol(element: &Element) -> Option<char> {
+fn symbol(element: Element<'_>) -> Option<char> {
     let code = element.attribute(Ns::W, "char")?;
     let code = u32::from_str_radix(code.trim(), 16).ok()?;
     if let Some(font) = element.attribute(Ns::W, "font")

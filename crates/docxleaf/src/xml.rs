@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::collections::HashMap;
 
 use quick_xml::NsReader;
 use quick_xml::escape::resolve_predefined_entity;
@@ -87,25 +88,74 @@ impl Ns {
         }
     }
 }
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Attribute {
-    pub(crate) ns: Ns,
-    pub(crate) name: String,
-    pub(crate) value: String,
+const NONE: u32 = u32::MAX;
+
+#[derive(Clone, Copy, Debug)]
+struct ElementData {
+    ns: Ns,
+    name: u32,
+    attributes: u32,
+    attribute_count: u32,
+    first_child: u32,
+    next: u32,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Node {
-    Element(Element),
-    Text(String),
+#[derive(Clone, Copy, Debug)]
+struct TextData {
+    start: u32,
+    len: u32,
+    next: u32,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Element {
-    pub(crate) ns: Ns,
-    pub(crate) name: String,
-    pub(crate) attributes: Vec<Attribute>,
-    pub(crate) children: Vec<Node>,
+#[derive(Clone, Copy, Debug)]
+enum NodeData {
+    Element(ElementData),
+    Text(TextData),
+}
+
+impl NodeData {
+    fn set_next(&mut self, next: u32) {
+        match self {
+            Self::Element(element) => element.next = next,
+            Self::Text(text) => text.next = next,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct AttributeData {
+    ns: Ns,
+    name: u32,
+    start: u32,
+    len: u32,
+}
+
+#[derive(Debug)]
+pub(crate) struct Tree {
+    nodes: Vec<NodeData>,
+    attributes: Vec<AttributeData>,
+    text: String,
+    names: Vec<Box<str>>,
+    name_ids: HashMap<Box<str>, u32>,
+    root: usize,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Element<'t> {
+    tree: &'t Tree,
+    data: &'t ElementData,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Child<'t> {
+    Element(Element<'t>),
+    Text(&'t str),
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Children<'t> {
+    tree: &'t Tree,
+    next: u32,
 }
 
 #[derive(Debug)]
@@ -134,58 +184,253 @@ impl TreeBudget {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Chain {
+    first: u32,
+    last: u32,
+}
+
+impl Chain {
+    const EMPTY: Self = Self {
+        first: NONE,
+        last: NONE,
+    };
+}
+
+#[derive(Clone, Copy)]
+enum Kind {
+    Element(u32),
+    Alternate,
+    Choice { understood: bool },
+    Fallback,
+}
+
+struct Open {
+    kind: Kind,
+    children: Chain,
+    selected: Option<Chain>,
+    fallback: Option<Chain>,
+}
+
+impl Open {
+    fn new(kind: Kind) -> Self {
+        Self {
+            kind,
+            children: Chain::EMPTY,
+            selected: None,
+            fallback: None,
+        }
+    }
+}
+
+fn index_of(length: usize) -> Result<u32, Error> {
+    u32::try_from(length)
+        .ok()
+        .filter(|index| *index != NONE)
+        .ok_or_else(|| {
+            Error::new(
+                ErrorKind::LimitExceeded,
+                "a part holds more nodes or text than the parser can index",
+            )
+        })
+}
+
+impl Tree {
+    fn new() -> Self {
+        Self {
+            nodes: Vec::new(),
+            attributes: Vec::new(),
+            text: String::new(),
+            names: Vec::new(),
+            name_ids: HashMap::new(),
+            root: 0,
+        }
+    }
+
+    pub(crate) fn root(&self) -> Element<'_> {
+        match self.nodes.get(self.root) {
+            Some(NodeData::Element(data)) => Element { tree: self, data },
+            _ => unreachable!("a parsed tree has an element root"),
+        }
+    }
+
+    fn intern(&mut self, name: &str, budget: &mut TreeBudget) -> Result<u32, Error> {
+        if let Some(id) = self.name_ids.get(name) {
+            return Ok(*id);
+        }
+        budget.charge(
+            name.len()
+                .saturating_mul(2)
+                .saturating_add(2 * size_of::<Box<str>>())
+                .saturating_add(size_of::<u32>()),
+        )?;
+        let id = index_of(self.names.len())?;
+        self.names.push(name.into());
+        self.name_ids.insert(name.into(), id);
+        Ok(id)
+    }
+
+    fn add_value(&mut self, value: &str) -> Result<(u32, u32), Error> {
+        let start = index_of(self.text.len())?;
+        let len = index_of(value.len())?;
+        index_of(self.text.len().saturating_add(value.len()))?;
+        self.text.push_str(value);
+        Ok((start, len))
+    }
+
+    fn add_attribute(
+        &mut self,
+        ns: Ns,
+        name: &str,
+        value: &str,
+        budget: &mut TreeBudget,
+    ) -> Result<(), Error> {
+        budget.charge(size_of::<AttributeData>().saturating_add(value.len()))?;
+        let name = self.intern(name, budget)?;
+        let (start, len) = self.add_value(value)?;
+        index_of(self.attributes.len().saturating_add(1))?;
+        self.attributes.push(AttributeData {
+            ns,
+            name,
+            start,
+            len,
+        });
+        Ok(())
+    }
+
+    fn add_element(
+        &mut self,
+        ns: Ns,
+        name: &str,
+        attributes: (u32, u32),
+        budget: &mut TreeBudget,
+    ) -> Result<u32, Error> {
+        budget.charge(size_of::<NodeData>())?;
+        let name = self.intern(name, budget)?;
+        let index = index_of(self.nodes.len())?;
+        self.nodes.push(NodeData::Element(ElementData {
+            ns,
+            name,
+            attributes: attributes.0,
+            attribute_count: attributes.1,
+            first_child: NONE,
+            next: NONE,
+        }));
+        Ok(index)
+    }
+
+    fn link(&mut self, chain: &mut Chain, node: u32) {
+        match self.nodes.get_mut(chain.last as usize) {
+            Some(last) => last.set_next(node),
+            None => chain.first = node,
+        }
+        chain.last = node;
+    }
+
+    fn splice(&mut self, chain: &mut Chain, tail: Chain) {
+        if tail.first == NONE {
+            return;
+        }
+        match self.nodes.get_mut(chain.last as usize) {
+            Some(last) => {
+                last.set_next(tail.first);
+                chain.last = tail.last;
+            }
+            None => *chain = tail,
+        }
+    }
+
+    fn add_text(
+        &mut self,
+        chain: &mut Chain,
+        chunk: &str,
+        budget: &mut TreeBudget,
+    ) -> Result<(), Error> {
+        let end = self.text.len();
+        if let Some(NodeData::Text(last)) = self.nodes.get_mut(chain.last as usize)
+            && last.start as usize + last.len as usize == end
+        {
+            budget.charge(chunk.len())?;
+            let len = index_of(chunk.len().saturating_add(last.len as usize))?;
+            index_of(end.saturating_add(chunk.len()))?;
+            last.len = len;
+            self.text.push_str(chunk);
+            return Ok(());
+        }
+        budget.charge(size_of::<NodeData>().saturating_add(chunk.len()))?;
+        let (start, len) = self.add_value(chunk)?;
+        let index = index_of(self.nodes.len())?;
+        self.nodes.push(NodeData::Text(TextData {
+            start,
+            len,
+            next: NONE,
+        }));
+        self.link(chain, index);
+        Ok(())
+    }
+
+    fn first_element(&self, chain: Chain) -> Option<usize> {
+        let mut next = chain.first;
+        while let Some(node) = self.nodes.get(next as usize) {
+            match node {
+                NodeData::Element(_) => return Some(next as usize),
+                NodeData::Text(text) => next = text.next,
+            }
+        }
+        None
+    }
+}
+
 pub(crate) fn parse_within(
     bytes: &[u8],
     limits: &Limits,
     budget: &mut TreeBudget,
-) -> Result<Element, Error> {
+) -> Result<Tree, Error> {
     let text = decode(bytes)?;
     let mut reader = NsReader::from_str(&text);
+    let mut tree = Tree::new();
     let mut open: Vec<Open> = Vec::new();
+    let mut top = Chain::EMPTY;
     let mut root = None;
     loop {
         let (resolved, event) = reader.read_resolved_event().map_err(bad_xml)?;
         let ns = Ns::resolved(&resolved);
         let markup_compatibility = matches!(&resolved, ResolveResult::Bound(namespace) if namespace.0 == MARKUP_COMPATIBILITY);
-        let understood = |element: &Element| {
-            markup_compatibility
-                && element.name == "Choice"
-                && requires_understood(&reader, element)
-        };
         match event {
             Event::Start(start) => {
                 check_depth(&open, limits)?;
-                let element = start_element(&reader, ns, &start)?;
-                budget.charge(element.footprint())?;
-                let understood = understood(&element);
-                open.push(Open::new(element, markup_compatibility, understood));
+                let kind = open_kind(
+                    &reader,
+                    &mut tree,
+                    &open,
+                    &start,
+                    ns,
+                    markup_compatibility,
+                    budget,
+                )?;
+                open.push(Open::new(kind));
             }
             Event::Empty(start) => {
                 check_depth(&open, limits)?;
-                let element = start_element(&reader, ns, &start)?;
-                budget.charge(element.footprint())?;
-                let understood = understood(&element);
-                let closed = Open::new(element, markup_compatibility, understood);
-                if let Some(done) = close(&mut open, closed) {
-                    if root.is_some() {
-                        return Err(bad_xml("the part has more than one root element"));
-                    }
-                    root = Some(done);
-                }
+                let kind = open_kind(
+                    &reader,
+                    &mut tree,
+                    &open,
+                    &start,
+                    ns,
+                    markup_compatibility,
+                    budget,
+                )?;
+                close(&mut tree, &mut open, &mut top, Open::new(kind), &mut root)?;
             }
             Event::End(_) => {
                 let Some(closed) = open.pop() else {
                     return Err(bad_xml("an end tag closes no element"));
                 };
-                if let Some(done) = close(&mut open, closed) {
-                    if root.is_some() {
-                        return Err(bad_xml("the part has more than one root element"));
-                    }
-                    root = Some(done);
-                }
+                close(&mut tree, &mut open, &mut top, closed, &mut root)?;
             }
-            Event::Text(chunk) => push_text(&mut open, &chunk.xml10_content(), budget)?,
-            Event::CData(chunk) => push_text(&mut open, &chunk.xml10_content(), budget)?,
+            Event::Text(chunk) => push_text(&mut tree, &mut open, &chunk.xml10_content(), budget)?,
+            Event::CData(chunk) => push_text(&mut tree, &mut open, &chunk.xml10_content(), budget)?,
             Event::GeneralRef(reference) => {
                 let character = match reference.resolve_char_ref().map_err(bad_xml)? {
                     Some(character) => character.to_string(),
@@ -193,7 +438,7 @@ pub(crate) fn parse_within(
                         .ok_or_else(|| bad_xml("an entity reference names no predefined entity"))?
                         .to_string(),
                 };
-                push_text(&mut open, &character, budget)?;
+                push_text(&mut tree, &mut open, &character, budget)?;
             }
             Event::DocType(_) => return Err(bad_xml("a part declares a document type")),
             Event::Eof => break,
@@ -203,7 +448,77 @@ pub(crate) fn parse_within(
     if !open.is_empty() {
         return Err(bad_xml("the part ends inside an element"));
     }
-    root.ok_or_else(|| bad_xml("the part has no root element"))
+    tree.root = root.ok_or_else(|| bad_xml("the part has no root element"))?;
+    Ok(tree)
+}
+
+fn open_kind(
+    reader: &NsReader<&[u8]>,
+    tree: &mut Tree,
+    open: &[Open],
+    start: &BytesStart<'_>,
+    ns: Ns,
+    markup_compatibility: bool,
+    budget: &mut TreeBudget,
+) -> Result<Kind, Error> {
+    let in_alternate =
+        matches!(open.last(), Some(parent) if matches!(parent.kind, Kind::Alternate));
+    let local = start.local_name();
+    let name = local.as_ref();
+    if markup_compatibility && name == "AlternateContent" {
+        read_attributes(reader, start, |_, _, _| Ok(()))?;
+        return Ok(Kind::Alternate);
+    }
+    if markup_compatibility && in_alternate && name == "Choice" {
+        let mut requires = None;
+        read_attributes(reader, start, |ns, name, value| {
+            if ns == Ns::None && name == "Requires" && requires.is_none() {
+                requires = Some(value.to_string());
+            }
+            Ok(())
+        })?;
+        let understood = requires.is_some_and(|requires| requires_understood(reader, &requires));
+        return Ok(Kind::Choice { understood });
+    }
+    if markup_compatibility && in_alternate && name == "Fallback" {
+        read_attributes(reader, start, |_, _, _| Ok(()))?;
+        return Ok(Kind::Fallback);
+    }
+    let first = index_of(tree.attributes.len())?;
+    let count = read_attributes(reader, start, |ns, name, value| {
+        tree.add_attribute(ns, name, value, budget)
+    })?;
+    Ok(Kind::Element(tree.add_element(
+        ns,
+        name,
+        (first, count),
+        budget,
+    )?))
+}
+
+fn read_attributes(
+    reader: &NsReader<&[u8]>,
+    start: &BytesStart<'_>,
+    mut each: impl FnMut(Ns, &str, &str) -> Result<(), Error>,
+) -> Result<u32, Error> {
+    let mut count: u32 = 0;
+    for attribute in start.attributes() {
+        let attribute = attribute.map_err(bad_xml)?;
+        if attribute.key.0 == "xmlns" || attribute.key.0.starts_with("xmlns:") {
+            continue;
+        }
+        let (resolved, local) = reader.resolver().resolve_attribute(attribute.key);
+        let value = attribute
+            .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+            .map_err(bad_xml)?;
+        each(
+            Ns::resolved(&resolved),
+            local.as_ref(),
+            &without_control_characters(&value),
+        )?;
+        count = count.saturating_add(1);
+    }
+    Ok(count)
 }
 
 fn check_depth(open: &[Open], limits: &Limits) -> Result<(), Error> {
@@ -216,40 +531,9 @@ fn check_depth(open: &[Open], limits: &Limits) -> Result<(), Error> {
     Ok(())
 }
 
-struct Open {
-    element: Element,
-    markup_compatibility: bool,
-    understood: bool,
-    selected: Option<Vec<Node>>,
-    fallback: Option<Vec<Node>>,
-}
-
-impl Open {
-    fn new(element: Element, markup_compatibility: bool, understood: bool) -> Self {
-        Self {
-            element,
-            markup_compatibility,
-            understood,
-            selected: None,
-            fallback: None,
-        }
-    }
-
-    fn is_alternate_content(&self) -> bool {
-        self.markup_compatibility && self.element.name == "AlternateContent"
-    }
-}
-
-fn requires_understood(reader: &NsReader<&[u8]>, choice: &Element) -> bool {
-    let Some(requires) = choice
-        .attributes
-        .iter()
-        .find(|attribute| attribute.ns == Ns::None && attribute.name == "Requires")
-    else {
-        return false;
-    };
+fn requires_understood(reader: &NsReader<&[u8]>, requires: &str) -> bool {
     let mut any = false;
-    for prefix in requires.value.split_ascii_whitespace() {
+    for prefix in requires.split_ascii_whitespace() {
         any = true;
         let probe = format!("{prefix}:x");
         let (resolved, _) = reader.resolver().resolve_element(QName(&probe));
@@ -292,84 +576,74 @@ fn utf8(bytes: &[u8]) -> Result<Cow<'_, str>, Error> {
         .map_err(|_| bad_xml("a part is not UTF-8"))
 }
 
-fn start_element(
-    reader: &NsReader<&[u8]>,
-    ns: Ns,
-    start: &BytesStart<'_>,
-) -> Result<Element, Error> {
-    let mut attributes = Vec::new();
-    for attribute in start.attributes() {
-        let attribute = attribute.map_err(bad_xml)?;
-        if attribute.key.0 == "xmlns" || attribute.key.0.starts_with("xmlns:") {
-            continue;
-        }
-        let (resolved, local) = reader.resolver().resolve_attribute(attribute.key);
-        let value = attribute
-            .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-            .map_err(bad_xml)?;
-        attributes.push(Attribute {
-            ns: Ns::resolved(&resolved),
-            name: local.as_ref().to_string(),
-            value: without_control_characters(&value).into_owned(),
-        });
-    }
-    Ok(Element {
-        ns,
-        name: start.local_name().as_ref().to_string(),
-        attributes,
-        children: Vec::new(),
-    })
-}
-
-fn close(open: &mut [Open], closed: Open) -> Option<Element> {
-    let replacement = if closed.is_alternate_content() {
-        closed.selected.or(closed.fallback).unwrap_or_default()
-    } else if let Some(parent) = open
-        .last_mut()
-        .filter(|parent| parent.is_alternate_content() && closed.markup_compatibility)
-    {
-        match closed.element.name.as_str() {
-            "Choice" if closed.understood && parent.selected.is_none() => {
-                parent.selected = Some(closed.element.children);
+fn close(
+    tree: &mut Tree,
+    open: &mut [Open],
+    top: &mut Chain,
+    closed: Open,
+    root: &mut Option<usize>,
+) -> Result<(), Error> {
+    let at_top = open.is_empty();
+    let found = match closed.kind {
+        Kind::Choice { understood } => {
+            if let Some(parent) = open.last_mut()
+                && understood
+                && parent.selected.is_none()
+            {
+                parent.selected = Some(closed.children);
             }
-            "Fallback" if parent.fallback.is_none() => {
-                parent.fallback = Some(closed.element.children);
-            }
-            _ => {}
+            return Ok(());
         }
-        return None;
-    } else {
-        vec![Node::Element(closed.element)]
+        Kind::Fallback => {
+            if let Some(parent) = open.last_mut()
+                && parent.fallback.is_none()
+            {
+                parent.fallback = Some(closed.children);
+            }
+            return Ok(());
+        }
+        Kind::Element(node) => {
+            if let Some(NodeData::Element(element)) = tree.nodes.get_mut(node as usize) {
+                element.first_child = closed.children.first;
+            }
+            let chain = open
+                .last_mut()
+                .map_or(&mut *top, |parent| &mut parent.children);
+            tree.link(chain, node);
+            Some(node as usize)
+        }
+        Kind::Alternate => {
+            let replacement = closed.selected.or(closed.fallback).unwrap_or(Chain::EMPTY);
+            let chain = open
+                .last_mut()
+                .map_or(&mut *top, |parent| &mut parent.children);
+            tree.splice(chain, replacement);
+            tree.first_element(replacement)
+        }
     };
-    match open.last_mut() {
-        Some(parent) => {
-            parent.element.children.extend(replacement);
-            None
+    if at_top && let Some(found) = found {
+        if root.is_some() {
+            return Err(bad_xml("the part has more than one root element"));
         }
-        None => replacement.into_iter().find_map(|node| match node {
-            Node::Element(element) => Some(element),
-            Node::Text(_) => None,
-        }),
+        *root = Some(found);
     }
+    Ok(())
 }
 
-fn push_text(open: &mut [Open], chunk: &str, budget: &mut TreeBudget) -> Result<(), Error> {
+fn push_text(
+    tree: &mut Tree,
+    open: &mut [Open],
+    chunk: &str,
+    budget: &mut TreeBudget,
+) -> Result<(), Error> {
     let Some(parent) = open.last_mut() else {
         return Ok(());
     };
-    let chunk = without_control_characters(chunk);
-    let chunk = chunk.as_ref();
-    match parent.element.children.last_mut() {
-        Some(Node::Text(text)) => {
-            budget.charge(chunk.len())?;
-            text.push_str(chunk);
-        }
-        _ => {
-            budget.charge(size_of::<Node>().saturating_add(chunk.len()))?;
-            parent.element.children.push(Node::Text(chunk.to_string()));
-        }
+    if matches!(parent.kind, Kind::Alternate) {
+        return Ok(());
     }
-    Ok(())
+    let chunk = without_control_characters(chunk);
+    tree.add_text(&mut parent.children, &chunk, budget)
 }
 
 pub(crate) fn is_document_char(character: char) -> bool {
@@ -393,52 +667,95 @@ fn bad_xml(error: impl std::fmt::Display) -> Error {
     Error::new(ErrorKind::BadXml, format!("bad XML: {error}"))
 }
 
-impl Element {
-    fn footprint(&self) -> usize {
-        self.attributes
+impl<'t> Element<'t> {
+    pub(crate) fn ns(self) -> Ns {
+        self.data.ns
+    }
+
+    pub(crate) fn name(self) -> &'t str {
+        &self.tree.names[self.data.name as usize]
+    }
+
+    pub(crate) fn is(self, ns: Ns, name: &str) -> bool {
+        self.data.ns == ns && self.name() == name
+    }
+
+    pub(crate) fn attribute(self, ns: Ns, name: &str) -> Option<&'t str> {
+        let tree = self.tree;
+        let first = self.data.attributes as usize;
+        let end = first.saturating_add(self.data.attribute_count as usize);
+        tree.attributes[first..end]
             .iter()
-            .map(|attribute| {
-                size_of::<Attribute>()
-                    .saturating_add(attribute.name.len())
-                    .saturating_add(attribute.value.len())
-            })
-            .fold(
-                size_of::<Node>().saturating_add(self.name.len()),
-                usize::saturating_add,
-            )
+            .find(|attribute| attribute.ns == ns && *tree.names[attribute.name as usize] == *name)
+            .map(|attribute| tree.slice(attribute.start, attribute.len))
     }
 
-    pub(crate) fn is(&self, ns: Ns, name: &str) -> bool {
-        self.ns == ns && self.name == name
+    pub(crate) fn children(self) -> Children<'t> {
+        Children {
+            tree: self.tree,
+            next: self.data.first_child,
+        }
     }
 
-    pub(crate) fn attribute(&self, ns: Ns, name: &str) -> Option<&str> {
-        self.attributes
-            .iter()
-            .find(|attribute| attribute.ns == ns && attribute.name == name)
-            .map(|attribute| attribute.value.as_str())
-    }
-
-    pub(crate) fn elements(&self) -> impl Iterator<Item = &Element> {
-        self.children.iter().filter_map(|node| match node {
-            Node::Element(element) => Some(element),
-            Node::Text(_) => None,
+    pub(crate) fn elements(self) -> impl Iterator<Item = Element<'t>> {
+        self.children().filter_map(|child| match child {
+            Child::Element(element) => Some(element),
+            Child::Text(_) => None,
         })
     }
 
-    pub(crate) fn child(&self, ns: Ns, name: &str) -> Option<&Element> {
+    pub(crate) fn child(self, ns: Ns, name: &str) -> Option<Element<'t>> {
         self.elements().find(|element| element.is(ns, name))
     }
 
-    pub(crate) fn text(&self) -> String {
+    pub(crate) fn text(self) -> String {
         let mut text = String::new();
-        for node in &self.children {
-            match node {
-                Node::Text(chunk) => text.push_str(chunk),
-                Node::Element(element) => text.push_str(&element.text()),
+        for child in self.children() {
+            match child {
+                Child::Text(chunk) => text.push_str(chunk),
+                Child::Element(element) => text.push_str(&element.text()),
             }
         }
         text
+    }
+}
+
+impl Tree {
+    fn slice(&self, start: u32, len: u32) -> &str {
+        let start = start as usize;
+        &self.text[start..start + len as usize]
+    }
+}
+
+impl<'t> Iterator for Children<'t> {
+    type Item = Child<'t>;
+
+    fn next(&mut self) -> Option<Child<'t>> {
+        let tree = self.tree;
+        match tree.nodes.get(self.next as usize)? {
+            NodeData::Element(data) => {
+                self.next = data.next;
+                Some(Child::Element(Element { tree, data }))
+            }
+            NodeData::Text(text) => {
+                self.next = text.next;
+                Some(Child::Text(tree.slice(text.start, text.len)))
+            }
+        }
+    }
+}
+
+impl PartialEq for Element<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self.data, other.data)
+    }
+}
+
+impl Eq for Element<'_> {}
+
+impl std::fmt::Debug for Element<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "<{}>", self.name())
     }
 }
 

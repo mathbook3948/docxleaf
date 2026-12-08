@@ -6,6 +6,7 @@ use crate::limits::Limits;
 use crate::xml;
 use crate::xml::Element;
 use crate::xml::Ns;
+use crate::xml::Tree;
 use crate::xml::TreeBudget;
 use crate::zip::Archive;
 
@@ -22,7 +23,7 @@ pub(crate) struct Package<'a> {
 
 #[derive(Debug)]
 pub(crate) struct Part {
-    pub(crate) root: Element,
+    tree: Tree,
     folder: String,
     relationships: Vec<Relationship>,
     by_id: HashMap<String, usize>,
@@ -72,9 +73,9 @@ impl<'a> Package<'a> {
             .archive
             .read(&self.main_part)?
             .ok_or_else(|| missing(format!("the package has no {} part", self.main_part)))?;
-        let root = xml::parse_within(&bytes, &self.limits, &mut self.budget)?;
+        let tree = xml::parse_within(&bytes, &self.limits, &mut self.budget)?;
         Ok(Part::new(
-            root,
+            tree,
             directory(&self.main_part),
             self.relationships.clone(),
         ))
@@ -100,23 +101,27 @@ impl<'a> Package<'a> {
         let Some(bytes) = self.archive.read(name)? else {
             return Ok(None);
         };
-        let root = xml::parse_within(&bytes, &self.limits, &mut self.budget)?;
+        let tree = xml::parse_within(&bytes, &self.limits, &mut self.budget)?;
         let relationships = match self.archive.read(&relationships_part(name))? {
             Some(rels) => parse_relationships(&rels, &self.limits, &mut self.budget)?,
             None => Vec::new(),
         };
-        Ok(Some(Part::new(root, directory(name), relationships)))
+        Ok(Some(Part::new(tree, directory(name), relationships)))
     }
 }
 
 impl Part {
-    fn new(root: Element, folder: &str, relationships: Vec<Relationship>) -> Self {
+    pub(crate) fn root(&self) -> Element<'_> {
+        self.tree.root()
+    }
+
+    fn new(tree: Tree, folder: &str, relationships: Vec<Relationship>) -> Self {
         let mut by_id = HashMap::with_capacity(relationships.len());
         for (index, relationship) in relationships.iter().enumerate() {
             by_id.entry(relationship.id.clone()).or_insert(index);
         }
         Self {
-            root,
+            tree,
             folder: folder.to_string(),
             relationships,
             by_id,
@@ -208,7 +213,8 @@ fn parse_relationships(
     limits: &Limits,
     budget: &mut TreeBudget,
 ) -> Result<Vec<Relationship>, Error> {
-    let root = xml::parse_within(bytes, limits, budget)?;
+    let tree = xml::parse_within(bytes, limits, budget)?;
+    let root = tree.root();
     if !root.is(Ns::Rels, "Relationships") {
         return Err(Error::new(
             ErrorKind::BadXml,
@@ -229,7 +235,7 @@ fn parse_relationships(
         .collect())
 }
 
-fn attribute(element: &Element, name: &str) -> String {
+fn attribute(element: Element<'_>, name: &str) -> String {
     element
         .attribute(Ns::None, name)
         .unwrap_or_default()

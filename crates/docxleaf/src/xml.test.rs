@@ -3,16 +3,17 @@ use crate::fixture::parse_xml as parse;
 
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
-fn parse_str(text: &str) -> Result<Element, Error> {
+fn parse_str(text: &str) -> Result<Tree, Error> {
     parse(text.as_bytes(), &Limits::default())
 }
 
 #[test]
 fn resolves_any_prefix_to_its_namespace() {
-    let root = parse_str(&format!(
+    let tree = parse_str(&format!(
         r#"<x:document xmlns:x="{W}"><x:body><x:p x:rsidR="1"/></x:body></x:document>"#
     ))
     .unwrap();
+    let root = tree.root();
 
     assert!(root.is(Ns::W, "document"));
     let paragraph = root
@@ -25,20 +26,25 @@ fn resolves_any_prefix_to_its_namespace() {
 
 #[test]
 fn reads_the_strict_namespace_as_the_transitional_one() {
-    let root =
+    let tree =
         parse_str(r#"<w:p xmlns:w="http://purl.oclc.org/ooxml/wordprocessingml/main"/>"#).unwrap();
+    let root = tree.root();
 
     assert!(root.is(Ns::W, "p"));
 }
 
 #[test]
 fn unescapes_entities_and_character_references_into_one_text() {
-    let root = parse_str(&format!(
+    let tree = parse_str(&format!(
         r#"<w:t xmlns:w="{W}">a &amp; b &#x41;&#66;<![CDATA[<c>]]></w:t>"#
     ))
     .unwrap();
+    let root = tree.root();
 
-    assert_eq!(root.children, vec![Node::Text("a & b AB<c>".into())]);
+    assert_eq!(
+        root.children().collect::<Vec<_>>(),
+        vec![Child::Text("a & b AB<c>")]
+    );
 }
 
 fn alternate(body: &str) -> String {
@@ -48,7 +54,7 @@ fn alternate(body: &str) -> String {
 }
 
 fn alternate_text(body: &str) -> String {
-    parse_str(&alternate(body)).unwrap().text()
+    parse_str(&alternate(body)).unwrap().root().text()
 }
 
 #[test]
@@ -101,12 +107,13 @@ fn needs_a_prefix_declared_in_scope() {
 
 #[test]
 fn drops_alternate_content_with_no_understood_choice_and_no_fallback() {
-    let root = parse_str(&alternate(
+    let tree = parse_str(&alternate(
         r#"<mc:Choice Requires="c14"><w:t>one</w:t></mc:Choice>"#,
     ))
     .unwrap();
+    let root = tree.root();
 
-    assert!(root.children.is_empty());
+    assert!(root.children().next().is_none());
 }
 
 #[test]
@@ -124,7 +131,10 @@ fn decodes_utf16_with_a_byte_order_mark() {
     let mut bytes = vec![0xFF, 0xFE];
     bytes.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
 
-    assert_eq!(parse(&bytes, &Limits::default()).unwrap().text(), "한글");
+    assert_eq!(
+        parse(&bytes, &Limits::default()).unwrap().root().text(),
+        "한글"
+    );
 }
 
 #[test]
@@ -203,7 +213,7 @@ fn one_budget_spans_every_part_parsed_with_it() {
 fn many_small_elements_count_their_overhead_not_only_their_bytes() {
     let text = format!("<a>{}</a>", "<b/>".repeat(1_000));
     let limits = Limits {
-        max_tree_bytes: 10 * text.len() as u64,
+        max_tree_bytes: 5 * text.len() as u64,
         ..Limits::default()
     };
 
@@ -217,7 +227,8 @@ fn many_small_elements_count_their_overhead_not_only_their_bytes() {
 fn control_characters_that_xml_forbids_are_dropped_from_text_and_attributes() {
     let xml = format!("<w:t xmlns:w=\"{W}\" w:val=\"a\u{1}b\">x\u{0}y\tz</w:t>");
 
-    let root = parse_str(&xml).unwrap();
+    let tree = parse_str(&xml).unwrap();
+    let root = tree.root();
 
     assert_eq!(root.text(), "xy\tz");
     assert_eq!(root.attribute(Ns::W, "val"), Some("ab"));
@@ -225,11 +236,78 @@ fn control_characters_that_xml_forbids_are_dropped_from_text_and_attributes() {
 
 #[test]
 fn the_word_2010_and_2012_namespaces_resolve() {
-    let root = parse_str(
+    let tree = parse_str(
         r#"<a xmlns:x="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:y="http://schemas.microsoft.com/office/word/2012/wordml" x:one="1" y:two="2"/>"#,
     )
     .unwrap();
+    let root = tree.root();
 
     assert_eq!(root.attribute(Ns::W14, "one"), Some("1"));
     assert_eq!(root.attribute(Ns::W15, "two"), Some("2"));
+}
+
+#[test]
+fn a_node_stays_within_24_bytes() {
+    assert!(size_of::<NodeData>() <= 24, "{}", size_of::<NodeData>());
+    assert!(size_of::<AttributeData>() <= 16);
+}
+
+#[test]
+fn text_around_alternate_content_reads_in_order() {
+    let around = parse_str(&format!(
+        r#"<w:t xmlns:w="{W}" xmlns:mc="{MARKUP_COMPATIBILITY}" xmlns:c14="http://schemas.microsoft.com/office/drawing/2010/compatibility">a<mc:AlternateContent><mc:Choice Requires="c14">dropped</mc:Choice></mc:AlternateContent>b<mc:AlternateContent><mc:Fallback>c</mc:Fallback></mc:AlternateContent>d</w:t>"#
+    ))
+    .unwrap();
+
+    assert_eq!(around.root().text(), "abcd");
+}
+
+#[test]
+fn alternate_content_may_be_the_root_element() {
+    let tree = parse_str(&format!(
+        r#"<mc:AlternateContent xmlns:mc="{MARKUP_COMPATIBILITY}" xmlns:w="{W}"><mc:Fallback><w:p/></mc:Fallback></mc:AlternateContent>"#
+    ))
+    .unwrap();
+
+    assert!(tree.root().is(Ns::W, "p"));
+}
+
+#[test]
+fn many_sibling_alternate_contents_resolve_each_once() {
+    let one = r#"<mc:AlternateContent><mc:Choice Requires="wps"><w:t>y</w:t></mc:Choice><mc:Fallback><w:t>n</w:t></mc:Fallback></mc:AlternateContent>"#;
+    let xml = format!(
+        r#"<w:r xmlns:w="{W}" xmlns:mc="{MARKUP_COMPATIBILITY}" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">{}</w:r>"#,
+        one.repeat(20_000)
+    );
+
+    assert_eq!(parse_str(&xml).unwrap().root().text(), "y".repeat(20_000));
+}
+
+#[test]
+fn nested_alternate_contents_reach_the_depth_limit_not_beyond() {
+    let limits = Limits {
+        max_depth: 50,
+        ..Limits::default()
+    };
+    let mut body = String::from("<w:t>x</w:t>");
+    for _ in 0..200 {
+        body = format!(
+            r#"<mc:AlternateContent><mc:Choice Requires="wps">{body}</mc:Choice></mc:AlternateContent>"#
+        );
+    }
+
+    let error = parse(alternate(&body).as_bytes(), &limits).unwrap_err();
+
+    assert_eq!(error.kind(), ErrorKind::LimitExceeded);
+}
+
+#[test]
+fn a_wide_element_lists_its_children_in_linear_steps() {
+    let text = format!("<a>{}</a>", "<b/>t".repeat(50_000));
+    let tree = parse_str(&text).unwrap();
+    let root = tree.root();
+
+    assert_eq!(root.elements().count(), 50_000);
+    assert_eq!(root.children().count(), 100_000);
+    assert_eq!(root.text().len(), 50_000);
 }
