@@ -1,0 +1,8 @@
+{
+  "name": "docxleaf-bench",
+  "private": true,
+  "description": "Pinned comparison tools for the docxleaf benchmark",
+  "dependencies": {
+    "mammoth": "1.13.1"
+  }
+}
