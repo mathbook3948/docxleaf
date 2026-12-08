@@ -9,6 +9,10 @@ Reads DOCX files into Markdown, in pure Rust.
 
 docxleaf is a light parser for programs that need what a Word document says and how it is organized, such as a search index or a language model tool. It turns a `.docx` into CommonMark with GitHub tables and footnotes, keeps the structure Word shows, and does nothing else: no rendering, no editing, no office library underneath. It is one function call, two small dependencies (`quick-xml` and `miniz_oxide`), and no unsafe code.
 
+```sh
+cargo add docxleaf
+```
+
 ```rust
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let bytes = std::fs::read("report.docx")?;
@@ -17,7 +21,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-To try it on a file, run `cargo run --example to_markdown -- report.docx`.
+To try it on a file from a clone of this repository, run `cargo run --example to_markdown -- report.docx`. docxleaf needs Rust 1.100 or newer.
 
 ## What it reads
 
@@ -96,6 +100,10 @@ Converting the same generated files to Markdown on one machine, in one process a
 | 200 tables | 121 ms, 39 MiB | 13 x slower, 735 MiB | 112 x slower, 391 MiB |
 
 The full results, the machine, and the method are in [bench/results.md](https://github.com/mathbook3948/docxleaf/blob/main/bench/results.md) and [bench/README.md](https://github.com/mathbook3948/docxleaf/blob/main/bench/README.md). Rerun them with `python3 bench/run.py`. The tools keep different things, so this compares cost, not output quality.
+
+## Contributing
+
+Bug reports with a DOCX file that reads wrong are the most useful help. See [CONTRIBUTING.md](https://github.com/mathbook3948/docxleaf/blob/main/.github/CONTRIBUTING.md) for how to build and test, and report a file that crashes, hangs, or exhausts memory privately as [SECURITY.md](https://github.com/mathbook3948/docxleaf/blob/main/.github/SECURITY.md) explains. Changes are listed in [CHANGELOG.md](https://github.com/mathbook3948/docxleaf/blob/main/CHANGELOG.md).
 
 ## License
 
