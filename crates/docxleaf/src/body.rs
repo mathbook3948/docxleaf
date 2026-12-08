@@ -402,7 +402,7 @@ struct Reader<'r, 'e> {
     referenced_comments: Vec<ReferencedComment>,
     comment_index: HashMap<String, usize>,
     fields: Vec<Field>,
-    list_indents: Vec<i64>,
+    list_indents: Vec<(i64, u8)>,
     ends_sections: bool,
 }
 
@@ -528,7 +528,7 @@ impl<'e> Reader<'_, 'e> {
                     .or_else(|| self.numbering.indent(&reference.num_id, reference.level))
                     .unwrap_or_else(|| default_indent(reference.level));
                 Role::ListItem {
-                    depth: self.list_depth(indent),
+                    depth: self.list_depth((indent, reference.level)),
                     marker,
                 }
             }
@@ -539,7 +539,7 @@ impl<'e> Reader<'_, 'e> {
         }
     }
 
-    fn list_depth(&mut self, indent: i64) -> u8 {
+    fn list_depth(&mut self, indent: (i64, u8)) -> u8 {
         while self.list_indents.last().is_some_and(|open| *open > indent) {
             self.list_indents.pop();
         }

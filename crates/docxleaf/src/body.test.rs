@@ -1511,3 +1511,19 @@ fn a_symbol_for_a_control_character_shows_nothing() {
 
     assert_eq!(markdown(body), "a\tb\n");
 }
+
+#[test]
+fn list_depth_follows_the_level_when_indentation_is_the_same() {
+    let numbering = r#"<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:pPr><w:ind w:start="0" w:hanging="0"/></w:pPr></w:lvl><w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/><w:lvlText w:val="%2)"/><w:pPr><w:ind w:start="0" w:hanging="0"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>"#;
+    let body = [
+        numbered(1, 0, "first"),
+        numbered(1, 1, "sub"),
+        numbered(1, 0, "second"),
+    ]
+    .concat();
+
+    assert_eq!(
+        markdown_with(&body, &[("numbering", numbering)]),
+        "1. first\n   - a) sub\n2. second\n"
+    );
+}

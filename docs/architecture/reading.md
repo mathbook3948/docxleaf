@@ -17,7 +17,7 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A heading that is also numbered stays a heading.
 - A numbered paragraph is a list item whose marker is the label Word computes from the numbering definitions, counted per abstract numbering definition.
 - A decimal label of the form `N.` becomes a Markdown ordered item, a bullet becomes `-`, and any other label is written as text after `-`.
-- A list item's depth follows its left indentation relative to the list items before it, since Word nests lists with separate single-level definitions as often as with levels.
+- A list item's depth follows its left indentation relative to the list items before it, since Word nests lists with separate single-level definitions as often as with levels, and its numbering level when the indentation is the same, as other writers leave it.
 - Deleted text, text hidden with `vanish`, and field instructions are left out, and inserted text and field results are read.
 - A `PAGE`, `NUMPAGES`, or `SECTIONPAGES` field shows its page's number, the page count of the Markdown, or the page count of its section instead of the result Word saved.
 - A page number restarts where a section sets a start and otherwise follows the page before, and `PAGE` uses its section's number format unless its own `\*` format switch names another.
