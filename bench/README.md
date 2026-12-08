@@ -86,7 +86,7 @@ The first 19 features are the ones docxleaf was built for. The rest were added a
 - From the pandoc manual and the mammoth.js README on tables, the cell lists and paragraphs feature. The pandoc manual says the cells of grid tables may hold arbitrary block elements and the cells of pipe tables cannot, and the mammoth.js README lists tables and lists without saying how they combine.
 - From the pandoc manual and ECMA-376, the equations feature. The pandoc manual describes the TeX math forms, such as `tex_math_dollars`, that the output is checked for, and ECMA-376 defines Office Math, `m:oMath` with `m:f` and `m:sSup`. The mammoth.js README lists no equation support.
 - From ECMA-376 and Word's behavior, because neither tool names them: a heading set only by an outline level, `w:sym` characters, and a table header row.
-- Added features that docxleaf leaves out on purpose are kept and shown. It writes small caps as plain text, because Markdown has no syntax for them, so that feature fails. Underline as `<u>`, a nested table as inline HTML, and an embedded picture with `Options::embed_images(true)` pass.
+- Added features that Markdown has no syntax for are kept and shown. Docxleaf passes small caps as a `font-variant` span, underline as `<u>`, and a nested table as inline HTML, and an embedded picture with `Options::embed_images(true)`.
 - The set is still a map and not a ranking. Other tools advertise more than is here, such as style maps in mammoth.js and citations in pandoc, and a feature that cannot be checked objectively from output alone was left out.
 
 ### The embedded image invocation

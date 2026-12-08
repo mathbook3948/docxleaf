@@ -12,7 +12,7 @@
 
 Tool versions:
 
-- docxleaf 0.0.1
+- docxleaf 0.0.1, and for the quality tables the commit that adds small caps, scored with `--quality-only` after the full run. Only docxleaf's small caps result changed.
 - mammoth.js 1.13.1
 - markitdown 0.1.10
 - pandoc 3.8.2
@@ -115,7 +115,7 @@ Each tool's Markdown is parsed with markdown-it-py (CommonMark with tables, stri
 | underline | mammoth.js README | pass | fail (1/2) | pass | pass | fail (1/2) | fail (1/2) | fail (1/2) |
 | superscript | mammoth.js README | pass | fail (1/2) | fail (1/2) | pass | fail (1/2) | fail (1/2) | fail (1/2) |
 | subscript | mammoth.js README | pass | fail (1/2) | fail (1/2) | pass | fail (1/2) | fail (1/2) | fail (1/2) |
-| small caps | pandoc manual | fail (1/2) | fail (1/2) | fail (1/2) | pass | fail (1/2) | fail (1/2) | fail (1/2) |
+| small caps | pandoc manual | pass | fail (1/2) | fail (1/2) | pass | fail (1/2) | fail (1/2) | fail (1/2) |
 | line breaks | mammoth.js README | pass | pass | fail (1/2) | pass | fail (1/2) | fail (1/2) | pass |
 | heading from outline level | ECMA-376 | pass | fail (1/2) | fail (1/2) | fail (1/2) | fail (1/2) | fail (1/2) | fail (1/2) |
 | symbol characters | ECMA-376 | pass | pass | pass | pass | fail | fail | fail (1/2) |
@@ -126,8 +126,8 @@ Each tool's Markdown is parsed with markdown-it-py (CommonMark with tables, stri
 | highlight | mammoth.js README, pandoc manual | pass | fail | fail | pass | fail | fail | fail |
 | equations | pandoc manual, ECMA-376 | pass | fail | fail | pass | fail | fail | pass |
 | **Docxleaf's own list** | | **19 of 19** | **12 of 19** | **11 of 19** | **14 of 19** | **2 of 19** | **9 of 19** | **11 of 19** |
-| **Other tools' lists and the specification** | | **15 of 16** | **5 of 16** | **6 of 16** | **15 of 16** | **0 of 16** | **1 of 16** | **6 of 16** |
-| **All features** | | **34 of 35** | **17 of 35** | **17 of 35** | **29 of 35** | **2 of 35** | **10 of 35** | **17 of 35** |
+| **Other tools' lists and the specification** | | **16 of 16** | **5 of 16** | **6 of 16** | **15 of 16** | **0 of 16** | **1 of 16** | **6 of 16** |
+| **All features** | | **35 of 35** | **17 of 35** | **17 of 35** | **29 of 35** | **2 of 35** | **10 of 35** | **17 of 35** |
 
 ### Every check
 
@@ -187,7 +187,7 @@ Each tool's Markdown is parsed with markdown-it-py (CommonMark with tables, stri
 | superscript | text kept | pass | pass | pass | pass | pass | pass | pass |
 | subscript | phrase is subscript | pass | fail | fail | pass | fail | fail | fail |
 | subscript | text kept | pass | pass | pass | pass | pass | pass | pass |
-| small caps | phrase is in small caps | fail | fail | fail | pass | fail | fail | fail |
+| small caps | phrase is in small caps | pass | fail | fail | pass | fail | fail | fail |
 | small caps | text kept | pass | pass | pass | pass | pass | pass | pass |
 | line breaks | both lines are kept | pass | pass | pass | pass | pass | pass | pass |
 | line breaks | the lines are separate | pass | pass | fail | pass | fail | fail | pass |

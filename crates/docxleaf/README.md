@@ -137,7 +137,7 @@ The first 19 features are the ones docxleaf was built for. The other 16 come fro
 | underline | mammoth.js | pass | fail (1/2) | pass | pass | fail (1/2) | fail (1/2) | fail (1/2) |
 | superscript | mammoth.js | pass | fail (1/2) | fail (1/2) | pass | fail (1/2) | fail (1/2) | fail (1/2) |
 | subscript | mammoth.js | pass | fail (1/2) | fail (1/2) | pass | fail (1/2) | fail (1/2) | fail (1/2) |
-| small caps | pandoc | fail (1/2) | fail (1/2) | fail (1/2) | pass | fail (1/2) | fail (1/2) | fail (1/2) |
+| small caps | pandoc | pass | fail (1/2) | fail (1/2) | pass | fail (1/2) | fail (1/2) | fail (1/2) |
 | line breaks | mammoth.js | pass | pass | fail (1/2) | pass | fail (1/2) | fail (1/2) | pass |
 | heading from outline level | ECMA-376 | pass | fail (1/2) | fail (1/2) | fail (1/2) | fail (1/2) | fail (1/2) | fail (1/2) |
 | symbol characters | ECMA-376 | pass | pass | pass | pass | fail | fail | fail (1/2) |
@@ -148,10 +148,10 @@ The first 19 features are the ones docxleaf was built for. The other 16 come fro
 | highlight | both | pass | fail | fail | pass | fail | fail | fail |
 | equations | pandoc, ECMA-376 | pass | fail | fail | pass | fail | fail | pass |
 | **First 19, docxleaf's own list** |  | **19 of 19** | **12 of 19** | **11 of 19** | **14 of 19** | **2 of 19** | **9 of 19** | **11 of 19** |
-| **Added 16, from other tools' lists and the specification** |  | **15 of 16** | **5 of 16** | **6 of 16** | **15 of 16** | **0 of 16** | **1 of 16** | **6 of 16** |
-| **All features** |  | **34 of 35** | **17 of 35** | **17 of 35** | **29 of 35** | **2 of 35** | **10 of 35** | **17 of 35** |
+| **Added 16, from other tools' lists and the specification** |  | **16 of 16** | **5 of 16** | **6 of 16** | **15 of 16** | **0 of 16** | **1 of 16** | **6 of 16** |
+| **All features** |  | **35 of 35** | **17 of 35** | **17 of 35** | **29 of 35** | **2 of 35** | **10 of 35** | **17 of 35** |
 
-Docxleaf fails one feature, small caps, which it writes as plain text because Markdown has no syntax for them. Underline, a nested table and the embedded image pass, the last with `Options::embed_images(true)` and not by default. Of the added features pandoc fails only the heading set by an outline level, and mammoth.js Markdown fails eleven, several of which its HTML output keeps.
+Docxleaf passes every feature. Small caps, underline, and a nested table pass as inline HTML, and the embedded image passes with `Options::embed_images(true)` and not by default. Of the added features pandoc fails only the heading set by an outline level, and mammoth.js Markdown fails eleven, several of which its HTML output keeps.
 
 The python-docx column is a plain-text reader written for the benchmark, not a converter. docling writes heading level n as level n + 1, so its heading row fails on level alone. The set was started by the docxleaf authors, so read it as a map of which features each tool handles, not as a ranking. Every check and the Markdown each tool wrote are in the results.
 
