@@ -973,7 +973,7 @@ fn cell_text(cell: &Cell) -> String {
                     inline_text(&paragraph.inlines, context, false)
                 }
             },
-            Block::Table(table) => nested_table_text(table),
+            Block::Table(table) => nested_table_html(table),
             Block::Math(latex) => math_atom(latex, true),
             Block::PageBreak
             | Block::ManualPageBreak
@@ -988,14 +988,36 @@ fn cell_text(cell: &Cell) -> String {
     parts.join("<br>")
 }
 
-fn nested_table_text(table: &Table) -> String {
-    Grid::of(table)
-        .rows
-        .iter()
-        .filter(|row| !row.is_empty())
-        .map(|row| row.join(" / "))
-        .collect::<Vec<_>>()
-        .join("<br>")
+fn nested_table_html(table: &Table) -> String {
+    let mut html = String::from("<table>");
+    let mut has_text = false;
+    for (index, row) in table.rows.iter().enumerate() {
+        let tag = if index == 0 { "th" } else { "td" };
+        let rows_left = table.rows.len().saturating_sub(index);
+        html.push_str("<tr>");
+        for cell in &row.cells {
+            let text = cell_text(cell);
+            has_text |= !text.is_empty();
+            html.push('<');
+            html.push_str(tag);
+            let columns = span(cell);
+            if columns > 1 {
+                html.push_str(&format!(" colspan=\"{columns}\""));
+            }
+            let rows = row_span(cell).min(rows_left);
+            if rows > 1 {
+                html.push_str(&format!(" rowspan=\"{rows}\""));
+            }
+            html.push('>');
+            html.push_str(&text);
+            html.push_str("</");
+            html.push_str(tag);
+            html.push('>');
+        }
+        html.push_str("</tr>");
+    }
+    html.push_str("</table>");
+    if has_text { html } else { String::new() }
 }
 
 fn render_definitions(document: &Document, heading_shift: u8) -> String {

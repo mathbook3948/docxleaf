@@ -6,6 +6,7 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ### Added
 
+- A table nested in a table cell keeps its structure as single-line inline HTML (`<table><tr><td>`), with merges as `colspan` and `rowspan`, instead of lines joined with `/` and `<br>`.
 - Underlined text renders as HTML `<u>`, except in hyperlinks, which already show as links.
 - Odd-page and even-page section breaks insert the blank page that reaches the right page number, and page numbers show the chapter from `chapStyle` and `chapSep`, as in `2-3`.
 - An `upload` example that reads a file within tighter `Limits` and explains each `ErrorKind`.

@@ -80,6 +80,10 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A table's first row is the Markdown header row.
 - The model keeps a table as a grid of cells with spans, like HTML `rowspan` and `colspan`, and a cell that continues a vertical merge is not a cell of its row.
 - Markdown shows a cell once in its first column, leaves the other columns it spans empty, and repeats it in the first column of each further row it spans only when it is a label of one line, at most 64 characters, and no nested table.
+- A table inside a table cell is single-line inline HTML in the outer cell, `<table><tr><td>` with `<th>` for its first row, as the first row of a Markdown table is its header.
+- A nested cell keeps its merges as `colspan` and `rowspan`, joins its paragraphs with `<br>`, and escapes its text and pipes as the outer cell does.
+- A table nested deeper renders the same way inside its cell, each cell once, within the nesting depth that `Limits` allows.
+- A nested table with no text renders nothing, and a top-level table is always a Markdown table.
 - Markdown keeps only grid columns where some cell starts, folds cells past 64 columns into the last column, and ends each body row at its last cell, so every byte of a table's output traces back to a cell in its XML.
 - Headers and footers appear on every page the way Word shows them, the header between `<!-- header -->` and `<!-- /header -->` after the page marker and the footer between `<!-- footer -->` and `<!-- /footer -->` at the end of the page.
 - A page uses the headers and footers of the section its first block is in, where a section without a header or footer of a kind inherits it from the section before.

@@ -2678,3 +2678,16 @@ fn underlined_text_inside_a_table_cell_keeps_its_pipes_escaped() {
 
     assert_eq!(underlined(&body), "| <u>a\\|b</u> |\n| --- |\n");
 }
+
+#[test]
+fn a_table_in_a_cell_with_merges_reads_as_inline_html() {
+    let inner = r#"<w:tbl><w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>head</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:vMerge w:val="restart"/></w:tcPr><w:p><w:r><w:t>a</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>b|c</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p/></w:tc><w:tc><w:p><w:r><w:t>d</w:t></w:r></w:p><w:p><w:r><w:t>e</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>"#;
+    let body = format!(
+        "<w:tbl><w:tr><w:tc><w:p><w:r><w:t>outer</w:t></w:r></w:p>{inner}</w:tc></w:tr></w:tbl>"
+    );
+
+    assert_eq!(
+        markdown(&body),
+        "| outer<br><table><tr><th colspan=\"2\">head</th></tr><tr><td rowspan=\"2\">a</td><td>b\\|c</td></tr><tr><td>d<br>e</td></tr></table> |\n| --- |\n"
+    );
+}
