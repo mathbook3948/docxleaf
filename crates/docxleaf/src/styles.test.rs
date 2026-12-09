@@ -29,15 +29,33 @@ fn heading_from_name_is_case_insensitive() {
         paragraph_style("B", "  Heading 3 ", ""),
         paragraph_style("C", "Title", ""),
     ));
-    assert_eq!(s.paragraph("A").heading, Some(Role::Heading(2)));
-    assert_eq!(s.paragraph("B").heading, Some(Role::Heading(3)));
+    assert_eq!(
+        s.paragraph("A").heading,
+        Some(Role::Heading {
+            level: 2,
+            label: None
+        })
+    );
+    assert_eq!(
+        s.paragraph("B").heading,
+        Some(Role::Heading {
+            level: 3,
+            label: None
+        })
+    );
     assert_eq!(s.paragraph("C").heading, Some(Role::Title));
 }
 
 #[test]
 fn heading_level_is_capped_at_six() {
     let s = styles(&paragraph_style("H9", "heading 9", ""));
-    assert_eq!(s.paragraph("H9").heading, Some(Role::Heading(6)));
+    assert_eq!(
+        s.paragraph("H9").heading,
+        Some(Role::Heading {
+            level: 6,
+            label: None
+        })
+    );
 }
 
 #[test]
@@ -47,7 +65,13 @@ fn heading_from_outline_level() {
         "Custom",
         r#"<w:pPr><w:outlineLvl w:val="2"/></w:pPr>"#,
     ));
-    assert_eq!(s.paragraph("X").heading, Some(Role::Heading(3)));
+    assert_eq!(
+        s.paragraph("X").heading,
+        Some(Role::Heading {
+            level: 3,
+            label: None
+        })
+    );
 }
 
 #[test]
@@ -57,7 +81,13 @@ fn name_wins_over_outline_level() {
         "heading 1",
         r#"<w:pPr><w:outlineLvl w:val="4"/></w:pPr>"#,
     ));
-    assert_eq!(s.paragraph("X").heading, Some(Role::Heading(1)));
+    assert_eq!(
+        s.paragraph("X").heading,
+        Some(Role::Heading {
+            level: 1,
+            label: None
+        })
+    );
 }
 
 #[test]
@@ -67,7 +97,13 @@ fn heading_inherited_through_based_on() {
         paragraph_style("Base", "heading 2", ""),
         paragraph_style("Child", "Child", r#"<w:basedOn w:val="Base"/>"#),
     ));
-    assert_eq!(s.paragraph("Child").heading, Some(Role::Heading(2)));
+    assert_eq!(
+        s.paragraph("Child").heading,
+        Some(Role::Heading {
+            level: 2,
+            label: None
+        })
+    );
 }
 
 #[test]
@@ -116,7 +152,8 @@ fn numbering_inherited_with_level() {
         s.paragraph("Child").numbering,
         Some(NumberingRef {
             num_id: "7".to_string(),
-            level: 1
+            level: 1,
+            direct: false
         })
     );
 }
@@ -201,7 +238,13 @@ fn duplicate_style_ids_first_wins() {
         paragraph_style("A", "heading 1", ""),
         paragraph_style("A", "heading 2", ""),
     ));
-    assert_eq!(s.paragraph("A").heading, Some(Role::Heading(1)));
+    assert_eq!(
+        s.paragraph("A").heading,
+        Some(Role::Heading {
+            level: 1,
+            label: None
+        })
+    );
 }
 
 #[test]

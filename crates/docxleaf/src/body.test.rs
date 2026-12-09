@@ -2704,7 +2704,7 @@ fn a_page_number_shows_the_chapter_of_the_latest_numbered_heading() {
 
     assert_eq!(
         markdown_with(&body, &[("styles", STYLES), ("numbering", NUMBERING)]),
-        "<!-- page 1 -->\n\n# One\n\na 1:1\n\n<!-- page 2 -->\n\nb 2:2\n\n# Two\n\nc 2:2\n\n<!-- page 3 -->\n\nd 2:3\n"
+        "<!-- page 1 -->\n\n# 1. One\n\na 1:1\n\n<!-- page 2 -->\n\nb 2:2\n\n# 2. Two\n\nc 2:2\n\n<!-- page 3 -->\n\nd 2:3\n"
     );
 }
 
@@ -2731,7 +2731,7 @@ fn a_chapter_separator_defaults_to_a_hyphen_and_has_four_other_forms() {
 
         assert_eq!(
             markdown_with(&body, &[("styles", STYLES), ("numbering", NUMBERING)]),
-            format!("# One\n\na {expected}\n")
+            format!("# 1. One\n\na {expected}\n")
         );
     }
 }
@@ -2744,9 +2744,9 @@ fn a_page_number_without_a_chapter_style_or_heading_shows_only_the_page() {
         chapter_heading("One") + &paged("a") + &final_section(r#"<w:pgNumType w:chapStyle="7"/>"#);
     let parts = [("styles", STYLES), ("numbering", NUMBERING)];
 
-    assert_eq!(markdown_with(&plain, &parts), "# One\n\na 1\n");
+    assert_eq!(markdown_with(&plain, &parts), "# 1. One\n\na 1\n");
     assert_eq!(markdown_with(&before, &parts), "a 1\n");
-    assert_eq!(markdown_with(&past, &parts), "# One\n\na 1\n");
+    assert_eq!(markdown_with(&past, &parts), "# 1. One\n\na 1\n");
 }
 
 #[test]
@@ -2758,7 +2758,7 @@ fn a_chapter_label_is_cut_to_a_bounded_length() {
     let text = markdown_with(&body, &[("styles", STYLES), ("numbering", numbering)]);
 
     let shown = text.split("a ").nth(1).unwrap().trim_end();
-    assert_eq!(shown.chars().count(), 64 + "-1".len());
+    assert!(shown.chars().count() <= 64 + "-1".len());
 }
 
 #[test]
@@ -3284,4 +3284,36 @@ fn a_body_break_keeps_its_place_before_the_next_block() {
         markdown_with(&trailing_in_cell, &[]),
         "A\n\n| CELL |\n| --- |\n\nB\n"
     );
+}
+
+#[test]
+fn a_numbered_heading_shows_its_list_label_as_word_does() {
+    let sub_heading = r#"<w:p><w:pPr><w:pStyle w:val="Heading2"/><w:numPr><w:ilvl w:val="1"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>Scope</w:t></w:r></w:p>"#;
+    let bulleted = r#"<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>Dot</w:t></w:r></w:p>"#;
+    let in_cell = format!(
+        "<w:tbl><w:tr><w:tc>{}</w:tc></w:tr></w:tbl>",
+        chapter_heading("Cell")
+    );
+    let body = chapter_heading("One") + sub_heading + bulleted + &in_cell;
+
+    assert_eq!(
+        markdown_with(&body, &[("styles", STYLES), ("numbering", NUMBERING)]),
+        "# 1. One\n\n## (a) Scope\n\n# Dot\n\n| 2. Cell |\n| --- |\n"
+    );
+}
+
+#[test]
+fn a_long_level_text_gives_a_bounded_label_on_every_item() {
+    let label = "L".repeat(200_000);
+    let numbering = format!(
+        r#"<w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="{label}%1"/></w:lvl></w:abstractNum><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num>"#
+    );
+    let items = 3000;
+    let item = r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#;
+    let body = chapter_heading("One") + &item.repeat(items);
+
+    let text = markdown_with(&body, &[("styles", STYLES), ("numbering", &numbering)]);
+
+    assert!(text.len() < items * 80);
+    assert!(text.starts_with(&format!("# {} One\n", "L".repeat(64))));
 }

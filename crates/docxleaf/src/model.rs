@@ -116,7 +116,12 @@ pub(crate) enum Role {
     /// A line of code, from a code or preformatted style.
     Code,
     /// A heading of level 1 to 6, from `Heading 1` down.
-    Heading(u8),
+    Heading {
+        /// The level, 1 for the top.
+        level: u8,
+        /// The list label Word shows before it, such as `2.` or `Article I`.
+        label: Option<String>,
+    },
     /// An item of a list, at a depth that counts from 0.
     ListItem {
         /// The nesting depth, 0 for the outermost list.

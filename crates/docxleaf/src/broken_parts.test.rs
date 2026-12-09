@@ -123,19 +123,40 @@ fn a_styles_part_in_a_foreign_namespace_reads_as_absent() {
 }
 
 #[test]
-fn a_numbering_part_cut_reads_the_paragraphs_without_labels() {
+fn a_numbering_part_cut_or_absent_numbers_with_words_default_list() {
     let numbering = format!(
         "{}<w:abstractNum w:abstractNumId=\"0\"><w:lvl w:il",
         start("w:numbering")
     );
-    let body = r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>item</w:t></w:r></w:p>"#;
-    let bytes = package(
-        body,
-        &rels(&relationship("rId2", "numbering", "numbering.xml")),
-        &[("word/numbering.xml", &numbering)],
+    let styles = format!(
+        r#"{}<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr></w:style></w:styles>"#,
+        start("w:styles")
     );
+    let item = |text: &str, level: u8| {
+        format!(
+            r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="{level}"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>"#
+        )
+    };
+    let body = styled_paragraph("Heading1", "heading one")
+        + &item("item one", 0)
+        + &item("deeper", 1)
+        + &item("item two", 0)
+        + &styled_paragraph("Heading1", "heading two")
+        + &item("item three", 0);
+    let styles_rel = relationship("rId3", "styles", "styles.xml");
+    let cut = package(
+        &body,
+        &rels(&(relationship("rId2", "numbering", "numbering.xml") + &styles_rel)),
+        &[
+            ("word/numbering.xml", &numbering),
+            ("word/styles.xml", &styles),
+        ],
+    );
+    let absent = package(&body, &rels(&styles_rel), &[("word/styles.xml", &styles)]);
+    let expected = "# 1. heading one\n\n1. item one\n   1. deeper\n2. item two\n\n# 3. heading two\n\n4. item three\n";
 
-    assert_eq!(to_markdown(&bytes).unwrap(), "item\n");
+    assert_eq!(to_markdown(&cut).unwrap(), expected);
+    assert_eq!(to_markdown(&absent).unwrap(), expected);
 }
 
 #[test]

@@ -42,9 +42,10 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A paragraph is a heading when its own outline level, its style's name `heading N`, or the outline level of its style chain says so, and levels past six become six.
 - A paragraph in the `Title` style is the document title, kept apart from headings in the model.
 - In Markdown the title is `#`, and when a document has a title every heading moves one level down, so one document has one heading hierarchy.
-- A heading that is also numbered stays a heading.
+- A heading that is also numbered stays a heading and shows its list label before its text, as Word shows it, and a bullet is not shown.
 - A numbered paragraph is a list item whose marker is the label Word computes from the numbering definitions, counted per abstract numbering definition.
 - A decimal label of the form `N.` becomes a Markdown ordered item, a bullet becomes `-`, and any other label is written as text after `-`.
+- A level text and the label it gives are each cut to 64 characters, so a label costs bounded work and output on every paragraph that shows it, and how Word shows a longer level text is not measured.
 - A list item's depth follows its left indentation relative to the list items before it, since Word nests lists with separate single-level definitions as often as with levels, and its numbering level when the indentation is the same within the same list definition, as other writers leave it.
 - Ruby text, such as furigana, renders as HTML `<ruby>` with its reading in `<rt>`, and ruby without a reading is its base text.
 - The base and reading of ruby take the text, tabs, hyphens, and symbols of their runs, read as in any run.
@@ -117,7 +118,7 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - The blank page belongs to the previous section, continuing its numbering and counting in its section page count, and a restart applies only to the first real page of the new section.
 - A section that sets `chapStyle` to a heading level from one to six shows its `PAGE` fields as the chapter, the separator, and the page number, where `chapSep` picks a hyphen, period, colon, em dash, or en dash and anything else is a hyphen.
 - The chapter of a page is the list label of the first numbered heading of that level on the page, or of the latest one before the page, and a page with none shows only its number.
-- A chapter label drops its trailing periods and is cut to 64 characters, so page numbers stay bounded.
+- A chapter label drops its trailing periods.
 - Only `PAGE` fields show the chapter, and a heading past level six counts as level six.
 - A table's first row is the Markdown header row.
 - The model keeps a table as a grid of cells with spans, like HTML `rowspan` and `colspan`, and a cell that continues a vertical merge is not a cell of its row.
@@ -147,9 +148,11 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - The styles part and every relationships part keep the entries that closed before a syntax error, as each is a list of independent entries, as Word keeps the styles and relationships before a cut.
 - A style or relationship cut by the error is dropped with the entry it was in.
 - Numbering, settings, comments, comment extensions, notes, headers, footers, charts, diagrams, and the content types are all or nothing, as their entries depend on one another or Word shows no sign of keeping a prefix.
+- With more than one `officeDocument` relationship in the package relationships, the main part is the target of the last, as a fresh Word reads it on its first open.
 - A relationships part is read by local names, so its root and entries count in any namespace or none, and an entry without `Id`, `Type`, and `Target` is skipped.
 - A damaged `[Content_Types].xml` reads as absent, no Word evidence covers this case, and the only effect is that a picture's media type comes from its file extension.
-- A numbering part that is absent or damaged gives no labels, where Word numbers its paragraphs with a default list of its own.
+- A numbering part that is absent or damaged numbers paragraphs with Word's default list, one decimal list of nine levels each showing only its own number, such as `2.`, indented half an inch per level.
+- In that default list, every paragraph numbered through its style shares one plain instance and every paragraph numbered directly shares another that restarts at its first paragraph, and both count on one counter, as Word numbers them (the docx4j `broken-part` probes).
 - A damaged part costs no more than reading it whole, and `Limits` still bound what it parsed.
 - A diagram or chart renders after the paragraph that holds its drawing, and the drawing's image is still produced.
 - A diagram or chart part renders at the first drawing that uses it, and later drawings of the same part add only their image.

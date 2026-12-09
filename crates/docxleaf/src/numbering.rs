@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 
 use crate::model::Marker;
+use crate::styles::NumberingRef;
 use crate::styles::Styles;
 use crate::styles::toggle_is_on;
 use crate::xml::Element;
@@ -10,6 +11,11 @@ use crate::xml::Ns;
 const LEVELS: usize = 9;
 const MAX_LINK_STEPS: usize = 16;
 const MAX_LETTER_REPEAT: u32 = 26;
+const MAX_LABEL_CHARS: usize = 64;
+const DEFAULT_LEVEL_INDENT: i64 = 720;
+const WORD_DEFAULT: &str = "word default";
+const STYLE_INSTANCE: &str = "style";
+const DIRECT_INSTANCE: &str = "direct";
 const GANADA: [char; 14] = [
     '가', '나', '다', '라', '마', '바', '사', '아', '자', '차', '카', '타', '파', '하',
 ];
@@ -21,6 +27,7 @@ const CHOSUNG: [char; 14] = [
 pub(crate) struct Numbering {
     abstracts: HashMap<String, AbstractNum>,
     nums: HashMap<String, Num>,
+    word_default: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -83,7 +90,11 @@ impl Level {
                 .and_then(|value| value.trim().parse().ok())
                 .unwrap_or(0),
             format: value_of(element, "numFmt").unwrap_or("decimal").to_string(),
-            text: value_of(element, "lvlText").unwrap_or_default().to_string(),
+            text: value_of(element, "lvlText")
+                .unwrap_or_default()
+                .chars()
+                .take(MAX_LABEL_CHARS)
+                .collect(),
             restart: value_of(element, "lvlRestart").and_then(|value| value.trim().parse().ok()),
             legal: element.child(Ns::W, "isLgl").is_some_and(toggle_is_on),
             indent: element.properties("pPr").child("ind").and_then(left_indent),
@@ -165,7 +176,75 @@ impl Numbering {
                 abstract_num.source = source;
             }
         }
-        Self { abstracts, nums }
+        Self {
+            abstracts,
+            nums,
+            word_default: false,
+        }
+    }
+
+    pub(crate) fn word_default() -> Self {
+        let levels = std::array::from_fn(|index| {
+            let position = index.saturating_add(1);
+            Some(Level {
+                start: 1,
+                format: "decimal".to_string(),
+                text: format!("%{position}."),
+                restart: None,
+                legal: false,
+                indent: i64::try_from(position)
+                    .ok()
+                    .map(|position| position.saturating_mul(DEFAULT_LEVEL_INDENT)),
+            })
+        });
+        let list = AbstractNum {
+            levels,
+            style_link: None,
+            source: WORD_DEFAULT.to_string(),
+        };
+        let restarting = (0..LEVELS)
+            .map(|index| LevelOverride {
+                index,
+                start: Some(1),
+                level: None,
+            })
+            .collect();
+        let nums = HashMap::from([
+            (
+                STYLE_INSTANCE.to_string(),
+                Num {
+                    abstract_id: WORD_DEFAULT.to_string(),
+                    overrides: Vec::new(),
+                },
+            ),
+            (
+                DIRECT_INSTANCE.to_string(),
+                Num {
+                    abstract_id: WORD_DEFAULT.to_string(),
+                    overrides: restarting,
+                },
+            ),
+        ]);
+        Self {
+            abstracts: HashMap::from([(WORD_DEFAULT.to_string(), list)]),
+            nums,
+            word_default: true,
+        }
+    }
+
+    pub(crate) fn instance(&self, reference: NumberingRef) -> NumberingRef {
+        if !self.word_default {
+            return reference;
+        }
+        let num_id = if reference.direct {
+            DIRECT_INSTANCE
+        } else {
+            STYLE_INSTANCE
+        };
+        NumberingRef {
+            num_id: num_id.to_string(),
+            ..reference
+        }
     }
 
     pub(crate) fn list_of(&self, num_id: &str) -> Option<&str> {
@@ -298,7 +377,8 @@ impl Counters {
             };
             Some(format_number(format, number))
         });
-        let label = label.trim();
+        let label: String = label.trim().chars().take(MAX_LABEL_CHARS).collect();
+        let label = label.trim_end();
         (!label.is_empty()).then(|| Marker::Label(label.to_string()))
     }
 }

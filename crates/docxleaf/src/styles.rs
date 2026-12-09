@@ -55,6 +55,7 @@ pub(crate) struct ParagraphFacts {
 pub(crate) struct NumberingRef {
     pub(crate) num_id: String,
     pub(crate) level: u8,
+    pub(crate) direct: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -167,7 +168,7 @@ impl Toggles {
 pub(crate) fn conveys_look(role: &Role) -> bool {
     matches!(
         role,
-        Role::Heading(_) | Role::Title | Role::Quote | Role::Code
+        Role::Heading { .. } | Role::Title | Role::Quote | Role::Code
     )
 }
 
@@ -226,9 +227,10 @@ impl StyleDef {
             return Some(Some(role));
         }
         match self.outline_level? {
-            level @ 0..=8 => Some(Some(Role::Heading(
-                u8::try_from(level.saturating_add(1).min(6)).ok()?,
-            ))),
+            level @ 0..=8 => Some(Some(Role::Heading {
+                level: u8::try_from(level.saturating_add(1).min(6)).ok()?,
+                label: None,
+            })),
             9 => Some(None),
             _ => None,
         }
@@ -406,9 +408,10 @@ fn heading_of_name(name: &str) -> Option<Role> {
     }
     let number = lowered.strip_prefix("heading")?.trim_start();
     let level: u8 = number.parse().ok()?;
-    (1..=9)
-        .contains(&level)
-        .then_some(Role::Heading(level.min(6)))
+    (1..=9).contains(&level).then_some(Role::Heading {
+        level: level.min(6),
+        label: None,
+    })
 }
 
 impl Styles {
@@ -507,6 +510,7 @@ impl Styles {
                 (num_id != "0").then(|| NumberingRef {
                     num_id: num_id.to_string(),
                     level: def.num_level.unwrap_or(0),
+                    direct: false,
                 })
             });
         let named = |test: fn(&str) -> bool| {

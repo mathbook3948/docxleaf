@@ -733,17 +733,21 @@ fn render_paragraph(paragraph: &Paragraph, lists: &mut Layout) -> Option<(String
             raw_text(&paragraph.inlines, &mut raw);
             Some((raw, Kind::Code))
         }
-        Role::Title | Role::Heading(_) => {
+        Role::Title | Role::Heading { .. } => {
             let context = Context {
                 mode: Mode::Heading,
                 indent: 0,
             };
-            let text = inline_text(&paragraph.inlines, context, false);
+            let text = labelled(
+                &paragraph.role,
+                inline_text(&paragraph.inlines, context, false),
+                false,
+            );
             if text.is_empty() {
                 return None;
             }
             let level = match paragraph.role {
-                Role::Heading(level) => level.saturating_add(lists.heading_shift),
+                Role::Heading { level, .. } => level.saturating_add(lists.heading_shift),
                 _ => 1,
             };
             let hashes = "#".repeat(usize::from(level.clamp(1, 6)));
@@ -768,6 +772,15 @@ fn render_paragraph(paragraph: &Paragraph, lists: &mut Layout) -> Option<(String
             lists.open.push((*depth, width));
             Some((format!("{indent}{prefix}{text}"), Kind::List))
         }
+    }
+}
+
+fn labelled(role: &Role, text: String, in_table: bool) -> String {
+    match role {
+        Role::Heading {
+            label: Some(label), ..
+        } if !text.is_empty() => format!("{} {text}", escape(label, in_table, false)),
+        _ => text,
     }
 }
 
@@ -1001,9 +1014,11 @@ fn cell_text(cell: &Cell) -> String {
                         .collect::<Vec<_>>()
                         .join("<br>")
                 }
-                Role::Body | Role::Quote | Role::Title | Role::Heading(_) => {
-                    inline_text(&paragraph.inlines, context, false)
-                }
+                Role::Body | Role::Quote | Role::Title | Role::Heading { .. } => labelled(
+                    &paragraph.role,
+                    inline_text(&paragraph.inlines, context, false),
+                    true,
+                ),
             },
             Block::Table(table) => nested_table_html(table),
             Block::Math(latex) => math_atom(latex, true),
