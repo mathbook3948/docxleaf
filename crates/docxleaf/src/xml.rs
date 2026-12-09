@@ -14,6 +14,7 @@ use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::limits::Limits;
 
+use self::placement::NameFacts;
 use self::placement::Placement;
 
 mod placement;
@@ -148,6 +149,7 @@ pub(crate) struct Tree {
     name_text: String,
     name_spans: Vec<(u32, u32)>,
     name_next: Vec<u32>,
+    name_facts: Vec<NameFacts>,
     name_ids: HashMap<u64, u32>,
     name_hasher: RandomState,
     root: usize,
@@ -263,6 +265,7 @@ impl Tree {
             name_text: String::new(),
             name_spans: Vec::new(),
             name_next: Vec::new(),
+            name_facts: Vec::new(),
             name_ids: HashMap::new(),
             name_hasher: RandomState::new(),
             root: 0,
@@ -316,6 +319,7 @@ impl Tree {
         self.name_text.push_str(name);
         self.name_spans.push((start, len));
         self.name_next.push(first.unwrap_or(NONE));
+        self.name_facts.push(NameFacts::of(name));
         self.name_ids.insert(hash, id);
         Ok(id)
     }
@@ -667,7 +671,12 @@ fn placed(tree: &Tree, open: &[Open], kind: Kind) -> Open {
     let placement = match kind {
         Kind::Element(node) => match tree.nodes.get(node as usize) {
             Some(NodeData::Element(element)) => {
-                Placement::of(element.ns, tree.name_of(element.name), parent, open.len())
+                let facts = tree
+                    .name_facts
+                    .get(element.name as usize)
+                    .copied()
+                    .unwrap_or_default();
+                Placement::of(element.ns, facts, parent, open.len())
             }
             _ => Placement::default(),
         },
@@ -962,7 +971,11 @@ impl<'t> Element<'t> {
     }
 
     pub(crate) fn properties(self, container: &'static str) -> Properties<'t> {
-        let mut entries = Entries::Inline([self; INLINE_PROPERTIES], 0);
+        let blank = Entry {
+            name: "",
+            element: self,
+        };
+        let mut entries = Entries::Inline([blank; INLINE_PROPERTIES], 0);
         for holder in self
             .elements()
             .filter(|element| element.is(Ns::W, container))
@@ -986,15 +999,25 @@ impl<'t> Element<'t> {
     }
 }
 
-const INLINE_PROPERTIES: usize = 8;
+const INLINE_PROPERTIES: usize = 6;
+
+#[derive(Clone, Copy)]
+struct Entry<'t> {
+    name: &'t str,
+    element: Element<'t>,
+}
 
 enum Entries<'t> {
-    Inline([Element<'t>; INLINE_PROPERTIES], usize),
-    Heap(Vec<Element<'t>>),
+    Inline([Entry<'t>; INLINE_PROPERTIES], usize),
+    Heap(Vec<Entry<'t>>),
 }
 
 impl<'t> Entries<'t> {
     fn push(&mut self, element: Element<'t>) {
+        let element = Entry {
+            name: element.name(),
+            element,
+        };
         match self {
             Entries::Inline(items, len) if *len < INLINE_PROPERTIES => {
                 items[*len] = element;
@@ -1009,7 +1032,7 @@ impl<'t> Entries<'t> {
         }
     }
 
-    fn as_slice(&self) -> &[Element<'t>] {
+    fn as_slice(&self) -> &[Entry<'t>] {
         match self {
             Entries::Inline(items, len) => &items[..*len],
             Entries::Heap(all) => all,
@@ -1026,8 +1049,8 @@ impl<'t> Properties<'t> {
         self.entries
             .as_slice()
             .iter()
-            .copied()
-            .filter(move |entry| entry.name() == name)
+            .filter(move |entry| entry.name == name)
+            .map(|entry| entry.element)
     }
 
     pub(crate) fn child(&self, name: &str) -> Option<Element<'t>> {
@@ -1035,8 +1058,8 @@ impl<'t> Properties<'t> {
             .as_slice()
             .iter()
             .rev()
-            .find(|entry| entry.name() == name)
-            .copied()
+            .find(|entry| entry.name == name)
+            .map(|entry| entry.element)
     }
 }
 

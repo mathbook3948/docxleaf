@@ -25,6 +25,35 @@ const NOTE_ROOTS: [&str; 2] = ["footnotes", "endnotes"];
 
 const PROPERTY_HOLDERS: [&str; 3] = ["pPr", "sectPr", "pPrChange"];
 
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct NameFacts {
+    schema: bool,
+    host: bool,
+    tracked: bool,
+    note: bool,
+    note_root: bool,
+    holder: bool,
+    properties: bool,
+    paragraph: bool,
+    section: bool,
+}
+
+impl NameFacts {
+    pub(super) fn of(name: &str) -> Self {
+        Self {
+            schema: SCHEMA_NAMES.binary_search(&name).is_ok(),
+            host: HOSTS.contains(&name),
+            tracked: TRACKED.contains(&name),
+            note: NOTES.contains(&name),
+            note_root: NOTE_ROOTS.contains(&name),
+            holder: PROPERTY_HOLDERS.contains(&name),
+            properties: name == "pPr",
+            paragraph: name == "p",
+            section: name == "sectPr",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 pub(super) struct Placement {
     hosted: bool,
@@ -45,12 +74,12 @@ impl Placement {
         })
     }
 
-    pub(super) fn of(ns: Ns, name: &str, parent: Option<&Self>, depth: usize) -> Self {
+    pub(super) fn of(ns: Ns, facts: NameFacts, parent: Option<&Self>, depth: usize) -> Self {
         let parent = parent.copied().unwrap_or_default();
         if ns != Ns::W {
             return Self::default();
         }
-        if !is_schema_name(name) {
+        if !facts.schema {
             return Self {
                 hosted: parent.hosted,
                 dissolves: parent.hosted,
@@ -58,29 +87,23 @@ impl Placement {
                 ..Self::default()
             };
         }
-        let host = HOSTS.contains(&name)
-            || (TRACKED.contains(&name) && parent.hosted)
-            || (NOTES.contains(&name) && parent.notes);
-        let lift = if name == "pPr" && parent.paragraph {
+        let host = facts.host || (facts.tracked && parent.hosted) || (facts.note && parent.notes);
+        let lift = if facts.properties && parent.paragraph {
             Some(depth)
-        } else if PROPERTY_HOLDERS.contains(&name) {
+        } else if facts.holder {
             parent.lift
         } else {
             None
         };
         Self {
             hosted: host,
-            notes: NOTE_ROOTS.contains(&name),
-            paragraph: name == "p",
-            section: name == "sectPr",
+            notes: facts.note_root,
+            paragraph: facts.paragraph,
+            section: facts.section,
             lift,
             ..Self::default()
         }
     }
-}
-
-fn is_schema_name(name: &str) -> bool {
-    SCHEMA_NAMES.binary_search(&name).is_ok()
 }
 
 const SCHEMA_NAMES: [&str; 614] = [
