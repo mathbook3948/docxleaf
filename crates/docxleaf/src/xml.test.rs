@@ -327,6 +327,37 @@ fn a_name_is_stored_once_and_found_again() {
 }
 
 #[test]
+fn names_that_differ_only_in_length_or_past_eight_bytes_stay_apart() {
+    let limits = Limits::default();
+    let mut budget = TreeBudget::new(&limits);
+    let mut tree = Tree::new();
+    let names = [
+        "ab",
+        "ab\u{0}",
+        "",
+        "\u{0}",
+        "paragraphStyle",
+        "paragraphStylf",
+        "paragraphStyleX",
+        "abcdefgh",
+        "abcdefgh\u{0}",
+    ];
+    let ids: Vec<u32> = names
+        .iter()
+        .map(|name| tree.intern(name, &mut budget).unwrap())
+        .collect();
+
+    for (name, id) in names.iter().zip(&ids) {
+        assert_eq!(tree.intern(name, &mut budget).unwrap(), *id);
+        assert_eq!(tree.name_of(*id), *name);
+    }
+    let mut unique = ids.clone();
+    unique.sort_unstable();
+    unique.dedup();
+    assert_eq!(unique.len(), names.len());
+}
+
+#[test]
 fn a_prefix_keeps_the_children_that_closed_before_the_error() {
     let text = r#"<a><b>1</b><c><d>cut"#;
     let limits = Limits::default();

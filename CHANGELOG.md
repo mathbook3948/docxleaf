@@ -4,6 +4,10 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ## Unreleased
 
+### Changed
+
+- Reading and rendering run about 7 to 9 percent fewer instructions on large documents. Text pieces in a paragraph or cell are no longer copied before rendering, and element and attribute names are hashed with a cheaper seeded hash.
+
 ### Fixed
 
 - Text that starts with a long number followed by many periods no longer takes time that grows with the square of its length when it is escaped.

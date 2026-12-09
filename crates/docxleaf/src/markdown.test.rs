@@ -232,6 +232,22 @@ fn literal_newlines_in_text_are_line_breaks() {
 }
 
 #[test]
+fn line_endings_at_the_edges_of_a_text_and_in_a_row_each_break_once() {
+    assert_eq!(
+        render_inlines(vec![plain("a\n\r\nb\r\rc"), plain("\r\nd")]),
+        "a\\\n\\\nb\\\n\\\nc\\\nd\n"
+    );
+}
+
+#[test]
+fn texts_in_one_style_join_before_their_edges_are_trimmed() {
+    assert_eq!(
+        render_inlines(vec![plain("  a"), plain(" b "), plain("c  ")]),
+        "a b c\n"
+    );
+}
+
+#[test]
 fn leading_and_trailing_line_breaks_are_dropped() {
     let inlines = vec![
         Inline::LineBreak,
