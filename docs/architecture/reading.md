@@ -9,6 +9,7 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 ## Decisions
 
 - The reader is a pipeline of a ZIP reader, an XML reader that builds a small tree with resolved namespaces, a package reader that follows relationships, style and numbering resolvers, a body reader that builds an internal document model, and a Markdown renderer.
+- Element and attribute names are interned with a folded multiply hash keyed by a random seed per tree instead of SipHash, since a file cannot aim at secret keys and a colliding name only lengthens a chain that still compares the stored text.
 - The strict and transitional namespaces of ECMA-376 read the same.
 - Of alternate content, the first choice whose required namespaces are all understood is read.
 - The namespaces understood are those of WordprocessingML, DrawingML, Office Math, relationships, and the Word extensions that Word lists as ignorable in its own saves, `w14`, `w15`, `w16se`, `w16cid`, `w16`, `w16cex`, `w16sdtdh`, `w16du`, `w16sdtfl`, and `wp14`.
