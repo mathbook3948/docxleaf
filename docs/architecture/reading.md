@@ -148,8 +148,10 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A chart without series renders only its title.
 - A property that a file repeats in one `pPr` or `rPr` takes its last occurrence, so `<w:b/><w:b w:val="0"/>` is not bold and a repeated `vanish` hides or shows the run by its last copy.
 - Several `pPr` or `rPr` in one paragraph, run, or style apply as one properties element in order, each property taking its last statement, and `numPr` and `rFonts` merge their `numId`, `ilvl`, and font attributes the same way.
+- Style definitions and `docDefaults` follow the same repeated-property rule by analogy, since they share the schema types `CT_RPr` and `CT_PPr`, without direct Word evidence.
 - Every `sdtContent` of one control reads in order as one content, at block, row, cell, and run level.
 - Several `txbxContent` in one VML text box read last to first, and several in one `wps:txbx` read only the last.
+- The order of `txbxContent` applies only to siblings under one parent, so shapes in a group read in document order.
 
 ## Open
 

@@ -656,6 +656,60 @@ fn a_drawingml_text_box_keeps_only_its_last_content() {
     assert_eq!(markdown(&body), "second\n");
 }
 
+fn box_of(text: &str) -> String {
+    format!("<w:txbxContent>{}</w:txbxContent>", p(text))
+}
+
+const THREE_BOXES: [&str; 3] = ["BOX_A", "BOX_B", "BOX_C"];
+
+#[test]
+fn shapes_in_a_drawingml_group_read_in_document_order() {
+    let shapes: String = THREE_BOXES
+        .iter()
+        .map(|text| format!("<wps:wsp><wps:txbx>{}</wps:txbx></wps:wsp>", box_of(text)))
+        .collect();
+    let body = run_of(&drawing(
+        "inline",
+        "",
+        &format!(
+            r#"<a:graphic><a:graphicData><wpg:wgp xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">{shapes}</wpg:wgp></a:graphicData></a:graphic>"#
+        ),
+    ));
+
+    assert_eq!(markdown(&body), "BOX\\_A\n\nBOX\\_B\n\nBOX\\_C\n");
+}
+
+fn vml_group(shapes: &str) -> String {
+    format!("<v:group>{shapes}</v:group>")
+}
+
+fn vml_shapes() -> String {
+    THREE_BOXES
+        .iter()
+        .map(|text| format!("<v:rect><v:textbox>{}</v:textbox></v:rect>", box_of(text)))
+        .collect()
+}
+
+#[test]
+fn shapes_in_a_vml_group_read_in_document_order() {
+    let body = run_of(&format!(
+        "<w:pict {VML_NS}>{}</w:pict>",
+        vml_group(&vml_shapes())
+    ));
+
+    assert_eq!(markdown(&body), "BOX\\_A\n\nBOX\\_B\n\nBOX\\_C\n");
+}
+
+#[test]
+fn shapes_in_nested_vml_groups_read_in_document_order() {
+    let body = run_of(&format!(
+        "<w:pict {VML_NS}>{}</w:pict>",
+        vml_group(&vml_group(&vml_shapes()))
+    ));
+
+    assert_eq!(markdown(&body), "BOX\\_A\n\nBOX\\_B\n\nBOX\\_C\n");
+}
+
 #[test]
 fn an_image_keeps_its_place_in_the_paragraph_text() {
     let body = format!(

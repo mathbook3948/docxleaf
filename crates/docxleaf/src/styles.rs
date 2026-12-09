@@ -87,7 +87,7 @@ pub(crate) fn toggle_is_on(element: Element<'_>) -> bool {
 }
 
 impl RunDef {
-    fn read(run: Properties<'_>) -> Self {
+    fn read(run: &Properties<'_>) -> Self {
         let single = run.child("strike").map(toggle_is_on);
         let double = run.child("dstrike").map(toggle_is_on);
         Self {
@@ -220,7 +220,7 @@ impl StyleDef {
             def.num_id = numbering("numId").map(|value| value.trim().to_string());
             def.num_level = numbering("ilvl").and_then(|value| value.trim().parse().ok());
         }
-        def.run = RunDef::read(style.properties("rPr"));
+        def.run = RunDef::read(&style.properties("rPr"));
         def
     }
 
@@ -256,20 +256,23 @@ pub(crate) fn vertical_of(value: Option<&str>) -> Vertical {
     }
 }
 
-pub(crate) fn font_of(properties: Properties<'_>) -> Option<String> {
-    let attribute = |name: &str| {
-        properties
-            .all("rFonts")
-            .filter_map(|fonts| fonts.attribute(Ns::W, name))
-            .last()
-    };
-    if attribute("asciiTheme").is_some() {
+pub(crate) fn font_of(properties: &Properties<'_>) -> Option<String> {
+    let mut ascii_theme = None;
+    let mut ascii = None;
+    let mut h_ansi_theme = None;
+    let mut h_ansi = None;
+    for fonts in properties.all("rFonts") {
+        ascii_theme = fonts.attribute(Ns::W, "asciiTheme").or(ascii_theme);
+        ascii = fonts.attribute(Ns::W, "ascii").or(ascii);
+        h_ansi_theme = fonts.attribute(Ns::W, "hAnsiTheme").or(h_ansi_theme);
+        h_ansi = fonts.attribute(Ns::W, "hAnsi").or(h_ansi);
+    }
+    if ascii_theme.is_some() {
         return None;
     }
-    let ascii = attribute("ascii");
-    let themed = attribute("hAnsiTheme").is_some();
+    let themed = h_ansi_theme.is_some();
     ascii
-        .or_else(|| (!themed).then(|| attribute("hAnsi")).flatten())
+        .or_else(|| (!themed).then_some(h_ansi).flatten())
         .map(str::trim)
         .filter(|font| !font.is_empty())
         .map(str::to_string)
@@ -387,7 +390,7 @@ impl Styles {
         let defaults = root
             .child(Ns::W, "docDefaults")
             .and_then(|defaults| defaults.child(Ns::W, "rPrDefault"))
-            .map(|default| RunDef::read(default.properties("rPr")))
+            .map(|default| RunDef::read(&default.properties("rPr")))
             .unwrap_or_default();
         let mut styles = Self {
             by_id,

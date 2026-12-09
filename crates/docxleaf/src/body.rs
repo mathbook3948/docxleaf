@@ -637,11 +637,11 @@ impl<'e> Reader<'_, 'e> {
 
     fn paragraph(&mut self, paragraph: Element<'e>, blocks: &mut Vec<Block>) {
         let properties = paragraph.properties("pPr");
-        let drop_cap = is_drop_cap(properties);
+        let drop_cap = is_drop_cap(&properties);
         let role = if drop_cap {
             Role::Body
         } else {
-            self.role(properties)
+            self.role(&properties)
         };
         if properties
             .child("pageBreakBefore")
@@ -651,7 +651,7 @@ impl<'e> Reader<'_, 'e> {
         }
 
         let mut content = Content::default();
-        let base = self.paragraph_run(paragraph_style_id(properties), &role);
+        let base = self.paragraph_run(paragraph_style_id(&properties), &role);
         self.inlines(paragraph, base, &mut content);
         self.flush_fields(&mut content);
         if drop_cap {
@@ -681,7 +681,7 @@ impl<'e> Reader<'_, 'e> {
         }
     }
 
-    fn role(&mut self, properties: Properties<'_>) -> Role {
+    fn role(&mut self, properties: &Properties<'_>) -> Role {
         self.chapter = None;
         let style = paragraph_style_id(properties)
             .map(|id| self.paragraph_facts(id))
@@ -801,8 +801,8 @@ impl<'e> Reader<'_, 'e> {
         if properties.child("vanish").is_some_and(toggle_is_on) {
             return;
         }
-        let style = self.run_style(properties, &inherited);
-        let symbol_font = symbol_font_of(properties);
+        let style = self.run_style(&properties, &inherited);
+        let symbol_font = symbol_font_of(&properties);
         for element in run.elements() {
             self.run_part(element, style, symbol_font.as_deref(), content);
         }
@@ -896,7 +896,7 @@ impl<'e> Reader<'_, 'e> {
         resolved
     }
 
-    fn run_style(&mut self, properties: Properties<'_>, inherited: &RunBase) -> TextStyle {
+    fn run_style(&mut self, properties: &Properties<'_>, inherited: &RunBase) -> TextStyle {
         let id = properties
             .child("rStyle")
             .and_then(|style| style.attribute(Ns::W, "val"));
@@ -1412,7 +1412,7 @@ fn has_text(inlines: &[Inline]) -> bool {
 }
 
 fn direct_numbering(
-    properties: Properties<'_>,
+    properties: &Properties<'_>,
     inherited: Option<NumberingRef>,
 ) -> Option<NumberingRef> {
     if properties.child("numPr").is_none() {
@@ -1494,7 +1494,7 @@ fn empty_cell(columns: u32) -> Cell {
 fn run_text(container: Element<'_>) -> String {
     let mut text = String::new();
     for run in wrapped(container, "r") {
-        let symbol_font = symbol_font_of(run.properties("rPr"));
+        let symbol_font = symbol_font_of(&run.properties("rPr"));
         for part in run.elements() {
             if let Some(part) = character_text(part, symbol_font.as_deref()) {
                 text.push_str(&part);
@@ -1504,7 +1504,7 @@ fn run_text(container: Element<'_>) -> String {
     text
 }
 
-fn symbol_font_of(properties: Properties<'_>) -> Option<String> {
+fn symbol_font_of(properties: &Properties<'_>) -> Option<String> {
     font_of(properties).filter(|font| symbols::is_symbol_font(font))
 }
 
@@ -1527,7 +1527,7 @@ fn character_text(element: Element<'_>, symbol_font: Option<&str>) -> Option<Str
     }
 }
 
-fn is_drop_cap(properties: Properties<'_>) -> bool {
+fn is_drop_cap(properties: &Properties<'_>) -> bool {
     properties
         .child("framePr")
         .and_then(|frame| frame.attribute(Ns::W, "dropCap"))
@@ -1583,20 +1583,18 @@ fn find_graphic_data<'e>(element: Element<'e>, found: &mut Vec<Element<'e>>) {
 }
 
 fn find_text_boxes<'e>(element: Element<'e>, found: &mut Vec<Element<'e>>) {
-    let first = found.len();
+    let mut contents = Vec::new();
     for child in element.elements() {
         if child.is(Ns::W, "txbxContent") {
-            found.push(child);
+            contents.push(child);
         } else {
             find_text_boxes(child, found);
         }
     }
     if element.ns() == Ns::Wps {
-        if found.len() > first + 1 {
-            found.drain(first..found.len() - 1);
-        }
+        found.extend(contents.pop());
     } else {
-        found[first..].reverse();
+        found.extend(contents.into_iter().rev());
     }
 }
 
@@ -1930,7 +1928,7 @@ fn tokenize(text: &str) -> Vec<String> {
     tokens
 }
 
-fn paragraph_style_id<'a>(properties: Properties<'a>) -> Option<&'a str> {
+fn paragraph_style_id<'a>(properties: &Properties<'a>) -> Option<&'a str> {
     properties.child("pStyle")?.attribute(Ns::W, "val")
 }
 
