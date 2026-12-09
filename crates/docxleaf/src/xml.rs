@@ -14,6 +14,10 @@ use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::limits::Limits;
 
+use self::placement::Placement;
+
+mod placement;
+
 const MARKUP_COMPATIBILITY: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 
 const UNDERSTOOD: [&str; 17] = [
@@ -216,6 +220,9 @@ enum Kind {
 
 struct Open {
     kind: Kind,
+    placement: Placement,
+    lifted: Chain,
+    vacated: bool,
     children: Chain,
     selected: Option<Chain>,
     fallback: Option<Chain>,
@@ -225,6 +232,9 @@ impl Open {
     fn new(kind: Kind) -> Self {
         Self {
             kind,
+            placement: Placement::default(),
+            lifted: Chain::EMPTY,
+            vacated: false,
             children: Chain::EMPTY,
             selected: None,
             fallback: None,
@@ -409,6 +419,28 @@ impl Tree {
         Ok(())
     }
 
+    fn lift_runs(&mut self, children: Chain, lifted: &mut Chain) -> (Chain, bool) {
+        let mut kept = Chain::EMPTY;
+        let mut any = false;
+        let mut next = children.first;
+        while let Some(node) = self.nodes.get(next as usize).copied() {
+            let (is_run, following) = match node {
+                NodeData::Element(element) => (
+                    element.ns == Ns::W && self.name_of(element.name) == "r",
+                    element.next,
+                ),
+                NodeData::Text(text) => (false, text.next),
+            };
+            if let Some(detached) = self.nodes.get_mut(next as usize) {
+                detached.set_next(NONE);
+            }
+            any |= is_run;
+            self.link(if is_run { &mut *lifted } else { &mut kept }, next);
+            next = following;
+        }
+        (kept, any)
+    }
+
     fn first_element(&self, chain: Chain) -> Option<usize> {
         let mut next = chain.first;
         while let Some(node) = self.nodes.get(next as usize) {
@@ -540,7 +572,7 @@ fn read_events(
                     markup_compatibility,
                     budget,
                 )?;
-                open.push(Open::new(kind));
+                open.push(placed(tree, open, kind));
             }
             Event::Empty(start) => {
                 check_depth(open, limits)?;
@@ -554,7 +586,8 @@ fn read_events(
                     budget,
                 )?;
                 *alternate_at_top |= open.is_empty() && matches!(kind, Kind::Alternate);
-                close(tree, open, top, Open::new(kind), root)?;
+                let closed = placed(tree, open, kind);
+                close(tree, open, top, closed, root)?;
             }
             Event::End(_) => {
                 let Some(closed) = open.pop() else {
@@ -627,6 +660,23 @@ fn open_kind(
         (first, count),
         budget,
     )?))
+}
+
+fn placed(tree: &Tree, open: &[Open], kind: Kind) -> Open {
+    let parent = open.last().map(|parent| &parent.placement);
+    let placement = match kind {
+        Kind::Element(node) => match tree.nodes.get(node as usize) {
+            Some(NodeData::Element(element)) => {
+                Placement::of(element.ns, tree.name_of(element.name), parent, open.len())
+            }
+            _ => Placement::default(),
+        },
+        _ => Placement::inherited(parent),
+    };
+    Open {
+        placement,
+        ..Open::new(kind)
+    }
 }
 
 fn element_ns(
@@ -773,14 +823,35 @@ fn close(
             }
             return Ok(());
         }
+        Kind::Element(_) if closed.placement.dissolves => {
+            if let Some(parent) = open.last_mut() {
+                tree.splice(&mut parent.children, closed.children);
+            }
+            None
+        }
         Kind::Element(node) => {
+            let mut children = closed.children;
+            if let Some(target) = closed.placement.lifts_to.and_then(|at| open.get_mut(at)) {
+                let (kept, any) = tree.lift_runs(children, &mut target.lifted);
+                children = kept;
+                if any
+                    && let Some(parent) = open.last_mut()
+                    && parent.placement.section
+                {
+                    parent.vacated = true;
+                }
+            }
+            if closed.vacated {
+                return Ok(());
+            }
             if let Some(NodeData::Element(element)) = tree.nodes.get_mut(node as usize) {
-                element.first_child = closed.children.first;
+                element.first_child = children.first;
             }
             let chain = open
                 .last_mut()
                 .map_or(&mut *top, |parent| &mut parent.children);
             tree.link(chain, node);
+            tree.splice(chain, closed.lifted);
             Some(node as usize)
         }
         Kind::Alternate => {
@@ -810,7 +881,7 @@ fn push_text(
     let Some(parent) = open.last_mut() else {
         return Ok(());
     };
-    if matches!(parent.kind, Kind::Alternate) {
+    if matches!(parent.kind, Kind::Alternate) || parent.placement.dissolves {
         return Ok(());
     }
     let chunk = without_control_characters(chunk);

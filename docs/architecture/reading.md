@@ -26,6 +26,13 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A top-level `hdr`, `ftr`, or `styles` is an empty document, since Word shows nothing for it.
 - A `footnotes`, `endnotes`, or `comments` root is refused, and so is a `r`, `tr`, `tc`, `txbxContent`, or `document` inside such an unknown element, since none can stand in a body.
 - A root outside the main namespace is refused, unless it is in a namespace docxleaf does not understand and its own prefix is listed in its `mc:Ignorable`, which makes it an empty document, and this applies to the main part only.
+- An element in the main namespace that no schema defines reads as if its tags were absent wherever its children can stand, at any depth, in one place while the XML tree is built, so every reader sees the content in its host.
+- The hosts are `p`, `body`, `tc`, `r`, `tbl`, `tr`, `sdtContent`, `hyperlink`, `hdr`, `ftr`, `comment`, `fldSimple`, `smartTag`, and `customXml`, plus `ins`, `del`, `moveFrom`, and `moveTo` inside a host and `footnote` and `endnote` in their notes part.
+- An unknown element anywhere else, such as in `rPr`, `tblPr`, or a foreign element, keeps its place and reads as nothing.
+- Text directly in an unknown element is dropped, and a `br` it holds is a break of its paragraph.
+- A `p` inside a `p`, whether held or direct, reads its content in place and ends the paragraph, so the first joins the host and a further one stands alone.
+- A `r` held directly by an unknown element in a paragraph's `pPr`, in its `pPrChange`, or in its `sectPr`, leads the paragraph in order, and a `sectPr` that gave up a run ends no section.
+- A text element reads its own text and the text of nested text elements, and any other element in it, known, unknown, or foreign, reads as nothing.
 - Content that Word refuses may still read where it sits in a part this rule does not inspect, such as a run inside a control, since the main part is only located, not validated.
 - Run content that a producer placed directly in a paragraph, hyperlink, or other inline container, such as a break or text, is read as if it were in a run with no properties.
 - A paragraph is a heading when its own outline level, its style's name `heading N`, or the outline level of its style chain says so, and levels past six become six.
