@@ -3242,14 +3242,25 @@ fn a_run_keeps_its_own_emphasis_inside_a_heading() {
 }
 
 #[test]
-fn a_body_break_leads_the_next_paragraph_in_document_order() {
+fn a_body_break_keeps_its_place_before_the_next_block() {
     let cell = |text: &str| format!("<w:tbl><w:tr><w:tc>{}</w:tc></w:tr></w:tbl>", p(text));
     let page = r#"<w:br w:type="page"/>"#;
 
-    let before_table = format!("{}{page}{}{}", p("A"), cell("CELL"), p("B"));
+    let before_table = format!("{}{page}{}{}", p("A"), cell("T"), p("B"));
     assert_eq!(
         markdown_with(&before_table, &[]),
-        "A\n\n| CELL |\n| --- |\n\nB\n"
+        "<!-- page 1 -->\n\nA\n\n<!-- page 2 -->\n\n| T |\n| --- |\n\nB\n"
+    );
+
+    let before_table_in_control = format!(
+        "{}{page}<w:sdt><w:sdtContent>{}</w:sdtContent></w:sdt>{}",
+        p("A"),
+        cell("T"),
+        p("B")
+    );
+    assert_eq!(
+        markdown_with(&before_table_in_control, &[]),
+        "<!-- page 1 -->\n\nA\n\n<!-- page 2 -->\n\n| T |\n| --- |\n\nB\n"
     );
 
     let before_control = format!(

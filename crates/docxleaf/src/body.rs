@@ -629,6 +629,14 @@ impl<'e> Reader<'_, 'e> {
             "tbl" => {
                 self.flush_drop_cap(blocks);
                 self.open_lists.clear();
+                let mut lead = Content::default();
+                let base = self.paragraph_run(None, &Role::Body);
+                self.lead_with_breaks(&base, &mut lead);
+                for piece in lead.pieces {
+                    if let Piece::Break(kind) = piece {
+                        blocks.extend(kind.block());
+                    }
+                }
                 let anchors = table_anchors(element);
                 if !anchors.is_empty() {
                     blocks.push(anchor_paragraph(anchors));
@@ -656,6 +664,17 @@ impl<'e> Reader<'_, 'e> {
         }
     }
 
+    fn lead_with_breaks(&mut self, base: &RunBase, content: &mut Content) {
+        for pending in mem::take(&mut self.leading_breaks) {
+            self.run_part(
+                pending.element,
+                base.apply(&CharacterRun::default()),
+                None,
+                content,
+            );
+        }
+    }
+
     fn paragraph(&mut self, paragraph: Element<'e>, blocks: &mut Vec<Block>) {
         let properties = paragraph.properties("pPr");
         let drop_cap = is_drop_cap(&properties);
@@ -673,14 +692,7 @@ impl<'e> Reader<'_, 'e> {
 
         let mut content = Content::default();
         let base = self.paragraph_run(paragraph_style_id(&properties), &role);
-        for pending in mem::take(&mut self.leading_breaks) {
-            self.run_part(
-                pending.element,
-                base.apply(&CharacterRun::default()),
-                None,
-                &mut content,
-            );
-        }
+        self.lead_with_breaks(&base, &mut content);
         self.inlines(paragraph, base, &mut content);
         self.flush_fields(&mut content);
         if drop_cap {

@@ -34,7 +34,8 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A `p` inside a `p`, whether held or direct, reads its content in place and ends the paragraph, so the first joins the host and a further one stands alone.
 - A `r` held directly by an unknown element in a paragraph's `pPr`, in its `pPrChange`, or in its `sectPr`, leads the paragraph in order, and a `sectPr` that gave up a run ends no section.
 - A text element reads its own text and the text of nested text elements in order, a `br` in it is a break at its position, and any other element in it, known, unknown, or foreign, reads as nothing.
-- A `br` directly in the body, as a producer writes it between paragraphs, is a break at the start of the next paragraph in document order, which for a table is the first paragraph of its first cell and for a content control the first paragraph inside it, and with no paragraph after it in its container it reads as nothing.
+- A `br` directly in the body, as a producer writes it between paragraphs, is a break at the start of the next paragraph in document order, which for a content control is the first paragraph inside it, and with no paragraph after it in its container it reads as nothing.
+- A `br` directly in the body that a table follows is a break before the table, so a page break starts the page with the table.
 - The placement of a body-level `br` when no paragraph follows it directly, and inside tables, is not measured against Word.
 - Content that Word refuses may still read where it sits in a part this rule does not inspect, such as a run inside a control, since the main part is only located, not validated.
 - Run content that a producer placed directly in a paragraph, hyperlink, or other inline container, such as a break or text, is read as if it were in a run with no properties.
