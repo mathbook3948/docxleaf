@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::mem;
 
@@ -70,8 +71,11 @@ struct Context {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Piece {
-    Text { text: String, style: TextStyle },
+enum Piece<'t> {
+    Text {
+        text: Cow<'t, str>,
+        style: TextStyle,
+    },
     Break,
     Atom(String),
     Display(String),
@@ -1239,11 +1243,16 @@ fn code_span(text: &str, in_table: bool) -> String {
 fn inline_text(inlines: &[Inline], context: Context, line_start: bool) -> String {
     let mut pieces = Vec::new();
     flatten(inlines, context, false, &mut pieces);
-    let pieces = trim_edges(merge(pieces));
+    trim_edges(&mut pieces);
     render_pieces(&pieces, context, line_start)
 }
 
-fn flatten(inlines: &[Inline], context: Context, in_link: bool, pieces: &mut Vec<Piece>) {
+fn flatten<'t>(
+    inlines: &'t [Inline],
+    context: Context,
+    in_link: bool,
+    pieces: &mut Vec<Piece<'t>>,
+) {
     for inline in inlines {
         match inline {
             Inline::Text { text, style } => push_text(text, *style, pieces),
@@ -1286,7 +1295,7 @@ fn flatten(inlines: &[Inline], context: Context, in_link: bool, pieces: &mut Vec
     }
 }
 
-fn push_text(text: &str, style: TextStyle, pieces: &mut Vec<Piece>) {
+fn push_text<'t>(text: &'t str, style: TextStyle, pieces: &mut Vec<Piece<'t>>) {
     let style = if style.code {
         TextStyle {
             code: true,
@@ -1295,36 +1304,34 @@ fn push_text(text: &str, style: TextStyle, pieces: &mut Vec<Piece>) {
     } else {
         style
     };
-    let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
-    for (index, segment) in normalized.split('\n').enumerate() {
-        if index > 0 {
-            pieces.push(Piece::Break);
-        }
-        if !segment.is_empty() {
-            pieces.push(Piece::Text {
-                text: segment.to_string(),
-                style,
-            });
-        }
+    let mut rest = text;
+    while let Some(at) = rest.find(['\r', '\n']) {
+        push_segment(rest.get(..at).unwrap_or_default(), style, pieces);
+        pieces.push(Piece::Break);
+        let after = rest.get(at..).unwrap_or_default();
+        let ending = if after.starts_with("\r\n") { 2 } else { 1 };
+        rest = after.get(ending..).unwrap_or_default();
     }
+    push_segment(rest, style, pieces);
 }
 
-fn merge(pieces: Vec<Piece>) -> Vec<Piece> {
-    let mut merged: Vec<Piece> = Vec::new();
-    for piece in pieces {
-        if let Piece::Text { text, style } = &piece
-            && let Some(Piece::Text {
-                text: previous,
-                style: previous_style,
-            }) = merged.last_mut()
-            && previous_style == style
-        {
-            previous.push_str(text);
-            continue;
-        }
-        merged.push(piece);
+fn push_segment<'t>(segment: &'t str, style: TextStyle, pieces: &mut Vec<Piece<'t>>) {
+    if segment.is_empty() {
+        return;
     }
-    merged
+    if let Some(Piece::Text {
+        text,
+        style: previous,
+    }) = pieces.last_mut()
+        && *previous == style
+    {
+        text.to_mut().push_str(segment);
+        return;
+    }
+    pieces.push(Piece::Text {
+        text: Cow::Borrowed(segment),
+        style,
+    });
 }
 
 fn is_blank(piece: &Piece) -> bool {
@@ -1335,22 +1342,33 @@ fn is_blank(piece: &Piece) -> bool {
     }
 }
 
-fn trim_edges(mut pieces: Vec<Piece>) -> Vec<Piece> {
+fn trim_edges(pieces: &mut Vec<Piece<'_>>) {
     while pieces.last().is_some_and(is_blank) {
         pieces.pop();
     }
     let leading = pieces.iter().take_while(|piece| is_blank(piece)).count();
     pieces.drain(..leading);
     if let Some(Piece::Text { text, .. }) = pieces.first_mut() {
-        *text = text.trim_start().to_string();
+        trim_cow(text, str::trim_start);
     }
     if let Some(Piece::Text { text, .. }) = pieces.last_mut() {
-        *text = text.trim_end().to_string();
+        trim_cow(text, str::trim_end);
     }
-    pieces
 }
 
-fn render_pieces(pieces: &[Piece], context: Context, line_start: bool) -> String {
+fn trim_cow(text: &mut Cow<'_, str>, trim: fn(&str) -> &str) {
+    match text {
+        Cow::Borrowed(borrowed) => *borrowed = trim(borrowed),
+        Cow::Owned(owned) => {
+            let kept = trim(owned);
+            if kept.len() != owned.len() {
+                *owned = kept.to_string();
+            }
+        }
+    }
+}
+
+fn render_pieces(pieces: &[Piece<'_>], context: Context, line_start: bool) -> String {
     let in_table = context.mode == Mode::Cell;
     let mut out = String::new();
     let mut at_line_start = line_start;
@@ -1376,7 +1394,7 @@ fn render_pieces(pieces: &[Piece], context: Context, line_start: bool) -> String
                 let text = if at_line_start || skip_space {
                     text.trim_start()
                 } else {
-                    text.as_str()
+                    text.as_ref()
                 };
                 if text.is_empty() {
                     continue;
@@ -1497,7 +1515,7 @@ fn delimiters(style: TextStyle) -> ([&'static str; 6], [&'static str; 6]) {
 fn link_atom(target: &str, inlines: &[Inline], context: Context) -> Option<String> {
     let mut pieces = Vec::new();
     flatten(inlines, context, true, &mut pieces);
-    let pieces = trim_edges(merge(pieces));
+    trim_edges(&mut pieces);
     let mut label = render_pieces(&pieces, context, false);
     if label.is_empty() {
         if target.is_empty() {

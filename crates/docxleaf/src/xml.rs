@@ -162,7 +162,7 @@ pub(crate) struct Tree {
     name_next: Vec<u32>,
     name_facts: Vec<NameFacts>,
     name_ids: HashMap<u64, u32, BuildHasherDefault<KeyedHash>>,
-    name_hasher: RandomState,
+    name_seed: NameSeed,
     root: usize,
 }
 
@@ -286,6 +286,41 @@ impl Hasher for KeyedHash {
     }
 }
 
+#[derive(Debug)]
+struct NameSeed {
+    start: u64,
+    multiplier: u64,
+}
+
+impl NameSeed {
+    fn new() -> Self {
+        let random = RandomState::new();
+        Self {
+            start: random.hash_one(0_u8),
+            multiplier: random.hash_one(1_u8) | 1,
+        }
+    }
+
+    fn hash(&self, name: &str) -> u64 {
+        let length = u64::try_from(name.len()).unwrap_or(u64::MAX);
+        let mut hash = self.start ^ length;
+        let (chunks, rest) = name.as_bytes().as_chunks::<8>();
+        for chunk in chunks {
+            hash = self.fold(hash ^ u64::from_le_bytes(*chunk));
+        }
+        let mut word = [0; 8];
+        if let Some(head) = word.get_mut(..rest.len()) {
+            head.copy_from_slice(rest);
+        }
+        self.fold(self.fold(hash ^ u64::from_le_bytes(word)) ^ self.start)
+    }
+
+    fn fold(&self, value: u64) -> u64 {
+        let product = u128::from(value) * u128::from(self.multiplier);
+        (product as u64) ^ ((product >> 64) as u64)
+    }
+}
+
 impl Tree {
     fn new() -> Self {
         Self {
@@ -297,7 +332,7 @@ impl Tree {
             name_next: Vec::new(),
             name_facts: Vec::new(),
             name_ids: HashMap::default(),
-            name_hasher: RandomState::new(),
+            name_seed: NameSeed::new(),
             root: 0,
         }
     }
@@ -329,7 +364,7 @@ impl Tree {
     }
 
     fn intern(&mut self, name: &str, budget: &mut TreeBudget) -> Result<u32, Error> {
-        let hash = self.name_hasher.hash_one(name);
+        let hash = self.name_seed.hash(name);
         let first = self.name_ids.get(&hash).copied();
         let mut candidate = first.unwrap_or(NONE);
         while candidate != NONE {
