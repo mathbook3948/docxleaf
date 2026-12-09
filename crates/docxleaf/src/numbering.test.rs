@@ -132,6 +132,25 @@ fn is_lgl_forces_decimal_for_all_levels() {
 }
 
 #[test]
+fn is_lgl_keeps_leading_zeros() {
+    let n = numbering(&format!(
+        "{}{}",
+        abstract_num(
+            0,
+            &format!(
+                "{}{}",
+                lvl(0, Some(1), "upperRoman", "Article %1", ""),
+                lvl(1, Some(1), "decimalZero", "Section %1.%2", "<w:isLgl/>")
+            )
+        ),
+        num(1, 0, "")
+    ));
+    let mut c = Counters::default();
+    c.next(&n, "1", 0);
+    assert_eq!(c.next(&n, "1", 1), label("Section 1.01"));
+}
+
+#[test]
 fn shallower_unset_level_counts_as_start() {
     let n = numbering(&format!(
         "{}{}",
