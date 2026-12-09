@@ -589,40 +589,42 @@ fn read_events(
         main,
     } = parsing;
     let mut reader = NsReader::from_str(text);
+    let mut prefixes = Prefixes::default();
     loop {
-        let (resolved, event) = reader.read_resolved_event().map_err(bad_xml)?;
-        let ns = Ns::resolved(&resolved);
-        let markup_compatibility = matches!(&resolved, ResolveResult::Bound(namespace) if namespace.0 == MARKUP_COMPATIBILITY);
+        let event = reader.read_event().map_err(bad_xml)?;
         match event {
             Event::Start(start) => {
                 check_depth(open, limits)?;
-                let kind = open_kind(
-                    &reader,
-                    tree,
-                    open,
-                    &start,
-                    element_ns(&reader, open, &start, ns, *main),
-                    markup_compatibility,
-                    budget,
-                )?;
+                let declares = prefixes.enter(&start);
+                let mut names = Names {
+                    reader: &reader,
+                    prefixes: &mut prefixes,
+                };
+                let ns = names.element(&start, open, *main);
+                let kind = open_kind(&mut names, tree, open, &start, ns, budget)?;
+                prefixes.scopes.push(declares);
                 open.push(placed(tree, open, kind));
             }
             Event::Empty(start) => {
                 check_depth(open, limits)?;
-                let kind = open_kind(
-                    &reader,
-                    tree,
-                    open,
-                    &start,
-                    element_ns(&reader, open, &start, ns, *main),
-                    markup_compatibility,
-                    budget,
-                )?;
+                let declares = prefixes.enter(&start);
+                let mut names = Names {
+                    reader: &reader,
+                    prefixes: &mut prefixes,
+                };
+                let ns = names.element(&start, open, *main);
+                let kind = open_kind(&mut names, tree, open, &start, ns, budget)?;
+                if declares {
+                    prefixes.entries.clear();
+                }
                 *alternate_at_top |= open.is_empty() && matches!(kind, Kind::Alternate);
                 let closed = placed(tree, open, kind);
                 close(tree, open, top, closed, root)?;
             }
             Event::End(_) => {
+                if prefixes.scopes.pop() == Some(true) {
+                    prefixes.entries.clear();
+                }
                 let Some(closed) = open.pop() else {
                     return Err(bad_xml("an end tag closes no element"));
                 };
@@ -652,12 +654,11 @@ fn read_events(
 }
 
 fn open_kind(
-    reader: &NsReader<&[u8]>,
+    names: &mut Names<'_>,
     tree: &mut Tree,
     open: &[Open],
     start: &BytesStart<'_>,
-    ns: Ns,
-    markup_compatibility: bool,
+    (ns, markup_compatibility): (Ns, bool),
     budget: &mut TreeBudget,
 ) -> Result<Kind, Error> {
     let in_alternate =
@@ -665,26 +666,27 @@ fn open_kind(
     let local = start.local_name();
     let name = local.as_ref();
     if markup_compatibility && name == "AlternateContent" {
-        read_attributes(reader, start, |_, _, _| Ok(()))?;
+        read_attributes(names, start, |_, _, _| Ok(()))?;
         return Ok(Kind::Alternate);
     }
     if markup_compatibility && in_alternate && name == "Choice" {
         let mut requires = None;
-        read_attributes(reader, start, |ns, name, value| {
+        read_attributes(names, start, |ns, name, value| {
             if ns == Ns::None && name == "Requires" && requires.is_none() {
                 requires = Some(value.to_string());
             }
             Ok(())
         })?;
-        let understood = requires.is_some_and(|requires| requires_understood(reader, &requires));
+        let understood =
+            requires.is_some_and(|requires| requires_understood(names.reader, &requires));
         return Ok(Kind::Choice { understood });
     }
     if markup_compatibility && in_alternate && name == "Fallback" {
-        read_attributes(reader, start, |_, _, _| Ok(()))?;
+        read_attributes(names, start, |_, _, _| Ok(()))?;
         return Ok(Kind::Fallback);
     }
     let first = index_of(tree.attributes.len())?;
-    let count = read_attributes(reader, start, |ns, name, value| {
+    let count = read_attributes(names, start, |ns, name, value| {
         tree.add_attribute(ns, name, value, budget)
     })?;
     Ok(Kind::Element(tree.add_element(
@@ -717,17 +719,74 @@ fn placed(tree: &Tree, open: &[Open], kind: Kind) -> Open {
     }
 }
 
-fn element_ns(
-    reader: &NsReader<&[u8]>,
-    open: &[Open],
-    start: &BytesStart<'_>,
-    ns: Ns,
-    main: bool,
-) -> Ns {
-    if main && ns == Ns::Other && is_ignorable_root(reader, open, start) {
-        Ns::Ignored
-    } else {
-        ns
+const MAX_CACHED_PREFIXES: usize = 16;
+
+#[derive(Default)]
+struct Prefixes {
+    entries: Vec<(Box<str>, Ns, bool)>,
+    scopes: Vec<bool>,
+}
+
+impl Prefixes {
+    fn enter(&mut self, start: &BytesStart<'_>) -> bool {
+        let declares = start.attributes_raw().contains(XMLNS);
+        if declares {
+            self.entries.clear();
+        }
+        declares
+    }
+}
+
+const XMLNS: &str = "xmlns";
+
+struct Names<'r> {
+    reader: &'r NsReader<&'r [u8]>,
+    prefixes: &'r mut Prefixes,
+}
+
+impl Names<'_> {
+    fn element(&mut self, start: &BytesStart<'_>, open: &[Open], main: bool) -> (Ns, bool) {
+        let name = start.name();
+        let key = name.prefix().map_or("", |prefix| prefix.into_inner());
+        let (ns, markup_compatibility) =
+            self.cached(key, || self.reader.resolver().resolve_element(name).0);
+        if main && ns == Ns::Other && is_ignorable_root(self.reader, open, start) {
+            (Ns::Ignored, markup_compatibility)
+        } else {
+            (ns, markup_compatibility)
+        }
+    }
+
+    fn attribute<'a>(&mut self, key: QName<'a>) -> (Ns, &'a str) {
+        let local = key.local_name().into_inner();
+        let Some(prefix) = key.prefix() else {
+            return (Ns::None, local);
+        };
+        let reader = self.reader;
+        let (ns, _) = self.cached(prefix.into_inner(), || {
+            reader.resolver().resolve_attribute(key).0
+        });
+        (ns, local)
+    }
+
+    fn cached<'n>(&mut self, key: &str, resolve: impl FnOnce() -> ResolveResult<'n>) -> (Ns, bool) {
+        if let Some((_, ns, markup_compatibility)) = self
+            .prefixes
+            .entries
+            .iter()
+            .find(|(prefix, _, _)| prefix.as_ref() == key)
+        {
+            return (*ns, *markup_compatibility);
+        }
+        let resolved = resolve();
+        let found = (
+            Ns::resolved(&resolved),
+            matches!(&resolved, ResolveResult::Bound(namespace) if namespace.0 == MARKUP_COMPATIBILITY),
+        );
+        if self.prefixes.entries.len() < MAX_CACHED_PREFIXES {
+            self.prefixes.entries.push((key.into(), found.0, found.1));
+        }
+        found
     }
 }
 
@@ -756,7 +815,7 @@ fn is_ignorable_root(reader: &NsReader<&[u8]>, open: &[Open], start: &BytesStart
 }
 
 fn read_attributes(
-    reader: &NsReader<&[u8]>,
+    names: &mut Names<'_>,
     start: &BytesStart<'_>,
     mut each: impl FnMut(Ns, &str, &str) -> Result<(), Error>,
 ) -> Result<u32, Error> {
@@ -766,15 +825,11 @@ fn read_attributes(
         if attribute.key.0 == "xmlns" || attribute.key.0.starts_with("xmlns:") {
             continue;
         }
-        let (resolved, local) = reader.resolver().resolve_attribute(attribute.key);
+        let (ns, local) = names.attribute(attribute.key);
         let value = attribute
             .normalized_value(quick_xml::XmlVersion::Implicit1_0)
             .map_err(bad_xml)?;
-        each(
-            Ns::resolved(&resolved),
-            local.as_ref(),
-            &without_control_characters(&value),
-        )?;
+        each(ns, local, &without_control_characters(&value))?;
         count = count.saturating_add(1);
     }
     Ok(count)

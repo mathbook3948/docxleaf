@@ -416,3 +416,62 @@ fn alternate_content_requiring_a_namespace_word_writes_is_taken() {
         assert_eq!(parse_str(&xml).unwrap().root().text(), "new", "{prefix}");
     }
 }
+
+const A: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
+
+#[test]
+fn a_prefix_rebound_in_a_nested_scope_resolves_there_and_is_restored_after() {
+    let tree = parse_str(&format!(
+        r#"<x:body xmlns:x="{W}"><x:p x:a="1"/><x:p xmlns:x="{A}" x:a="2"/><x:q xmlns:x="{A}"><x:r x:a="3"/></x:q><x:p x:a="4"/></x:body>"#
+    ))
+    .unwrap();
+    let children: Vec<_> = tree.root().elements().collect();
+
+    assert!(tree.root().is(Ns::W, "body"));
+    assert!(children[0].is(Ns::W, "p"));
+    assert_eq!(children[0].attribute(Ns::W, "a"), Some("1"));
+    assert!(children[1].is(Ns::A, "p"));
+    assert_eq!(children[1].attribute(Ns::A, "a"), Some("2"));
+    assert!(children[2].is(Ns::A, "q"));
+    let inner = children[2].elements().next().unwrap();
+    assert!(inner.is(Ns::A, "r"));
+    assert_eq!(inner.attribute(Ns::A, "a"), Some("3"));
+    assert!(children[3].is(Ns::W, "p"));
+    assert_eq!(children[3].attribute(Ns::W, "a"), Some("4"));
+}
+
+#[test]
+fn a_default_namespace_applies_to_elements_but_not_to_unprefixed_attributes() {
+    let tree = parse_str(&format!(
+        r#"<body xmlns="{W}"><p a="1"/><p xmlns="{A}"/><p/></body>"#
+    ))
+    .unwrap();
+    let children: Vec<_> = tree.root().elements().collect();
+
+    assert!(children[0].is(Ns::W, "p"));
+    assert_eq!(children[0].attribute(Ns::None, "a"), Some("1"));
+    assert!(children[1].is(Ns::A, "p"));
+    assert!(children[2].is(Ns::W, "p"));
+}
+
+#[test]
+fn more_prefixes_than_the_cache_holds_still_resolve() {
+    let declarations: String = (0..40)
+        .map(|index| format!(r#" xmlns:p{index}="{W}""#))
+        .collect();
+    let children: String = (0..40)
+        .map(|index| format!(r#"<p{index}:p p{index}:a="{index}"/>"#))
+        .collect();
+    let tree = parse_str(&format!(
+        r#"<w:body xmlns:w="{W}"{declarations}>{children}</w:body>"#
+    ))
+    .unwrap();
+
+    for (index, child) in tree.root().elements().enumerate() {
+        assert!(child.is(Ns::W, "p"));
+        assert_eq!(
+            child.attribute(Ns::W, "a"),
+            Some(index.to_string().as_str())
+        );
+    }
+}
