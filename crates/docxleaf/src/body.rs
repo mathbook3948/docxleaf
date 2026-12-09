@@ -48,6 +48,7 @@ use crate::styles::vertical_of;
 use crate::symbols;
 use crate::xml::Element;
 use crate::xml::Ns;
+use crate::xml::Properties;
 use crate::xml::is_document_char;
 
 use self::locate::MainBody;
@@ -279,13 +280,9 @@ fn section_properties<'e>(
             continue;
         }
         match element.name() {
-            "p" => found.extend(
-                element
-                    .child(Ns::W, "pPr")
-                    .and_then(|properties| properties.child(Ns::W, "sectPr")),
-            ),
+            "p" => found.extend(element.properties("pPr").child("sectPr")),
             "sdt" => {
-                if let Some(content) = element.child(Ns::W, "sdtContent") {
+                for content in element.children_named(Ns::W, "sdtContent") {
                     section_properties(content.elements(), found);
                 }
             }
@@ -627,7 +624,7 @@ impl<'e> Reader<'_, 'e> {
                 }
             }
             "sdt" => {
-                if let Some(content) = element.child(Ns::W, "sdtContent") {
+                for content in element.children_named(Ns::W, "sdtContent") {
                     self.collect_blocks(content, blocks);
                 }
             }
@@ -639,22 +636,22 @@ impl<'e> Reader<'_, 'e> {
     }
 
     fn paragraph(&mut self, paragraph: Element<'e>, blocks: &mut Vec<Block>) {
-        let properties = paragraph.child(Ns::W, "pPr");
-        let drop_cap = is_drop_cap(properties);
+        let properties = paragraph.properties("pPr");
+        let drop_cap = is_drop_cap(&properties);
         let role = if drop_cap {
             Role::Body
         } else {
-            self.role(properties)
+            self.role(&properties)
         };
         if properties
-            .and_then(|properties| properties.child(Ns::W, "pageBreakBefore"))
+            .child("pageBreakBefore")
             .is_some_and(toggle_is_on)
         {
             blocks.push(Block::PageBreak);
         }
 
         let mut content = Content::default();
-        let base = self.paragraph_run(paragraph_style_id(properties), &role);
+        let base = self.paragraph_run(paragraph_style_id(&properties), &role);
         self.inlines(paragraph, base, &mut content);
         self.flush_fields(&mut content);
         if drop_cap {
@@ -679,22 +676,18 @@ impl<'e> Reader<'_, 'e> {
         }
         blocks.extend(content.floating);
 
-        if self.ends_sections
-            && properties
-                .and_then(|properties| properties.child(Ns::W, "sectPr"))
-                .is_some()
-        {
+        if self.ends_sections && properties.child("sectPr").is_some() {
             blocks.push(Block::SectionEnd);
         }
     }
 
-    fn role(&mut self, properties: Option<Element<'_>>) -> Role {
+    fn role(&mut self, properties: &Properties<'_>) -> Role {
         self.chapter = None;
         let style = paragraph_style_id(properties)
             .map(|id| self.paragraph_facts(id))
             .unwrap_or_default();
         let direct_heading = properties
-            .and_then(|properties| properties.child(Ns::W, "outlineLvl"))
+            .child("outlineLvl")
             .and_then(|level| level.attribute(Ns::W, "val"))
             .and_then(|level| level.trim().parse::<u8>().ok())
             .map(|level| (level < 9).then(|| Role::Heading(level.saturating_add(1).min(6))));
@@ -715,7 +708,7 @@ impl<'e> Reader<'_, 'e> {
         match (heading, marker) {
             (None, Some((reference, marker))) => {
                 let indent = properties
-                    .and_then(|properties| properties.child(Ns::W, "ind"))
+                    .child("ind")
                     .and_then(left_indent)
                     .or_else(|| self.numbering.indent(&reference.num_id, reference.level))
                     .unwrap_or_else(|| default_indent(reference.level));
@@ -766,7 +759,7 @@ impl<'e> Reader<'_, 'e> {
                 (Ns::W, "hyperlink") => self.hyperlink(element, style, content),
                 (Ns::W, "fldSimple") => self.simple_field(element, style, content),
                 (Ns::W, "sdt") => {
-                    if let Some(inner) = element.child(Ns::W, "sdtContent") {
+                    for inner in element.children_named(Ns::W, "sdtContent") {
                         self.inlines(inner, style, content);
                     }
                 }
@@ -804,15 +797,12 @@ impl<'e> Reader<'_, 'e> {
     }
 
     fn run(&mut self, run: Element<'e>, inherited: RunBase, content: &mut Content) {
-        let properties = run.child(Ns::W, "rPr");
-        if properties
-            .and_then(|properties| properties.child(Ns::W, "vanish"))
-            .is_some_and(toggle_is_on)
-        {
+        let properties = run.properties("rPr");
+        if properties.child("vanish").is_some_and(toggle_is_on) {
             return;
         }
-        let style = self.run_style(properties, &inherited);
-        let symbol_font = symbol_font_of(properties);
+        let style = self.run_style(&properties, &inherited);
+        let symbol_font = symbol_font_of(&properties);
         for element in run.elements() {
             self.run_part(element, style, symbol_font.as_deref(), content);
         }
@@ -906,16 +896,13 @@ impl<'e> Reader<'_, 'e> {
         resolved
     }
 
-    fn run_style(&mut self, properties: Option<Element<'_>>, inherited: &RunBase) -> TextStyle {
+    fn run_style(&mut self, properties: &Properties<'_>, inherited: &RunBase) -> TextStyle {
         let id = properties
-            .and_then(|properties| properties.child(Ns::W, "rStyle"))
+            .child("rStyle")
             .and_then(|style| style.attribute(Ns::W, "val"));
         let character = self.character_run(id);
         let mut style = inherited.apply(&character);
-        let Some(properties) = properties else {
-            return style;
-        };
-        let toggle = |name: &str| properties.child(Ns::W, name).map(toggle_is_on);
+        let toggle = |name: &'static str| properties.child(name).map(toggle_is_on);
         if let Some(bold) = toggle("b") {
             style.bold = bold;
         }
@@ -927,11 +914,11 @@ impl<'e> Reader<'_, 'e> {
             (single, double) => style.strike = single == Some(true) || double == Some(true),
         }
         if !character.link
-            && let Some(underline) = properties.child(Ns::W, "u")
+            && let Some(underline) = properties.child("u")
         {
             style.underline = value_is_not_none(underline);
         }
-        if let Some(highlight) = properties.child(Ns::W, "highlight") {
+        if let Some(highlight) = properties.child("highlight") {
             style.highlight = value_is_not_none(highlight);
         }
         if let Some(caps) = toggle("caps") {
@@ -940,7 +927,7 @@ impl<'e> Reader<'_, 'e> {
         if let Some(small_caps) = toggle("smallCaps") {
             style.small_caps = small_caps;
         }
-        if let Some(element) = properties.child(Ns::W, "vertAlign") {
+        if let Some(element) = properties.child("vertAlign") {
             style.vertical = vertical_of(element.attribute(Ns::W, "val"));
         }
         if let Some(font) = font_of(properties) {
@@ -1425,15 +1412,17 @@ fn has_text(inlines: &[Inline]) -> bool {
 }
 
 fn direct_numbering(
-    properties: Option<Element<'_>>,
+    properties: &Properties<'_>,
     inherited: Option<NumberingRef>,
 ) -> Option<NumberingRef> {
-    let Some(direct) = properties.and_then(|properties| properties.child(Ns::W, "numPr")) else {
+    if properties.child("numPr").is_none() {
         return inherited;
-    };
-    let value = |name: &str| {
-        direct
-            .child(Ns::W, name)
+    }
+    let value = |name: &'static str| {
+        properties
+            .all("numPr")
+            .filter_map(|numbering| numbering.child(Ns::W, name))
+            .last()
             .and_then(|element| element.attribute(Ns::W, "val"))
             .map(str::trim)
     };
@@ -1505,7 +1494,7 @@ fn empty_cell(columns: u32) -> Cell {
 fn run_text(container: Element<'_>) -> String {
     let mut text = String::new();
     for run in wrapped(container, "r") {
-        let symbol_font = symbol_font_of(run.child(Ns::W, "rPr"));
+        let symbol_font = symbol_font_of(&run.properties("rPr"));
         for part in run.elements() {
             if let Some(part) = character_text(part, symbol_font.as_deref()) {
                 text.push_str(&part);
@@ -1515,10 +1504,8 @@ fn run_text(container: Element<'_>) -> String {
     text
 }
 
-fn symbol_font_of(properties: Option<Element<'_>>) -> Option<String> {
-    properties
-        .and_then(font_of)
-        .filter(|font| symbols::is_symbol_font(font))
+fn symbol_font_of(properties: &Properties<'_>) -> Option<String> {
+    font_of(properties).filter(|font| symbols::is_symbol_font(font))
 }
 
 fn character_text(element: Element<'_>, symbol_font: Option<&str>) -> Option<String> {
@@ -1540,9 +1527,9 @@ fn character_text(element: Element<'_>, symbol_font: Option<&str>) -> Option<Str
     }
 }
 
-fn is_drop_cap(properties: Option<Element<'_>>) -> bool {
+fn is_drop_cap(properties: &Properties<'_>) -> bool {
     properties
-        .and_then(|properties| properties.child(Ns::W, "framePr"))
+        .child("framePr")
         .and_then(|frame| frame.attribute(Ns::W, "dropCap"))
         .is_some_and(|kind| matches!(kind.trim(), "drop" | "margin"))
 }
@@ -1575,7 +1562,7 @@ fn wrapped<'e>(parent: Element<'e>, name: &'e str) -> Vec<Element<'e>> {
         if element.is(Ns::W, name) {
             found.push(element);
         } else if element.is(Ns::W, "sdt") {
-            if let Some(content) = element.child(Ns::W, "sdtContent") {
+            for content in element.children_named(Ns::W, "sdtContent") {
                 found.extend(wrapped(content, name));
             }
         } else if element.is(Ns::W, "customXml") || element.is(Ns::W, "ins") {
@@ -1596,12 +1583,18 @@ fn find_graphic_data<'e>(element: Element<'e>, found: &mut Vec<Element<'e>>) {
 }
 
 fn find_text_boxes<'e>(element: Element<'e>, found: &mut Vec<Element<'e>>) {
+    let mut contents = Vec::new();
     for child in element.elements() {
         if child.is(Ns::W, "txbxContent") {
-            found.push(child);
+            contents.push(child);
         } else {
             find_text_boxes(child, found);
         }
+    }
+    if element.ns() == Ns::Wps {
+        found.extend(contents.pop());
+    } else {
+        found.extend(contents.into_iter().rev());
     }
 }
 
@@ -1935,8 +1928,8 @@ fn tokenize(text: &str) -> Vec<String> {
     tokens
 }
 
-fn paragraph_style_id<'a>(properties: Option<Element<'a>>) -> Option<&'a str> {
-    properties?.child(Ns::W, "pStyle")?.attribute(Ns::W, "val")
+fn paragraph_style_id<'a>(properties: &Properties<'a>) -> Option<&'a str> {
+    properties.child("pStyle")?.attribute(Ns::W, "val")
 }
 
 #[cfg(test)]

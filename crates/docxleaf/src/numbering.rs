@@ -86,10 +86,7 @@ impl Level {
             text: value_of(element, "lvlText").unwrap_or_default().to_string(),
             restart: value_of(element, "lvlRestart").and_then(|value| value.trim().parse().ok()),
             legal: element.child(Ns::W, "isLgl").is_some_and(toggle_is_on),
-            indent: element
-                .child(Ns::W, "pPr")
-                .and_then(|properties| properties.child(Ns::W, "ind"))
-                .and_then(left_indent),
+            indent: element.properties("pPr").child("ind").and_then(left_indent),
         }
     }
 }

@@ -8,6 +8,7 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 - A document whose styles, numbering, settings, notes, comments, headers, footers, or relationships parts are damaged now reads instead of failing as a whole, as Word reads it. A part that cannot be read is treated as absent, the styles and relationships before the damage are kept, and relationships in the wrong namespace are read. Only a damaged main document part is still an error.
 - A main document whose root is not a plain `document` with a `body` now reads the content Word keeps. This covers alternate content at the root, an unknown root element holding paragraphs, tables, or controls, a bare `body`, `p`, or control as the root, joined `document` elements, and a `body` nested inside a `body`. Roots Word refuses are still errors.
+- Elements that the schema allows once but a file repeats now read as Word reads them. Repeated `sdtContent` in one control read in order, repeated `txbxContent` in a VML text box read last to first, a DrawingML text box keeps its last, and repeated `pPr`, `rPr`, `numPr`, `rFonts`, and the properties inside them apply in order with the last statement of each property standing.
 
 ## 0.1.1
 

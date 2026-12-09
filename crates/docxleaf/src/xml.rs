@@ -875,8 +875,32 @@ impl<'t> Element<'t> {
         })
     }
 
+    pub(crate) fn children_named<'n>(
+        self,
+        ns: Ns,
+        name: &'n str,
+    ) -> impl Iterator<Item = Element<'t>> + 'n
+    where
+        't: 'n,
+    {
+        self.elements().filter(move |element| element.is(ns, name))
+    }
+
     pub(crate) fn child(self, ns: Ns, name: &str) -> Option<Element<'t>> {
         self.elements().find(|element| element.is(ns, name))
+    }
+
+    pub(crate) fn properties(self, container: &'static str) -> Properties<'t> {
+        let mut entries = Entries::Inline([self; INLINE_PROPERTIES], 0);
+        for holder in self
+            .elements()
+            .filter(|element| element.is(Ns::W, container))
+        {
+            for property in holder.elements().filter(|element| element.ns() == Ns::W) {
+                entries.push(property);
+            }
+        }
+        Properties { entries }
     }
 
     pub(crate) fn text(self) -> String {
@@ -888,6 +912,60 @@ impl<'t> Element<'t> {
             }
         }
         text
+    }
+}
+
+const INLINE_PROPERTIES: usize = 8;
+
+enum Entries<'t> {
+    Inline([Element<'t>; INLINE_PROPERTIES], usize),
+    Heap(Vec<Element<'t>>),
+}
+
+impl<'t> Entries<'t> {
+    fn push(&mut self, element: Element<'t>) {
+        match self {
+            Entries::Inline(items, len) if *len < INLINE_PROPERTIES => {
+                items[*len] = element;
+                *len += 1;
+            }
+            Entries::Inline(items, _) => {
+                let mut all = items.to_vec();
+                all.push(element);
+                *self = Entries::Heap(all);
+            }
+            Entries::Heap(all) => all.push(element),
+        }
+    }
+
+    fn as_slice(&self) -> &[Element<'t>] {
+        match self {
+            Entries::Inline(items, len) => &items[..*len],
+            Entries::Heap(all) => all,
+        }
+    }
+}
+
+pub(crate) struct Properties<'t> {
+    entries: Entries<'t>,
+}
+
+impl<'t> Properties<'t> {
+    pub(crate) fn all<'n>(&'n self, name: &'n str) -> impl Iterator<Item = Element<'t>> + 'n {
+        self.entries
+            .as_slice()
+            .iter()
+            .copied()
+            .filter(move |entry| entry.name() == name)
+    }
+
+    pub(crate) fn child(&self, name: &str) -> Option<Element<'t>> {
+        self.entries
+            .as_slice()
+            .iter()
+            .rev()
+            .find(|entry| entry.name() == name)
+            .copied()
     }
 }
 

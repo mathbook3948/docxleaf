@@ -592,6 +592,125 @@ fn a_text_box_drawing_keeps_its_blocks_and_adds_no_image() {
 }
 
 #[test]
+fn a_repeated_property_takes_its_last_occurrence() {
+    let run = |properties: &str| {
+        format!("<w:p><w:r><w:rPr>{properties}</w:rPr><w:t>word</w:t></w:r></w:p>")
+    };
+
+    assert_eq!(markdown(&run(r#"<w:b/><w:b w:val="0"/>"#)), "word\n");
+    assert_eq!(markdown(&run(r#"<w:b w:val="0"/><w:b/>"#)), "**word**\n");
+    assert_eq!(
+        markdown(&run(r#"<w:vanish/><w:vanish w:val="0"/>"#)),
+        "word\n"
+    );
+    assert_eq!(markdown(&run(r#"<w:vanish w:val="0"/><w:vanish/>"#)), "");
+}
+
+#[test]
+fn repeated_properties_elements_apply_in_order() {
+    let body = r#"<w:p><w:r><w:rPr><w:b/></w:rPr><w:rPr><w:i/></w:rPr><w:t>both</w:t></w:r></w:p>"#;
+    assert_eq!(markdown(body), "***both***\n");
+
+    let numbering = r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:pPr><w:numPr><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>item</w:t></w:r></w:p>"#;
+    assert_eq!(
+        markdown_with(numbering, &[("numbering", NUMBERING)]),
+        "1. item\n"
+    );
+
+    let fonts = r#"<w:p><w:r><w:rPr><w:rFonts w:ascii="Courier New"/></w:rPr><w:rPr><w:rFonts w:hAnsi="Arial"/></w:rPr><w:t>word</w:t></w:r></w:p>"#;
+    assert_eq!(markdown(fonts), "`word`\n");
+}
+
+#[test]
+fn every_content_of_a_control_reads_in_order() {
+    let block = "<w:sdt><w:sdtContent><w:p><w:r><w:t>one</w:t></w:r></w:p></w:sdtContent><w:sdtContent><w:p><w:r><w:t>two</w:t></w:r></w:p></w:sdtContent></w:sdt>";
+    assert_eq!(markdown(block), "one\n\ntwo\n");
+
+    let inline = "<w:p><w:sdt><w:sdtContent><w:r><w:t>one</w:t></w:r></w:sdtContent><w:sdtContent><w:r><w:t>two</w:t></w:r></w:sdtContent></w:sdt></w:p>";
+    assert_eq!(markdown(inline), "onetwo\n");
+}
+
+#[test]
+fn repeated_text_box_contents_read_last_to_first_in_vml() {
+    let body = format!(
+        r#"<w:p><w:r><w:pict {VML_NS}><v:rect><v:textbox><w:txbxContent>{}</w:txbxContent><w:txbxContent>{}</w:txbxContent></v:textbox></v:rect></w:pict></w:r></w:p>"#,
+        p("first"),
+        p("second")
+    );
+
+    assert_eq!(markdown(&body), "second\n\nfirst\n");
+}
+
+#[test]
+fn a_drawingml_text_box_keeps_only_its_last_content() {
+    let body = run_of(&drawing(
+        "inline",
+        "",
+        &format!(
+            r#"<a:graphic><a:graphicData><wps:wsp xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:txbx><w:txbxContent>{}</w:txbxContent><w:txbxContent>{}</w:txbxContent></wps:txbx></wps:wsp></a:graphicData></a:graphic>"#,
+            p("first"),
+            p("second")
+        ),
+    ));
+
+    assert_eq!(markdown(&body), "second\n");
+}
+
+fn box_of(text: &str) -> String {
+    format!("<w:txbxContent>{}</w:txbxContent>", p(text))
+}
+
+const THREE_BOXES: [&str; 3] = ["BOX_A", "BOX_B", "BOX_C"];
+
+#[test]
+fn shapes_in_a_drawingml_group_read_in_document_order() {
+    let shapes: String = THREE_BOXES
+        .iter()
+        .map(|text| format!("<wps:wsp><wps:txbx>{}</wps:txbx></wps:wsp>", box_of(text)))
+        .collect();
+    let body = run_of(&drawing(
+        "inline",
+        "",
+        &format!(
+            r#"<a:graphic><a:graphicData><wpg:wgp xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">{shapes}</wpg:wgp></a:graphicData></a:graphic>"#
+        ),
+    ));
+
+    assert_eq!(markdown(&body), "BOX\\_A\n\nBOX\\_B\n\nBOX\\_C\n");
+}
+
+fn vml_group(shapes: &str) -> String {
+    format!("<v:group>{shapes}</v:group>")
+}
+
+fn vml_shapes() -> String {
+    THREE_BOXES
+        .iter()
+        .map(|text| format!("<v:rect><v:textbox>{}</v:textbox></v:rect>", box_of(text)))
+        .collect()
+}
+
+#[test]
+fn shapes_in_a_vml_group_read_in_document_order() {
+    let body = run_of(&format!(
+        "<w:pict {VML_NS}>{}</w:pict>",
+        vml_group(&vml_shapes())
+    ));
+
+    assert_eq!(markdown(&body), "BOX\\_A\n\nBOX\\_B\n\nBOX\\_C\n");
+}
+
+#[test]
+fn shapes_in_nested_vml_groups_read_in_document_order() {
+    let body = run_of(&format!(
+        "<w:pict {VML_NS}>{}</w:pict>",
+        vml_group(&vml_group(&vml_shapes()))
+    ));
+
+    assert_eq!(markdown(&body), "BOX\\_A\n\nBOX\\_B\n\nBOX\\_C\n");
+}
+
+#[test]
 fn an_image_keeps_its_place_in_the_paragraph_text() {
     let body = format!(
         "<w:p><w:r><w:t xml:space=\"preserve\">before </w:t>{}<w:t xml:space=\"preserve\"> after</w:t></w:r></w:p>",
@@ -1648,12 +1767,13 @@ fn a_character_style_sets_small_caps_and_val_zero_turns_it_off() {
 #[test]
 fn caps_win_over_small_caps() {
     let body = format!(
-        "<w:p>{}{}</w:p>",
+        "<w:p>{}{}{}</w:p>",
         run("<w:caps/><w:smallCaps/>", "both "),
-        run(r#"<w:rStyle w:val="Loud"/><w:rStyle w:val="Petite"/>"#, "x")
+        run(r#"<w:rStyle w:val="Loud"/>"#, "x"),
+        run(r#"<w:rStyle w:val="Petite"/><w:caps/>"#, "y")
     );
 
-    assert_eq!(formatted(&body), "BOTH X\n");
+    assert_eq!(formatted(&body), "BOTH XY\n");
 }
 
 #[test]
