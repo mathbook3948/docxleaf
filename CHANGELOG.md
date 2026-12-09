@@ -2,6 +2,12 @@
 
 All notable changes to `docxleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
+## Unreleased
+
+### Fixed
+
+- An unknown element inside a bidirectional container (`w:dir`, `w:bdo`), a text box, or ruby text now gives way to what it holds, as in a link or a body, instead of hiding its content.
+
 ## 0.1.2
 
 ### Fixed
