@@ -83,7 +83,7 @@ impl<'e> MainBody<'e> {
             if child.is(Ns::W, "body") {
                 self.body(child);
             } else if child.is(Ns::W, "sectPr") {
-                self.section = Some(child);
+                self.section.get_or_insert(child);
             } else {
                 self.elements.push(child);
             }

@@ -288,7 +288,7 @@ fn a_body_nested_several_levels_deep_is_read_in_order() {
 }
 
 #[test]
-fn the_last_section_of_nested_bodies_stands() {
+fn the_first_section_of_nested_bodies_stands() {
     let section = |id: &str| {
         format!(r#"<w:sectPr><w:headerReference w:type="default" r:id="{id}"/></w:sectPr>"#)
     };
@@ -306,8 +306,30 @@ fn the_last_section_of_nested_bodies_stands() {
     ))
     .unwrap();
 
-    assert!(text.contains("OUTER HEADER"));
-    assert!(!text.contains("INNER HEADER"));
+    assert!(text.contains("INNER HEADER"));
+    assert!(!text.contains("OUTER HEADER"));
+}
+
+#[test]
+fn the_first_of_two_sections_at_the_end_of_a_body_stands() {
+    let section = |id: &str| {
+        format!(r#"<w:sectPr><w:headerReference w:type="default" r:id="{id}"/></w:sectPr>"#)
+    };
+    let main = standalone(&format!(
+        "{}{}{}",
+        para("text"),
+        section("header1"),
+        section("header2")
+    ));
+
+    let text = to_markdown(&package(
+        &main,
+        &[("header1", "FIRST HEADER"), ("header2", "SECOND HEADER")],
+    ))
+    .unwrap();
+
+    assert!(text.contains("FIRST HEADER"));
+    assert!(!text.contains("SECOND HEADER"));
 }
 
 #[test]

@@ -458,6 +458,7 @@ struct Parsing {
     top: Chain,
     root: Option<usize>,
     alternate_at_top: bool,
+    main: bool,
 }
 
 fn parse(
@@ -473,6 +474,7 @@ fn parse(
         top: Chain::EMPTY,
         root: None,
         alternate_at_top: false,
+        main: mode == Mode::Main,
     };
     let outcome = read_events(&text, &mut parsing, limits, budget);
     let mut tree = parsing.tree;
@@ -519,6 +521,7 @@ fn read_events(
         top,
         root,
         alternate_at_top,
+        main,
     } = parsing;
     let mut reader = NsReader::from_str(text);
     loop {
@@ -533,7 +536,7 @@ fn read_events(
                     tree,
                     open,
                     &start,
-                    ns,
+                    element_ns(&reader, open, &start, ns, *main),
                     markup_compatibility,
                     budget,
                 )?;
@@ -546,7 +549,7 @@ fn read_events(
                     tree,
                     open,
                     &start,
-                    ns,
+                    element_ns(&reader, open, &start, ns, *main),
                     markup_compatibility,
                     budget,
                 )?;
@@ -595,11 +598,6 @@ fn open_kind(
         matches!(open.last(), Some(parent) if matches!(parent.kind, Kind::Alternate));
     let local = start.local_name();
     let name = local.as_ref();
-    let ns = if is_ignorable_root(reader, open, start, ns) {
-        Ns::Ignored
-    } else {
-        ns
-    };
     if markup_compatibility && name == "AlternateContent" {
         read_attributes(reader, start, |_, _, _| Ok(()))?;
         return Ok(Kind::Alternate);
@@ -631,16 +629,24 @@ fn open_kind(
     )?))
 }
 
-fn is_ignorable_root(
+fn element_ns(
     reader: &NsReader<&[u8]>,
     open: &[Open],
     start: &BytesStart<'_>,
     ns: Ns,
-) -> bool {
-    if ns == Ns::W
-        || open
-            .iter()
-            .any(|parent| matches!(parent.kind, Kind::Element(_)))
+    main: bool,
+) -> Ns {
+    if main && ns == Ns::Other && is_ignorable_root(reader, open, start) {
+        Ns::Ignored
+    } else {
+        ns
+    }
+}
+
+fn is_ignorable_root(reader: &NsReader<&[u8]>, open: &[Open], start: &BytesStart<'_>) -> bool {
+    if open
+        .iter()
+        .any(|parent| matches!(parent.kind, Kind::Element(_)))
     {
         return false;
     }

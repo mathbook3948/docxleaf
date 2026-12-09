@@ -19,13 +19,13 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - Alternate content at the root with nothing to read, or a taken branch that is empty, is an empty document, and a fallback is never read in place of a branch that was taken.
 - A `document` reads the content of each of its `body` elements in order, and a `document` without a `body` is refused.
 - A `document` below the root is refused, and a `document` beside a `body` in a `document` is not read.
-- A `body` reads its content in place, a `body` inside a `body` at any depth reads through at its position, and the last `sectPr` directly in a body in reading order is the final section.
+- A `body` reads its content in place, a `body` inside a `body` at any depth reads through at its position, and the first `sectPr` directly in a body in reading order is the final section, as Word reads it.
 - A top-level `body`, `p`, `tbl`, `sdt`, or `sdtContent` reads as the body content it is.
 - An element in the main namespace that no part defines, at the root or inside another such element, reads as if its tags were absent, so what it holds stands where a body's content stands.
 - A `sectPr` directly in such an element is not read, and one in a `body` it holds is.
 - A top-level `hdr`, `ftr`, or `styles` is an empty document, since Word shows nothing for it.
 - A `footnotes`, `endnotes`, or `comments` root is refused, and so is a `r`, `tr`, `tc`, `txbxContent`, or `document` inside such an unknown element, since none can stand in a body.
-- A root outside the main namespace is refused, unless its own prefix is listed in its `mc:Ignorable`, which makes it an empty document.
+- A root outside the main namespace is refused, unless it is in a namespace docxleaf does not understand and its own prefix is listed in its `mc:Ignorable`, which makes it an empty document, and this applies to the main part only.
 - Content that Word refuses may still read where it sits in a part this rule does not inspect, such as a run inside a control, since the main part is only located, not validated.
 - Run content that a producer placed directly in a paragraph, hyperlink, or other inline container, such as a break or text, is read as if it were in a run with no properties.
 - A paragraph is a heading when its own outline level, its style's name `heading N`, or the outline level of its style chain says so, and levels past six become six.
