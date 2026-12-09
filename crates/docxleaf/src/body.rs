@@ -164,20 +164,14 @@ fn load_graphics<'p>(
     parts: impl Iterator<Item = &'p Part>,
 ) -> Result<HashMap<String, Part>, Error> {
     let mut loaded: HashMap<String, Part> = HashMap::new();
-    let mut tried: HashSet<String> = HashSet::new();
     for part in parts {
         for kind in [PartKind::DiagramData, PartKind::Chart] {
             for name in part.related_part_names(kind) {
-                if !tried.insert(name.clone()) {
+                if loaded.contains_key(&name) {
                     continue;
                 }
-                match package.part_named(&name) {
-                    Ok(Some(graphic)) => {
-                        loaded.insert(name, graphic);
-                    }
-                    Ok(None) => {}
-                    Err(error) if error.kind() == ErrorKind::BadXml => {}
-                    Err(error) => return Err(error),
+                if let Some(graphic) = package.part_named(&name, kind)? {
+                    loaded.insert(name, graphic);
                 }
             }
         }
@@ -249,7 +243,7 @@ fn load_sections(
             let index = match indices.get(&name) {
                 Some(index) => *index,
                 None => {
-                    let Some(part) = package.part_named(&name)? else {
+                    let Some(part) = package.part_named(&name, kind)? else {
                         continue;
                     };
                     let index = parts.len();

@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::collections::HashSet;
 
 use crate::error::Error;
 use crate::error::ErrorKind;
@@ -22,6 +23,7 @@ pub(crate) struct Package<'a> {
     main_part: String,
     relationships: Vec<Relationship>,
     content_types: Option<ContentTypes>,
+    damaged: HashSet<(String, Rule)>,
 }
 
 #[derive(Debug, Default)]
@@ -58,14 +60,15 @@ impl<'a> Package<'a> {
         let root_rels = archive
             .read(PACKAGE_RELATIONSHIPS)?
             .ok_or_else(|| missing(format!("the package has no {PACKAGE_RELATIONSHIPS} part")))?;
-        let root_relationships = parse_relationships(&root_rels, limits, &mut budget)?;
+        let root_relationships =
+            relationships_of(lenient(&root_rels, RELATIONSHIPS, limits, &mut budget)?);
         let main_target = root_relationships
             .iter()
             .find(|relationship| !relationship.external && relationship.is("officeDocument"))
             .ok_or_else(|| missing("the package has no officeDocument relationship"))?;
         let main_part = resolve("", &main_target.target);
         let relationships = match archive.read(&relationships_part(&main_part))? {
-            Some(rels) => parse_relationships(&rels, limits, &mut budget)?,
+            Some(rels) => relationships_of(lenient(&rels, RELATIONSHIPS, limits, &mut budget)?),
             None => Vec::new(),
         };
         Ok(Self {
@@ -75,6 +78,7 @@ impl<'a> Package<'a> {
             main_part,
             relationships,
             content_types: None,
+            damaged: HashSet::new(),
         })
     }
 
@@ -100,7 +104,7 @@ impl<'a> Package<'a> {
             return Ok(None);
         };
         let name = resolve(directory(&self.main_part), &relationship.target);
-        self.load(&name)
+        self.load(&name, kind)
     }
 
     pub(crate) fn has_part(&self, name: &str) -> bool {
@@ -113,11 +117,8 @@ impl<'a> Package<'a> {
 
     pub(crate) fn content_type(&mut self, name: &str) -> Result<Option<String>, Error> {
         if self.content_types.is_none() {
-            let types = match self.archive.read(CONTENT_TYPES)? {
-                Some(bytes) => parse_content_types(&bytes, &self.limits, &mut self.budget)?,
-                None => ContentTypes::default(),
-            };
-            self.content_types = Some(types);
+            let tree = self.read_lenient(CONTENT_TYPES, CONTENT_TYPES_RULE)?;
+            self.content_types = Some(content_types_of(tree));
         }
         let Some(types) = &self.content_types else {
             return Ok(None);
@@ -132,19 +133,31 @@ impl<'a> Package<'a> {
             .cloned())
     }
 
-    pub(crate) fn part_named(&mut self, name: &str) -> Result<Option<Part>, Error> {
-        self.load(name)
+    pub(crate) fn part_named(&mut self, name: &str, kind: PartKind) -> Result<Option<Part>, Error> {
+        self.load(name, kind)
     }
 
-    fn load(&mut self, name: &str) -> Result<Option<Part>, Error> {
+    fn read_lenient(&mut self, name: &str, rule: Rule) -> Result<Option<Tree>, Error> {
+        let key = (name.to_string(), rule);
+        if self.damaged.contains(&key) {
+            return Ok(None);
+        }
         let Some(bytes) = self.archive.read(name)? else {
             return Ok(None);
         };
-        let tree = xml::parse_within(&bytes, &self.limits, &mut self.budget)?;
-        let relationships = match self.archive.read(&relationships_part(name))? {
-            Some(rels) => parse_relationships(&rels, &self.limits, &mut self.budget)?,
-            None => Vec::new(),
+        let tree = lenient(&bytes, rule, &self.limits, &mut self.budget)?;
+        if tree.is_none() {
+            self.damaged.insert(key);
+        }
+        Ok(tree)
+    }
+
+    fn load(&mut self, name: &str, kind: PartKind) -> Result<Option<Part>, Error> {
+        let Some(tree) = self.read_lenient(name, kind.rule())? else {
+            return Ok(None);
         };
+        let relationships =
+            relationships_of(self.read_lenient(&relationships_part(name), RELATIONSHIPS)?);
         Ok(Some(Part::new(tree, directory(name), relationships)))
     }
 }
@@ -222,6 +235,30 @@ pub(crate) enum PartKind {
 }
 
 impl PartKind {
+    fn root(self) -> (Ns, &'static str) {
+        match self {
+            Self::Styles => (Ns::W, "styles"),
+            Self::Numbering => (Ns::W, "numbering"),
+            Self::Footnotes => (Ns::W, "footnotes"),
+            Self::Endnotes => (Ns::W, "endnotes"),
+            Self::Comments => (Ns::W, "comments"),
+            Self::CommentsExtended => (Ns::W15, "commentsEx"),
+            Self::Settings => (Ns::W, "settings"),
+            Self::Header => (Ns::W, "hdr"),
+            Self::Footer => (Ns::W, "ftr"),
+            Self::DiagramData => (Ns::Diagram, "dataModel"),
+            Self::Chart => (Ns::Chart, "chartSpace"),
+        }
+    }
+
+    fn rule(self) -> Rule {
+        let (ns, name) = self.root();
+        Rule {
+            root: Root::Named(ns, name),
+            keeps_prefix: matches!(self, Self::Styles),
+        }
+    }
+
     fn suffix(self) -> &'static str {
         match self {
             Self::Styles => "styles",
@@ -239,6 +276,54 @@ impl PartKind {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Root {
+    Any,
+    Local(&'static str),
+    Named(Ns, &'static str),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct Rule {
+    root: Root,
+    keeps_prefix: bool,
+}
+
+const RELATIONSHIPS: Rule = Rule {
+    root: Root::Local("Relationships"),
+    keeps_prefix: true,
+};
+
+const CONTENT_TYPES_RULE: Rule = Rule {
+    root: Root::Any,
+    keeps_prefix: false,
+};
+
+fn lenient(
+    bytes: &[u8],
+    rule: Rule,
+    limits: &Limits,
+    budget: &mut TreeBudget,
+) -> Result<Option<Tree>, Error> {
+    let parsed = if rule.keeps_prefix {
+        xml::parse_prefix(bytes, limits, budget)
+    } else {
+        xml::parse_within(bytes, limits, budget)
+    };
+    let tree = match parsed {
+        Ok(tree) => tree,
+        Err(error) if error.kind() == ErrorKind::BadXml => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let root = tree.root();
+    let fits = match rule.root {
+        Root::Any => true,
+        Root::Local(name) => root.name() == name,
+        Root::Named(ns, name) => root.is(ns, name),
+    };
+    Ok(fits.then_some(tree))
+}
+
 impl Relationship {
     fn is(&self, suffix: &str) -> bool {
         self.kind
@@ -247,40 +332,31 @@ impl Relationship {
     }
 }
 
-fn parse_relationships(
-    bytes: &[u8],
-    limits: &Limits,
-    budget: &mut TreeBudget,
-) -> Result<Vec<Relationship>, Error> {
-    let tree = xml::parse_within(bytes, limits, budget)?;
-    let root = tree.root();
-    if !root.is(Ns::Rels, "Relationships") {
-        return Err(Error::new(
-            ErrorKind::BadXml,
-            "a relationships part has no Relationships root element",
-        ));
-    }
-    Ok(root
+fn relationships_of(tree: Option<Tree>) -> Vec<Relationship> {
+    let Some(tree) = tree else {
+        return Vec::new();
+    };
+    tree.root()
         .elements()
-        .filter(|element| element.is(Ns::Rels, "Relationship"))
-        .map(|element| Relationship {
-            id: attribute(element, "Id"),
-            kind: attribute(element, "Type"),
-            target: attribute(element, "Target"),
-            external: element
-                .attribute(Ns::None, "TargetMode")
-                .is_some_and(|mode| mode.eq_ignore_ascii_case("External")),
+        .filter(|element| element.name() == "Relationship")
+        .filter_map(|element| {
+            Some(Relationship {
+                id: element.attribute(Ns::None, "Id")?.to_string(),
+                kind: element.attribute(Ns::None, "Type")?.to_string(),
+                target: element.attribute(Ns::None, "Target")?.to_string(),
+                external: element
+                    .attribute(Ns::None, "TargetMode")
+                    .is_some_and(|mode| mode.eq_ignore_ascii_case("External")),
+            })
         })
-        .collect())
+        .collect()
 }
 
-fn parse_content_types(
-    bytes: &[u8],
-    limits: &Limits,
-    budget: &mut TreeBudget,
-) -> Result<ContentTypes, Error> {
-    let tree = xml::parse_within(bytes, limits, budget)?;
+fn content_types_of(tree: Option<Tree>) -> ContentTypes {
     let mut types = ContentTypes::default();
+    let Some(tree) = tree else {
+        return types;
+    };
     for element in tree.root().elements() {
         let declared = attribute(element, "ContentType");
         if element.is(Ns::ContentTypes, "Default") {
@@ -293,7 +369,7 @@ fn parse_content_types(
             types.overrides.entry(name).or_insert(declared);
         }
     }
-    Ok(types)
+    types
 }
 
 fn attribute(element: Element<'_>, name: &str) -> String {
