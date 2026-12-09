@@ -120,6 +120,7 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
         ends_sections: true,
         drop_cap: Vec::new(),
         leading_breaks: Vec::new(),
+        block_depth: 0,
         chapter: None,
         character_runs: HashMap::new(),
         plain_character_run: None,
@@ -489,12 +490,18 @@ struct Reader<'r, 'e> {
     open_lists: Vec<OpenList>,
     ends_sections: bool,
     drop_cap: Vec<Inline>,
-    leading_breaks: Vec<Element<'e>>,
+    leading_breaks: Vec<LeadingBreak<'e>>,
+    block_depth: usize,
     chapter: Option<(u8, String)>,
     character_runs: HashMap<String, CharacterRun>,
     plain_character_run: Option<CharacterRun>,
     paragraph_runs: HashMap<(Option<String>, bool), RunBase>,
     paragraph_facts: HashMap<String, ParagraphFacts>,
+}
+
+struct LeadingBreak<'e> {
+    element: Element<'e>,
+    depth: usize,
 }
 
 struct OpenList {
@@ -578,14 +585,16 @@ impl Content {
 impl<'e> Reader<'_, 'e> {
     fn blocks(&mut self, elements: impl Iterator<Item = Element<'e>>) -> Vec<Block> {
         let outer_drop_cap = mem::take(&mut self.drop_cap);
-        let outer_breaks = mem::take(&mut self.leading_breaks);
+        self.block_depth += 1;
         let mut blocks = Vec::new();
         for element in elements {
             self.collect_block(element, &mut blocks);
         }
         self.flush_drop_cap(&mut blocks);
         self.drop_cap = outer_drop_cap;
-        self.leading_breaks = outer_breaks;
+        let depth = self.block_depth;
+        self.leading_breaks.retain(|pending| pending.depth < depth);
+        self.block_depth -= 1;
         blocks
     }
 
@@ -626,7 +635,10 @@ impl<'e> Reader<'_, 'e> {
                 }
                 blocks.push(Block::Table(self.table(element)));
             }
-            "br" => self.leading_breaks.push(element),
+            "br" => self.leading_breaks.push(LeadingBreak {
+                element,
+                depth: self.block_depth,
+            }),
             "bookmarkStart" => {
                 if let Some(anchor) = anchor_of(element) {
                     blocks.push(anchor_paragraph(vec![anchor]));
@@ -661,9 +673,9 @@ impl<'e> Reader<'_, 'e> {
 
         let mut content = Content::default();
         let base = self.paragraph_run(paragraph_style_id(&properties), &role);
-        for element in mem::take(&mut self.leading_breaks) {
+        for pending in mem::take(&mut self.leading_breaks) {
             self.run_part(
-                element,
+                pending.element,
                 base.apply(&CharacterRun::default()),
                 None,
                 &mut content,
@@ -1108,7 +1120,7 @@ impl<'e> Reader<'_, 'e> {
                     kind,
                     blocks: Vec::new(),
                 });
-                let blocks = self.isolated_blocks(part, note);
+                let blocks = self.detached_blocks(part, note);
                 if let Some(slot) = self.notes.get_mut(index) {
                     slot.blocks = blocks;
                 }
@@ -1139,7 +1151,7 @@ impl<'e> Reader<'_, 'e> {
                     id: id.to_string(),
                     blocks: Vec::new(),
                 });
-                let blocks = self.isolated_blocks(part, element);
+                let blocks = self.detached_blocks(part, element);
                 if let Some(slot) = self.referenced_comments.get_mut(index) {
                     slot.blocks = blocks;
                 }
@@ -1266,6 +1278,13 @@ impl<'e> Reader<'_, 'e> {
             let mut blocks = self.isolated_blocks(self.part, text_box);
             content.floating.append(&mut blocks);
         }
+    }
+
+    fn detached_blocks(&mut self, part: &'e Part, container: Element<'e>) -> Vec<Block> {
+        let outer_breaks = mem::take(&mut self.leading_breaks);
+        let blocks = self.isolated_blocks(part, container);
+        self.leading_breaks = outer_breaks;
+        blocks
     }
 
     fn isolated_blocks(&mut self, part: &'e Part, container: Element<'e>) -> Vec<Block> {

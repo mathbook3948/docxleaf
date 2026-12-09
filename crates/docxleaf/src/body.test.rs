@@ -3240,3 +3240,37 @@ fn a_run_keeps_its_own_emphasis_inside_a_heading() {
 
     assert_eq!(styled(styles, &body), "# plain *slanted* **strong**\n");
 }
+
+#[test]
+fn a_body_break_leads_the_next_paragraph_in_document_order() {
+    let cell = |text: &str| format!("<w:tbl><w:tr><w:tc>{}</w:tc></w:tr></w:tbl>", p(text));
+    let page = r#"<w:br w:type="page"/>"#;
+
+    let before_table = format!("{}{page}{}{}", p("A"), cell("CELL"), p("B"));
+    assert_eq!(
+        markdown_with(&before_table, &[]),
+        "A\n\n| CELL |\n| --- |\n\nB\n"
+    );
+
+    let before_control = format!(
+        "{}{page}<w:sdt><w:sdtContent>{}</w:sdtContent></w:sdt>{}",
+        p("A"),
+        p("IN"),
+        p("B")
+    );
+    assert_eq!(
+        markdown_with(&before_control, &[]),
+        "<!-- page 1 -->\n\nA\n\n<!-- page 2 -->\n\nIN\n\nB\n"
+    );
+
+    let trailing_in_cell = format!(
+        "{}<w:tbl><w:tr><w:tc>{}{page}</w:tc></w:tr></w:tbl>{}",
+        p("A"),
+        p("CELL"),
+        p("B")
+    );
+    assert_eq!(
+        markdown_with(&trailing_in_cell, &[]),
+        "A\n\n| CELL |\n| --- |\n\nB\n"
+    );
+}

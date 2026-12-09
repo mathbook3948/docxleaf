@@ -34,7 +34,8 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A `p` inside a `p`, whether held or direct, reads its content in place and ends the paragraph, so the first joins the host and a further one stands alone.
 - A `r` held directly by an unknown element in a paragraph's `pPr`, in its `pPrChange`, or in its `sectPr`, leads the paragraph in order, and a `sectPr` that gave up a run ends no section.
 - A text element reads its own text and the text of nested text elements in order, a `br` in it is a break at its position, and any other element in it, known, unknown, or foreign, reads as nothing.
-- A `br` directly in the body, as a producer writes it between paragraphs, is a break at the start of the next paragraph in the same body or cell, and with no paragraph after it in its container it reads as nothing.
+- A `br` directly in the body, as a producer writes it between paragraphs, is a break at the start of the next paragraph in document order, which for a table is the first paragraph of its first cell and for a content control the first paragraph inside it, and with no paragraph after it in its container it reads as nothing.
+- The placement of a body-level `br` when no paragraph follows it directly, and inside tables, is not measured against Word.
 - Content that Word refuses may still read where it sits in a part this rule does not inspect, such as a run inside a control, since the main part is only located, not validated.
 - Run content that a producer placed directly in a paragraph, hyperlink, or other inline container, such as a break or text, is read as if it were in a run with no properties.
 - A paragraph is a heading when its own outline level, its style's name `heading N`, or the outline level of its style chain says so, and levels past six become six.
@@ -61,6 +62,7 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A `u`, `highlight`, or `vertAlign` whose `val` is missing or not exactly a value of its enumeration is ignored as if absent, so an inherited value stands, and the enumerations are case-sensitive.
 - A `u` whose `val` is one of the on/off words `true`, `false`, `1`, `0`, `on`, or `off` is `none`, as Word reads it.
 - A character style's `highlight` is not read, since Word shows none from it, while a paragraph style's and a run's own are.
+- Word's own saves of a direct `highlight` over a character style that has a `highlight` drop the direct one (probe H7 in highlight-char-styles and M6 in props-enum-styles), so those two probe pairs differ by Word's save loss, not by a docxleaf gap.
 - The non-toggles `u`, `highlight`, `vertAlign`, and the code font take the most specific level that sets them, so a character style overrides a paragraph style.
 - A heading, title, quote, or code paragraph takes no bold, italic, underline, highlight, or strikethrough from `docDefaults` or its paragraph style, since its role already shows them, but it still takes caps, small caps, and `vertAlign`, and every character style and direct property still applies.
 - A run is an inline code span when its character style chain has a known code style name, such as `HTML Code` or `Verbatim Char`, or a monospace font, and a font the run sets itself decides instead.
