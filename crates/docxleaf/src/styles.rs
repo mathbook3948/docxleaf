@@ -39,7 +39,6 @@ pub(crate) struct CharacterRun {
     pub(crate) link: bool,
     toggles: Toggles,
     underline: Option<bool>,
-    highlight: Option<bool>,
     vertical: Option<Vertical>,
     code: Option<bool>,
 }
@@ -97,13 +96,11 @@ impl RunDef {
                 (None, None) => None,
                 (single, double) => Some(single == Some(true) || double == Some(true)),
             },
-            underline: run.child("u").map(value_is_not_none),
-            highlight: run.child("highlight").map(value_is_not_none),
+            underline: run.child("u").and_then(underline_of),
+            highlight: run.child("highlight").and_then(highlight_of),
             caps: run.child("caps").map(toggle_is_on),
             small_caps: run.child("smallCaps").map(toggle_is_on),
-            vertical: run
-                .child("vertAlign")
-                .map(|element| vertical_of(element.attribute(Ns::W, "val"))),
+            vertical: run.child("vertAlign").and_then(vertical_of),
             font: font_of(run),
         }
     }
@@ -184,7 +181,7 @@ impl RunBase {
             caps: toggles.caps,
             small_caps: toggles.small_caps,
             underline: character.underline.unwrap_or(self.style.underline),
-            highlight: character.highlight.unwrap_or(self.style.highlight),
+            highlight: self.style.highlight,
             vertical: character.vertical.unwrap_or(self.style.vertical),
             code: character.code.unwrap_or(self.style.code),
         }
@@ -238,21 +235,71 @@ impl StyleDef {
     }
 }
 
-pub(crate) fn value_is_not_none(element: Element<'_>) -> bool {
-    element
-        .attribute(Ns::W, "val")
-        .is_none_or(|value| !value.trim().eq_ignore_ascii_case("none"))
+const UNDERLINES: [&str; 17] = [
+    "single",
+    "words",
+    "double",
+    "thick",
+    "dotted",
+    "dottedHeavy",
+    "dash",
+    "dashedHeavy",
+    "dashLong",
+    "dashLongHeavy",
+    "dotDash",
+    "dashDotHeavy",
+    "dotDotDash",
+    "dashDotDotHeavy",
+    "wave",
+    "wavyHeavy",
+    "wavyDouble",
+];
+
+const HIGHLIGHTS: [&str; 16] = [
+    "black",
+    "blue",
+    "cyan",
+    "green",
+    "magenta",
+    "red",
+    "yellow",
+    "white",
+    "darkBlue",
+    "darkCyan",
+    "darkGreen",
+    "darkMagenta",
+    "darkRed",
+    "darkYellow",
+    "darkGray",
+    "lightGray",
+];
+
+pub(crate) fn underline_of(element: Element<'_>) -> Option<bool> {
+    match element.attribute(Ns::W, "val")? {
+        value if UNDERLINES.contains(&value) => Some(true),
+        "none" | "true" | "false" | "1" | "0" | "on" | "off" => Some(false),
+        _ => None,
+    }
+}
+
+pub(crate) fn highlight_of(element: Element<'_>) -> Option<bool> {
+    match element.attribute(Ns::W, "val")? {
+        value if HIGHLIGHTS.contains(&value) => Some(true),
+        "none" => Some(false),
+        _ => None,
+    }
 }
 
 fn is_link_name(name: &str) -> bool {
     is_named(name, &["hyperlink", "followedhyperlink"])
 }
 
-pub(crate) fn vertical_of(value: Option<&str>) -> Vertical {
-    match value.map(str::trim) {
-        Some("superscript") => Vertical::Superscript,
-        Some("subscript") => Vertical::Subscript,
-        _ => Vertical::Baseline,
+pub(crate) fn vertical_of(element: Element<'_>) -> Option<Vertical> {
+    match element.attribute(Ns::W, "val")? {
+        "superscript" => Some(Vertical::Superscript),
+        "subscript" => Some(Vertical::Subscript),
+        "baseline" => Some(Vertical::Baseline),
+        _ => None,
     }
 }
 
@@ -498,7 +545,6 @@ impl Styles {
             link,
             toggles: cascade.toggles(),
             underline: if link { Some(false) } else { cascade.underline },
-            highlight: cascade.highlight,
             vertical: cascade.vertical,
             code: if code_named { Some(true) } else { code_font },
         }

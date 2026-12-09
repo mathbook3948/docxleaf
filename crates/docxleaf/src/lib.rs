@@ -75,5 +75,9 @@ mod main_root;
 mod unknown_elements;
 
 #[cfg(test)]
+#[path = "word_reading.test.rs"]
+mod word_reading;
+
+#[cfg(test)]
 #[path = "lib.test.rs"]
 mod tests;
