@@ -163,11 +163,10 @@ fn load_graphics<'p>(
     parts: impl Iterator<Item = &'p Part>,
 ) -> Result<HashMap<String, Part>, Error> {
     let mut loaded: HashMap<String, Part> = HashMap::new();
-    let mut tried: HashSet<String> = HashSet::new();
     for part in parts {
         for kind in [PartKind::DiagramData, PartKind::Chart] {
             for name in part.related_part_names(kind) {
-                if !tried.insert(name.clone()) {
+                if loaded.contains_key(&name) {
                     continue;
                 }
                 if let Some(graphic) = package.part_named(&name, kind)? {

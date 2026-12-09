@@ -132,6 +132,7 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A style or relationship cut by the error is dropped with the entry it was in.
 - Numbering, settings, comments, comment extensions, notes, headers, footers, charts, diagrams, and the content types are all or nothing, as their entries depend on one another or Word shows no sign of keeping a prefix.
 - A relationships part is read by local names, so its root and entries count in any namespace or none, and an entry without `Id`, `Type`, and `Target` is skipped.
+- A damaged `[Content_Types].xml` reads as absent, no Word evidence covers this case, and the only effect is that a picture's media type comes from its file extension.
 - A numbering part that is absent or damaged gives no labels, where Word numbers its paragraphs with a default list of its own.
 - A damaged part costs no more than reading it whole, and `Limits` still bound what it parsed.
 - A diagram or chart renders after the paragraph that holds its drawing, and the drawing's image is still produced.
