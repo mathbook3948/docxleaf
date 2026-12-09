@@ -6,7 +6,7 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ### Changed
 
-- Large documents convert with about a quarter fewer instructions than in 0.1.2 (`tables.docx` 1732M to 1303M, `report.docx` 529M to 412M under callgrind), with the same output. Element and attribute names are hashed once with a cheaper seeded hash, namespace prefixes are resolved once per scope, Markdown text is escaped in one pass, and text in a paragraph or cell is no longer copied before rendering.
+- Large documents convert with 22 to 25 percent fewer instructions than in 0.1.2 (`tables.docx` 1732M to 1303M, `report.docx` 529M to 412M under callgrind), with the same output. Element and attribute names are hashed once with a cheaper seeded hash, namespace prefixes are resolved once per scope, Markdown text is escaped in one pass, and text in a paragraph or cell is no longer copied before rendering.
 
 ### Fixed
 
