@@ -2241,3 +2241,19 @@ fn a_cell_with_very_many_list_items_and_levels_renders_linearly() {
     assert_eq!(deep_text.matches("<li>").count(), count);
     assert!(deep_text.len() < count * "<ul><li>x</li></ul></li>".len() + 100);
 }
+
+#[test]
+fn only_a_period_right_after_leading_digits_is_escaped() {
+    assert_eq!(render_inlines(vec![plain("12. a")]), "12\\. a\n");
+    assert_eq!(render_inlines(vec![plain("12.5 a. b")]), "12.5 a. b\n");
+    assert_eq!(render_inlines(vec![plain("3) x")]), "3\\) x\n");
+}
+
+#[test]
+fn many_periods_after_a_long_number_render_in_one_pass() {
+    let text = format!("{}{}", "1".repeat(200_000), ".".repeat(200_000));
+
+    let output = render_inlines(vec![plain(&text)]);
+
+    assert_eq!(output, format!("{text}\n"));
+}
