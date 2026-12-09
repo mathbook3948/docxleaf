@@ -1,6 +1,8 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::hash::BuildHasher;
+use std::hash::BuildHasherDefault;
+use std::hash::Hasher;
 use std::hash::RandomState;
 
 use quick_xml::NsReader;
@@ -158,7 +160,7 @@ pub(crate) struct Tree {
     name_spans: Vec<(u32, u32)>,
     name_next: Vec<u32>,
     name_facts: Vec<NameFacts>,
-    name_ids: HashMap<u64, u32>,
+    name_ids: HashMap<u64, u32, BuildHasherDefault<KeyedHash>>,
     name_hasher: RandomState,
     root: usize,
 }
@@ -264,6 +266,25 @@ fn index_of(length: usize) -> Result<u32, Error> {
         })
 }
 
+#[derive(Default)]
+struct KeyedHash(u64);
+
+impl Hasher for KeyedHash {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            self.0 = self.0.rotate_left(8) ^ u64::from(*byte);
+        }
+    }
+
+    fn write_u64(&mut self, value: u64) {
+        self.0 = value;
+    }
+}
+
 impl Tree {
     fn new() -> Self {
         Self {
@@ -274,7 +295,7 @@ impl Tree {
             name_spans: Vec::new(),
             name_next: Vec::new(),
             name_facts: Vec::new(),
-            name_ids: HashMap::new(),
+            name_ids: HashMap::default(),
             name_hasher: RandomState::new(),
             root: 0,
         }
