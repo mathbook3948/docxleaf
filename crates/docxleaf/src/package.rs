@@ -64,6 +64,7 @@ impl<'a> Package<'a> {
             relationships_of(lenient(&root_rels, RELATIONSHIPS, limits, &mut budget)?);
         let main_target = root_relationships
             .iter()
+            .rev()
             .find(|relationship| !relationship.external && relationship.is("officeDocument"))
             .ok_or_else(|| missing("the package has no officeDocument relationship"))?;
         let main_part = resolve("", &main_target.target);

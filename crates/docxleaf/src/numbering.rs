@@ -10,6 +10,7 @@ use crate::xml::Ns;
 const LEVELS: usize = 9;
 const MAX_LINK_STEPS: usize = 16;
 const MAX_LETTER_REPEAT: u32 = 26;
+const MAX_LABEL_CHARS: usize = 64;
 const GANADA: [char; 14] = [
     '가', '나', '다', '라', '마', '바', '사', '아', '자', '차', '카', '타', '파', '하',
 ];
@@ -83,7 +84,11 @@ impl Level {
                 .and_then(|value| value.trim().parse().ok())
                 .unwrap_or(0),
             format: value_of(element, "numFmt").unwrap_or("decimal").to_string(),
-            text: value_of(element, "lvlText").unwrap_or_default().to_string(),
+            text: value_of(element, "lvlText")
+                .unwrap_or_default()
+                .chars()
+                .take(MAX_LABEL_CHARS)
+                .collect(),
             restart: value_of(element, "lvlRestart").and_then(|value| value.trim().parse().ok()),
             legal: element.child(Ns::W, "isLgl").is_some_and(toggle_is_on),
             indent: element.properties("pPr").child("ind").and_then(left_indent),
@@ -298,7 +303,8 @@ impl Counters {
             };
             Some(format_number(format, number))
         });
-        let label = label.trim();
+        let label: String = label.trim().chars().take(MAX_LABEL_CHARS).collect();
+        let label = label.trim_end();
         (!label.is_empty()).then(|| Marker::Label(label.to_string()))
     }
 }

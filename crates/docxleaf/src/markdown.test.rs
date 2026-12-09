@@ -45,7 +45,7 @@ fn body_of(inlines: Vec<Inline>) -> Block {
 }
 
 fn heading(level: u8, text: &str) -> Block {
-    paragraph(Role::Heading(level), vec![plain(text)])
+    paragraph(Role::Heading { level, label: None }, vec![plain(text)])
 }
 
 fn item(depth: u8, marker: Marker, text: &str) -> Block {
@@ -212,7 +212,13 @@ fn line_break_in_list_item_indents_to_content_column() {
 fn line_break_in_heading_becomes_space() {
     let inlines = vec![plain("a"), Inline::LineBreak, plain("b")];
     assert_eq!(
-        render_blocks(vec![paragraph(Role::Heading(2), inlines)]),
+        render_blocks(vec![paragraph(
+            Role::Heading {
+                level: 2,
+                label: None
+            },
+            inlines
+        )]),
         "## a b\n"
     );
 }

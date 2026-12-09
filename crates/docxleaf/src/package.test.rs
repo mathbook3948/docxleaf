@@ -59,6 +59,21 @@ fn accepts_the_strict_office_document_type() {
 }
 
 #[test]
+fn reads_the_last_of_several_main_relationships_as_a_fresh_word_does() {
+    let rels = format!(
+        r#"{RELS_OPEN}<Relationship Id="rId1" Type="{RELS_TYPE}/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="{RELS_TYPE}/officeDocument" Target="word/other.xml"/><Relationship Id="rId3" Type="{RELS_TYPE}/officeDocument" Target="https://example.com/x.xml" TargetMode="External"/></Relationships>"#
+    );
+    let document = format!(r#"<w:document xmlns:w="{}"/>"#, fixture::W);
+    let bytes = fixture::zip(&[
+        ("_rels/.rels", rels.as_bytes()),
+        ("word/document.xml", document.as_bytes()),
+        ("word/other.xml", document.as_bytes()),
+    ]);
+
+    assert_eq!(open(&bytes).main_part, "word/other.xml");
+}
+
+#[test]
 fn resolves_relative_absolute_dotted_and_encoded_targets() {
     let document = format!(r#"<w:document xmlns:w="{}"/>"#, fixture::W);
     let cases = [

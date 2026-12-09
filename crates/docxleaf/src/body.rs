@@ -59,7 +59,6 @@ mod graphics;
 mod locate;
 
 const MAX_LIST_DEPTH: usize = 9;
-const MAX_CHAPTER_CHARS: usize = 64;
 const MAX_GRID_COLUMNS: usize = 1024;
 const DEFAULT_LEVEL_INDENT: i64 = 720;
 const PRIVATE_USE: std::ops::RangeInclusive<u32> = 0xE000..=0xF8FF;
@@ -731,7 +730,12 @@ impl<'e> Reader<'_, 'e> {
             .child("outlineLvl")
             .and_then(|level| level.attribute(Ns::W, "val"))
             .and_then(|level| level.trim().parse::<u8>().ok())
-            .map(|level| (level < 9).then(|| Role::Heading(level.saturating_add(1).min(6))));
+            .map(|level| {
+                (level < 9).then(|| Role::Heading {
+                    level: level.saturating_add(1).min(6),
+                    label: None,
+                })
+            });
         let heading = direct_heading.unwrap_or(style.heading);
         let plain = if style.code {
             Role::Code
@@ -766,10 +770,15 @@ impl<'e> Reader<'_, 'e> {
                     marker,
                 }
             }
-            (heading, marker) => {
-                if let (Some(Role::Heading(level)), Some((_, marker))) = (&heading, marker) {
-                    self.chapter = chapter_label(&marker).map(|label| (*level, label));
+            (Some(Role::Heading { level, .. }), Some((_, marker))) => {
+                self.chapter = chapter_label(&marker).map(|label| (level, label));
+                self.open_lists.clear();
+                Role::Heading {
+                    level,
+                    label: shown_label(&marker),
                 }
+            }
+            (heading, _) => {
                 self.open_lists.clear();
                 heading.unwrap_or(plain)
             }
@@ -1427,15 +1436,22 @@ fn columns_of(cell: &Cell) -> usize {
     usize::try_from(cell.columns).unwrap_or(usize::MAX)
 }
 
+fn shown_label(marker: &Marker) -> Option<String> {
+    let label = match marker {
+        Marker::Bullet => return None,
+        Marker::Number(number) => format!("{number}."),
+        Marker::Label(label) => label.trim().to_string(),
+    };
+    (!label.is_empty()).then_some(label)
+}
+
 fn chapter_label(marker: &Marker) -> Option<String> {
     let label = match marker {
         Marker::Bullet => return None,
         Marker::Number(number) => number.to_string(),
         Marker::Label(label) => label
             .trim_end_matches(|c: char| c == '.' || c.is_whitespace())
-            .chars()
-            .take(MAX_CHAPTER_CHARS)
-            .collect(),
+            .to_string(),
     };
     (!label.is_empty()).then_some(label)
 }
