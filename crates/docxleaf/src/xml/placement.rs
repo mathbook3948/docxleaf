@@ -722,3 +722,7 @@ const SCHEMA_NAMES: [&str; 614] = [
     "yearShort",
     "zoom",
 ];
+
+#[cfg(test)]
+#[path = "placement.test.rs"]
+mod tests;
