@@ -68,6 +68,8 @@ fn an_unknown_element_reads_through_in_links_controls_and_tracked_changes() {
         "w:smartTag",
         "w:customXml",
         "w:fldSimple",
+        "w:dir",
+        "w:bdo",
     ] {
         let body = para(&format!("<{host}>{}</{host}>", held(&run("kept"))));
 
@@ -281,4 +283,27 @@ fn unknown_elements_nested_to_the_depth_limit_do_not_overflow() {
     }
 
     assert_eq!(markdown(&para(&inner)), "deep\n");
+}
+
+#[test]
+fn an_unknown_element_reads_through_in_a_text_box() {
+    let body = para(&format!(
+        r#"<w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml"><v:textbox><w:txbxContent>{}</w:txbxContent></v:textbox></v:shape></w:pict></w:r>"#,
+        held(&para(&run("boxed")))
+    ));
+
+    assert!(markdown(&body).contains("boxed"));
+}
+
+#[test]
+fn an_unknown_element_reads_through_in_ruby_text_and_base() {
+    let body = para(&format!(
+        "<w:r><w:ruby><w:rt>{}</w:rt><w:rubyBase>{}</w:rubyBase></w:ruby></w:r>",
+        held(&run("reading")),
+        held(&run("base"))
+    ));
+
+    let text = markdown(&body);
+
+    assert!(text.contains("reading") && text.contains("base"), "{text}");
 }

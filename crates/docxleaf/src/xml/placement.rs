@@ -1,6 +1,6 @@
 use super::Ns;
 
-const HOSTS: [&str; 14] = [
+const HOSTS: [&str; 19] = [
     "p",
     "body",
     "tc",
@@ -15,6 +15,11 @@ const HOSTS: [&str; 14] = [
     "fldSimple",
     "smartTag",
     "customXml",
+    "dir",
+    "bdo",
+    "txbxContent",
+    "rubyBase",
+    "rt",
 ];
 
 const TRACKED: [&str; 4] = ["ins", "del", "moveFrom", "moveTo"];

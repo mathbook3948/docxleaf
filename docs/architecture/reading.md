@@ -29,6 +29,7 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A root outside the main namespace is refused, unless it is in a namespace docxleaf does not understand and its own prefix is listed in its `mc:Ignorable`, which makes it an empty document, and this applies to the main part only.
 - An element in the main namespace that no schema defines reads as if its tags were absent wherever its children can stand, at any depth, in one place while the XML tree is built, so every reader sees the content in its host.
 - The hosts are `p`, `body`, `tc`, `r`, `tbl`, `tr`, `sdtContent`, `hyperlink`, `hdr`, `ftr`, `comment`, `fldSimple`, `smartTag`, and `customXml`, plus `ins`, `del`, `moveFrom`, and `moveTo` inside a host and `footnote` and `endnote` in their notes part.
+- `dir`, `bdo`, `txbxContent`, `rubyBase`, and `rt` are hosts too, since each holds the same content as a measured host, a link's, a body's, or a run's, and no Word evidence covers them yet.
 - An unknown element anywhere else, such as in `rPr`, `tblPr`, or a foreign element, keeps its place and reads as nothing.
 - Text directly in an unknown element is dropped, and a `br` it holds is a break of its paragraph.
 - A `p` inside a `p`, whether held or direct, reads its content in place and ends the paragraph, so the first joins the host and a further one stands alone.
