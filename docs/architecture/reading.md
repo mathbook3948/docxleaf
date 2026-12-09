@@ -45,6 +45,7 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A heading that is also numbered stays a heading and shows its list label before its text, as Word shows it, and a bullet is not shown.
 - A numbered paragraph is a list item whose marker is the label Word computes from the numbering definitions, counted per abstract numbering definition.
 - A decimal label of the form `N.` becomes a Markdown ordered item, a bullet becomes `-`, and any other label is written as text after `-`.
+- A level with legal numbering (`isLgl`) shows every level of its label in Arabic numerals, so a roman or letter level becomes decimal while `decimalZero` keeps its leading zero, as in `Section 1.01`.
 - A level text and the label it gives are each cut to 64 characters, so a label costs bounded work and output on every paragraph that shows it, and how Word shows a longer level text is not measured.
 - A list item's depth follows its left indentation relative to the list items before it, since Word nests lists with separate single-level definitions as often as with levels, and its numbering level when the indentation is the same within the same list definition, as other writers leave it.
 - Ruby text, such as furigana, renders as HTML `<ruby>` with its reading in `<rt>`, and ruby without a reading is its base text.

@@ -370,10 +370,11 @@ impl Counters {
                 .or(state.start_override)
                 .or_else(|| definition.map(|d| d.start))
                 .unwrap_or(0);
-            let format = if current.legal {
+            let format = definition.map_or("decimal", |d| d.format.as_str());
+            let format = if current.legal && !matches!(format, "decimal" | "decimalZero") {
                 "decimal"
             } else {
-                definition.map_or("decimal", |d| d.format.as_str())
+                format
             };
             Some(format_number(format, number))
         });
