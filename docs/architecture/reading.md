@@ -36,7 +36,7 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A text element reads its own text and the text of nested text elements in order, a `br` in it is a break at its position, and any other element in it, known, unknown, or foreign, reads as nothing.
 - A `br` directly in the body, as a producer writes it between paragraphs, is a break at the start of the next paragraph in document order, which for a content control is the first paragraph inside it, and with no paragraph after it in its container it reads as nothing.
 - A `br` directly in the body that a table follows is a break before the table, so a page break starts the page with the table.
-- The placement of a body-level `br` when no paragraph follows it directly, and inside tables, is not measured against Word.
+- The placement of a body-level `br` when no paragraph follows it directly, inside tables, and at the end of a content control, where it is dropped, is not measured against Word.
 - Content that Word refuses may still read where it sits in a part this rule does not inspect, such as a run inside a control, since the main part is only located, not validated.
 - Run content that a producer placed directly in a paragraph, hyperlink, or other inline container, such as a break or text, is read as if it were in a run with no properties.
 - A paragraph is a heading when its own outline level, its style's name `heading N`, or the outline level of its style chain says so, and levels past six become six.
