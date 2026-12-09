@@ -55,6 +55,7 @@ pub(crate) struct ParagraphFacts {
 pub(crate) struct NumberingRef {
     pub(crate) num_id: String,
     pub(crate) level: u8,
+    pub(crate) direct: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -509,6 +510,7 @@ impl Styles {
                 (num_id != "0").then(|| NumberingRef {
                     num_id: num_id.to_string(),
                     level: def.num_level.unwrap_or(0),
+                    direct: false,
                 })
             });
         let named = |test: fn(&str) -> bool| {

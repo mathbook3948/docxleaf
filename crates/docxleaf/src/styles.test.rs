@@ -152,7 +152,8 @@ fn numbering_inherited_with_level() {
         s.paragraph("Child").numbering,
         Some(NumberingRef {
             num_id: "7".to_string(),
-            level: 1
+            level: 1,
+            direct: false
         })
     );
 }

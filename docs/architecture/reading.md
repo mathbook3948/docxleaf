@@ -151,7 +151,8 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - With more than one `officeDocument` relationship in the package relationships, the main part is the target of the last, as a fresh Word reads it on its first open.
 - A relationships part is read by local names, so its root and entries count in any namespace or none, and an entry without `Id`, `Type`, and `Target` is skipped.
 - A damaged `[Content_Types].xml` reads as absent, no Word evidence covers this case, and the only effect is that a picture's media type comes from its file extension.
-- A numbering part that is absent or damaged gives no labels, where Word numbers its paragraphs with a default list of its own.
+- A numbering part that is absent or damaged numbers paragraphs with Word's default list, one decimal list of nine levels each showing only its own number, such as `2.`, indented half an inch per level.
+- In that default list, every paragraph numbered through its style shares one plain instance and every paragraph numbered directly shares another that restarts at its first paragraph, and both count on one counter, as Word numbers them (the docx4j `broken-part` probes).
 - A damaged part costs no more than reading it whole, and `Limits` still bound what it parsed.
 - A diagram or chart renders after the paragraph that holds its drawing, and the drawing's image is still produced.
 - A diagram or chart part renders at the first drawing that uses it, and later drawings of the same part add only their image.

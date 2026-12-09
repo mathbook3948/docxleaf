@@ -72,7 +72,7 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
     let numbering = package
         .related_part(PartKind::Numbering)?
         .map(|part| Numbering::parse(part.root(), &styles))
-        .unwrap_or_default();
+        .unwrap_or_else(Numbering::word_default);
     let footnotes = package.related_part(PartKind::Footnotes)?;
     let endnotes = package.related_part(PartKind::Endnotes)?;
     let comments = package.related_part(PartKind::Comments)?;
@@ -744,7 +744,8 @@ impl<'e> Reader<'_, 'e> {
         } else {
             Role::Body
         };
-        let numbering = direct_numbering(properties, style.numbering);
+        let numbering = direct_numbering(properties, style.numbering)
+            .map(|reference| self.numbering.instance(reference));
         let marker = numbering.and_then(|reference| {
             self.counters
                 .next(self.numbering, &reference.num_id, reference.level)
@@ -1529,6 +1530,7 @@ fn direct_numbering(
         Some(num_id) => Some(NumberingRef {
             num_id: num_id.to_string(),
             level: level.unwrap_or(0),
+            direct: true,
         }),
         None => inherited.map(|reference| NumberingRef {
             level: level.unwrap_or(reference.level),

@@ -13,6 +13,7 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 - Run properties now read as Word reads them. An underline, highlight, or vertical alignment with a missing, misspelled, or differently cased value is ignored so the style's value stands, the on/off words as an underline value mean no underline, and a highlight in a character style is not shown.
 - A numbered heading now shows its list label before its text, such as `# 2. Scope`, as Word shows it.
 - A list label from a very long level text is now cut to 64 characters, so a hostile numbering part can no longer make the output grow with the label length times the number of items.
+- Paragraphs that refer to a numbering part that is missing or damaged are now numbered with Word's default decimal list, as Word numbers them, instead of losing their labels.
 - A package with several main document relationships now reads the last one's part, as Word reads it on a fresh open, instead of the first.
 - Alternate content that requires the newer Word namespaces, such as `w16sdtfl` or `w16du`, now takes that choice as Word does instead of an older one.
 - A `w:br` inside a `w:t` or an `w:instrText` outside a field now breaks the line at its place, the text around it is kept, and a `w:br` directly in the body breaks at the start of the next paragraph.
