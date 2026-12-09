@@ -1,4 +1,5 @@
 use super::*;
+use crate::error::ErrorKind;
 use crate::fixture::docx;
 use crate::fixture::docx_with;
 

@@ -54,6 +54,7 @@ pub(crate) enum Ns {
     W15,
     None,
     Other,
+    Ignored,
 }
 
 impl Ns {
@@ -258,6 +259,17 @@ impl Tree {
         }
     }
 
+    pub(crate) fn top_level(&self) -> impl Iterator<Item = Element<'_>> {
+        Children {
+            tree: self,
+            next: u32::try_from(self.root).unwrap_or(NONE),
+        }
+        .filter_map(|child| match child {
+            Child::Element(element) => Some(element),
+            Child::Text(_) => None,
+        })
+    }
+
     pub(crate) fn root(&self) -> Element<'_> {
         match self.nodes.get(self.root) {
             Some(NodeData::Element(data)) => Element { tree: self, data },
@@ -414,7 +426,15 @@ pub(crate) fn parse_within(
     limits: &Limits,
     budget: &mut TreeBudget,
 ) -> Result<Tree, Error> {
-    parse(bytes, limits, budget, false)
+    parse(bytes, limits, budget, Mode::Whole)
+}
+
+pub(crate) fn parse_main(
+    bytes: &[u8],
+    limits: &Limits,
+    budget: &mut TreeBudget,
+) -> Result<Tree, Error> {
+    parse(bytes, limits, budget, Mode::Main)
 }
 
 pub(crate) fn parse_prefix(
@@ -422,7 +442,14 @@ pub(crate) fn parse_prefix(
     limits: &Limits,
     budget: &mut TreeBudget,
 ) -> Result<Tree, Error> {
-    parse(bytes, limits, budget, true)
+    parse(bytes, limits, budget, Mode::Prefix)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Whole,
+    Prefix,
+    Main,
 }
 
 struct Parsing {
@@ -430,13 +457,15 @@ struct Parsing {
     open: Vec<Open>,
     top: Chain,
     root: Option<usize>,
+    alternate_at_top: bool,
+    main: bool,
 }
 
 fn parse(
     bytes: &[u8],
     limits: &Limits,
     budget: &mut TreeBudget,
-    keep_prefix: bool,
+    mode: Mode,
 ) -> Result<Tree, Error> {
     let text = decode(bytes)?;
     let mut parsing = Parsing {
@@ -444,12 +473,14 @@ fn parse(
         open: Vec::new(),
         top: Chain::EMPTY,
         root: None,
+        alternate_at_top: false,
+        main: mode == Mode::Main,
     };
     let outcome = read_events(&text, &mut parsing, limits, budget);
     let mut tree = parsing.tree;
     match outcome {
         Ok(()) => {}
-        Err(error) if keep_prefix && error.kind() == ErrorKind::BadXml => {
+        Err(error) if mode == Mode::Prefix && error.kind() == ErrorKind::BadXml => {
             if parsing.root.is_none() {
                 let Some(Open {
                     kind: Kind::Element(node),
@@ -467,9 +498,14 @@ fn parse(
         }
         Err(error) => return Err(error),
     }
-    tree.root = parsing
-        .root
-        .ok_or_else(|| bad_xml("the part has no root element"))?;
+    let root = match parsing.root {
+        Some(root) => root,
+        None if mode == Mode::Main && parsing.alternate_at_top => {
+            tree.add_element(Ns::W, "body", (0, 0), budget)? as usize
+        }
+        None => return Err(bad_xml("the part has no root element")),
+    };
+    tree.root = root;
     Ok(tree)
 }
 
@@ -484,6 +520,8 @@ fn read_events(
         open,
         top,
         root,
+        alternate_at_top,
+        main,
     } = parsing;
     let mut reader = NsReader::from_str(text);
     loop {
@@ -498,7 +536,7 @@ fn read_events(
                     tree,
                     open,
                     &start,
-                    ns,
+                    element_ns(&reader, open, &start, ns, *main),
                     markup_compatibility,
                     budget,
                 )?;
@@ -511,16 +549,18 @@ fn read_events(
                     tree,
                     open,
                     &start,
-                    ns,
+                    element_ns(&reader, open, &start, ns, *main),
                     markup_compatibility,
                     budget,
                 )?;
+                *alternate_at_top |= open.is_empty() && matches!(kind, Kind::Alternate);
                 close(tree, open, top, Open::new(kind), root)?;
             }
             Event::End(_) => {
                 let Some(closed) = open.pop() else {
                     return Err(bad_xml("an end tag closes no element"));
                 };
+                *alternate_at_top |= open.is_empty() && matches!(closed.kind, Kind::Alternate);
                 close(tree, open, top, closed, root)?;
             }
             Event::Text(chunk) => push_text(tree, open, &chunk.xml10_content(), budget)?,
@@ -587,6 +627,44 @@ fn open_kind(
         (first, count),
         budget,
     )?))
+}
+
+fn element_ns(
+    reader: &NsReader<&[u8]>,
+    open: &[Open],
+    start: &BytesStart<'_>,
+    ns: Ns,
+    main: bool,
+) -> Ns {
+    if main && ns == Ns::Other && is_ignorable_root(reader, open, start) {
+        Ns::Ignored
+    } else {
+        ns
+    }
+}
+
+fn is_ignorable_root(reader: &NsReader<&[u8]>, open: &[Open], start: &BytesStart<'_>) -> bool {
+    if open
+        .iter()
+        .any(|parent| matches!(parent.kind, Kind::Element(_)))
+    {
+        return false;
+    }
+    let Some(prefix) = start.name().prefix() else {
+        return false;
+    };
+    start.attributes().flatten().any(|attribute| {
+        let (resolved, local) = reader.resolver().resolve_attribute(attribute.key);
+        matches!(&resolved, ResolveResult::Bound(namespace) if namespace.0 == MARKUP_COMPATIBILITY)
+            && local.as_ref() == "Ignorable"
+            && attribute
+                .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                .is_ok_and(|value| {
+                    value
+                        .split_ascii_whitespace()
+                        .any(|token| token == prefix.as_ref())
+                })
+    })
 }
 
 fn read_attributes(

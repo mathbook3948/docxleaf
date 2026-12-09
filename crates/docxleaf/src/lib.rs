@@ -67,5 +67,9 @@ pub fn to_markdown_with(bytes: &[u8], options: &Options) -> Result<String, Error
 mod broken_parts;
 
 #[cfg(test)]
+#[path = "main_root.test.rs"]
+mod main_root;
+
+#[cfg(test)]
 #[path = "lib.test.rs"]
 mod tests;

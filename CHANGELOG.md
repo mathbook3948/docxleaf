@@ -7,6 +7,7 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 ### Fixed
 
 - A document whose styles, numbering, settings, notes, comments, headers, footers, or relationships parts are damaged now reads instead of failing as a whole, as Word reads it. A part that cannot be read is treated as absent, the styles and relationships before the damage are kept, and relationships in the wrong namespace are read. Only a damaged main document part is still an error.
+- A main document whose root is not a plain `document` with a `body` now reads the content Word keeps. This covers alternate content at the root, an unknown root element holding paragraphs, tables, or controls, a bare `body`, `p`, or control as the root, joined `document` elements, and a `body` nested inside a `body`. Roots Word refuses are still errors.
 
 ## 0.1.1
 
