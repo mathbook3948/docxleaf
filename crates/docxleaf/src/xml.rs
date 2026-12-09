@@ -875,8 +875,26 @@ impl<'t> Element<'t> {
         })
     }
 
+    pub(crate) fn children_named<'n>(
+        self,
+        ns: Ns,
+        name: &'n str,
+    ) -> impl Iterator<Item = Element<'t>> + 'n
+    where
+        't: 'n,
+    {
+        self.elements().filter(move |element| element.is(ns, name))
+    }
+
     pub(crate) fn child(self, ns: Ns, name: &str) -> Option<Element<'t>> {
         self.elements().find(|element| element.is(ns, name))
+    }
+
+    pub(crate) fn properties(self, container: &'static str) -> Properties<'t> {
+        Properties {
+            owner: self,
+            container,
+        }
     }
 
     pub(crate) fn text(self) -> String {
@@ -888,6 +906,30 @@ impl<'t> Element<'t> {
             }
         }
         text
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Properties<'t> {
+    owner: Element<'t>,
+    container: &'static str,
+}
+
+impl<'t> Properties<'t> {
+    pub(crate) fn all(self, name: &'static str) -> impl Iterator<Item = Element<'t>> {
+        let container = self.container;
+        self.owner
+            .elements()
+            .filter(move |element| element.is(Ns::W, container))
+            .flat_map(move |holder| {
+                holder
+                    .elements()
+                    .filter(move |element| element.is(Ns::W, name))
+            })
+    }
+
+    pub(crate) fn child(self, name: &'static str) -> Option<Element<'t>> {
+        self.all(name).last()
     }
 }
 

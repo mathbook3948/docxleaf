@@ -5,6 +5,7 @@ use crate::model::TextStyle;
 use crate::model::Vertical;
 use crate::xml::Element;
 use crate::xml::Ns;
+use crate::xml::Properties;
 
 const MAX_CHAIN: usize = 64;
 
@@ -86,22 +87,22 @@ pub(crate) fn toggle_is_on(element: Element<'_>) -> bool {
 }
 
 impl RunDef {
-    fn read(run: Element<'_>) -> Self {
-        let single = run.child(Ns::W, "strike").map(toggle_is_on);
-        let double = run.child(Ns::W, "dstrike").map(toggle_is_on);
+    fn read(run: Properties<'_>) -> Self {
+        let single = run.child("strike").map(toggle_is_on);
+        let double = run.child("dstrike").map(toggle_is_on);
         Self {
-            bold: run.child(Ns::W, "b").map(toggle_is_on),
-            italic: run.child(Ns::W, "i").map(toggle_is_on),
+            bold: run.child("b").map(toggle_is_on),
+            italic: run.child("i").map(toggle_is_on),
             strike: match (single, double) {
                 (None, None) => None,
                 (single, double) => Some(single == Some(true) || double == Some(true)),
             },
-            underline: run.child(Ns::W, "u").map(value_is_not_none),
-            highlight: run.child(Ns::W, "highlight").map(value_is_not_none),
-            caps: run.child(Ns::W, "caps").map(toggle_is_on),
-            small_caps: run.child(Ns::W, "smallCaps").map(toggle_is_on),
+            underline: run.child("u").map(value_is_not_none),
+            highlight: run.child("highlight").map(value_is_not_none),
+            caps: run.child("caps").map(toggle_is_on),
+            small_caps: run.child("smallCaps").map(toggle_is_on),
             vertical: run
-                .child(Ns::W, "vertAlign")
+                .child("vertAlign")
                 .map(|element| vertical_of(element.attribute(Ns::W, "val"))),
             font: font_of(run),
         }
@@ -203,25 +204,23 @@ impl StyleDef {
             based_on: value_of("basedOn"),
             ..Self::default()
         };
-        if let Some(paragraph) = style.child(Ns::W, "pPr") {
+        {
+            let paragraph = style.properties("pPr");
             def.outline_level = paragraph
-                .child(Ns::W, "outlineLvl")
+                .child("outlineLvl")
                 .and_then(|element| element.attribute(Ns::W, "val"))
                 .and_then(|value| value.trim().parse().ok());
-            if let Some(numbering) = paragraph.child(Ns::W, "numPr") {
-                def.num_id = numbering
-                    .child(Ns::W, "numId")
+            let numbering = |name: &'static str| {
+                paragraph
+                    .all("numPr")
+                    .filter_map(|numbering| numbering.child(Ns::W, name))
+                    .last()
                     .and_then(|element| element.attribute(Ns::W, "val"))
-                    .map(|value| value.trim().to_string());
-                def.num_level = numbering
-                    .child(Ns::W, "ilvl")
-                    .and_then(|element| element.attribute(Ns::W, "val"))
-                    .and_then(|value| value.trim().parse().ok());
-            }
+            };
+            def.num_id = numbering("numId").map(|value| value.trim().to_string());
+            def.num_level = numbering("ilvl").and_then(|value| value.trim().parse().ok());
         }
-        if let Some(run) = style.child(Ns::W, "rPr") {
-            def.run = RunDef::read(run);
-        }
+        def.run = RunDef::read(style.properties("rPr"));
         def
     }
 
@@ -257,15 +256,20 @@ pub(crate) fn vertical_of(value: Option<&str>) -> Vertical {
     }
 }
 
-pub(crate) fn font_of(properties: Element<'_>) -> Option<String> {
-    let fonts = properties.child(Ns::W, "rFonts")?;
-    if fonts.attribute(Ns::W, "asciiTheme").is_some() {
+pub(crate) fn font_of(properties: Properties<'_>) -> Option<String> {
+    let attribute = |name: &str| {
+        properties
+            .all("rFonts")
+            .filter_map(|fonts| fonts.attribute(Ns::W, name))
+            .last()
+    };
+    if attribute("asciiTheme").is_some() {
         return None;
     }
-    let ascii = fonts.attribute(Ns::W, "ascii");
-    let themed = fonts.attribute(Ns::W, "hAnsiTheme").is_some();
+    let ascii = attribute("ascii");
+    let themed = attribute("hAnsiTheme").is_some();
     ascii
-        .or_else(|| (!themed).then(|| fonts.attribute(Ns::W, "hAnsi")).flatten())
+        .or_else(|| (!themed).then(|| attribute("hAnsi")).flatten())
         .map(str::trim)
         .filter(|font| !font.is_empty())
         .map(str::to_string)
@@ -383,8 +387,7 @@ impl Styles {
         let defaults = root
             .child(Ns::W, "docDefaults")
             .and_then(|defaults| defaults.child(Ns::W, "rPrDefault"))
-            .and_then(|default| default.child(Ns::W, "rPr"))
-            .map(RunDef::read)
+            .map(|default| RunDef::read(default.properties("rPr")))
             .unwrap_or_default();
         let mut styles = Self {
             by_id,
