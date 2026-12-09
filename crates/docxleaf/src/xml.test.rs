@@ -372,3 +372,47 @@ fn a_prefix_still_obeys_the_tree_budget() {
         ErrorKind::LimitExceeded
     );
 }
+
+#[test]
+fn alternate_content_requiring_a_namespace_word_writes_is_taken() {
+    for (prefix, uri) in [
+        (
+            "w15",
+            "http://schemas.microsoft.com/office/word/2012/wordml",
+        ),
+        (
+            "w16se",
+            "http://schemas.microsoft.com/office/word/2015/wordml/symex",
+        ),
+        (
+            "w16cid",
+            "http://schemas.microsoft.com/office/word/2016/wordml/cid",
+        ),
+        (
+            "w16",
+            "http://schemas.microsoft.com/office/word/2018/wordml",
+        ),
+        (
+            "w16cex",
+            "http://schemas.microsoft.com/office/word/2018/wordml/cex",
+        ),
+        (
+            "w16sdtdh",
+            "http://schemas.microsoft.com/office/word/2020/wordml/sdtdatahash",
+        ),
+        (
+            "w16du",
+            "http://schemas.microsoft.com/office/word/2023/wordml/word16du",
+        ),
+        (
+            "w16sdtfl",
+            "http://schemas.microsoft.com/office/word/2024/wordml/sdtformatlock",
+        ),
+    ] {
+        let xml = format!(
+            r#"<w:r xmlns:w="{W}" xmlns:mc="{MARKUP_COMPATIBILITY}" xmlns:{prefix}="{uri}"><mc:AlternateContent><mc:Choice Requires="{prefix}"><w:t>new</w:t></mc:Choice><mc:Fallback><w:t>old</w:t></mc:Fallback></mc:AlternateContent></w:r>"#
+        );
+
+        assert_eq!(parse_str(&xml).unwrap().root().text(), "new", "{prefix}");
+    }
+}

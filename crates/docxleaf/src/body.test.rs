@@ -2806,7 +2806,7 @@ fn underlined_text_is_wrapped_in_u() {
 }
 
 #[test]
-fn every_underline_value_but_none_underlines() {
+fn every_underline_value_but_none_underlines_and_a_bare_one_is_ignored() {
     let body = format!(
         "<w:p>{}{}{}{}</w:p>",
         run(r#"<w:u w:val="wave"/>"#, "a "),
@@ -2815,7 +2815,7 @@ fn every_underline_value_but_none_underlines() {
         run("<w:u/>", "d"),
     );
 
-    assert_eq!(underlined(&body), "<u>a b</u> c <u>d</u>\n");
+    assert_eq!(underlined(&body), "<u>a b</u> c d\n");
 }
 
 #[test]
@@ -2931,7 +2931,7 @@ fn highlighted_text_is_wrapped_in_mark() {
 }
 
 #[test]
-fn every_highlight_value_but_none_marks() {
+fn every_highlight_value_but_none_marks_and_a_bare_one_is_ignored() {
     let body = format!(
         "<w:p>{}{}{}</w:p>",
         run(r#"<w:highlight w:val="cyan"/>"#, "a "),
@@ -2939,7 +2939,7 @@ fn every_highlight_value_but_none_marks() {
         run("<w:highlight/>", "c"),
     );
 
-    assert_eq!(highlighted(&body), "<mark>a</mark> b <mark>c</mark>\n");
+    assert_eq!(highlighted(&body), "<mark>a</mark> b c\n");
 }
 
 #[test]
@@ -2969,7 +2969,7 @@ fn highlight_nests_with_the_other_emphasis() {
 }
 
 #[test]
-fn a_character_style_highlights_and_none_turns_it_off() {
+fn a_character_style_highlight_is_not_read() {
     let body = format!(
         "<w:p>{}{}{}</w:p>",
         run(r#"<w:rStyle w:val="Mark"/>"#, "a "),
@@ -2980,7 +2980,7 @@ fn a_character_style_highlights_and_none_turns_it_off() {
         ),
     );
 
-    assert_eq!(highlighted(&body), "<mark>a</mark> b c\n");
+    assert_eq!(highlighted(&body), "a b c\n");
 }
 
 #[test]
@@ -3239,4 +3239,49 @@ fn a_run_keeps_its_own_emphasis_inside_a_heading() {
     );
 
     assert_eq!(styled(styles, &body), "# plain *slanted* **strong**\n");
+}
+
+#[test]
+fn a_body_break_keeps_its_place_before_the_next_block() {
+    let cell = |text: &str| format!("<w:tbl><w:tr><w:tc>{}</w:tc></w:tr></w:tbl>", p(text));
+    let page = r#"<w:br w:type="page"/>"#;
+
+    let before_table = format!("{}{page}{}{}", p("A"), cell("T"), p("B"));
+    assert_eq!(
+        markdown_with(&before_table, &[]),
+        "<!-- page 1 -->\n\nA\n\n<!-- page 2 -->\n\n| T |\n| --- |\n\nB\n"
+    );
+
+    let before_table_in_control = format!(
+        "{}{page}<w:sdt><w:sdtContent>{}</w:sdtContent></w:sdt>{}",
+        p("A"),
+        cell("T"),
+        p("B")
+    );
+    assert_eq!(
+        markdown_with(&before_table_in_control, &[]),
+        "<!-- page 1 -->\n\nA\n\n<!-- page 2 -->\n\n| T |\n| --- |\n\nB\n"
+    );
+
+    let before_control = format!(
+        "{}{page}<w:sdt><w:sdtContent>{}</w:sdtContent></w:sdt>{}",
+        p("A"),
+        p("IN"),
+        p("B")
+    );
+    assert_eq!(
+        markdown_with(&before_control, &[]),
+        "<!-- page 1 -->\n\nA\n\n<!-- page 2 -->\n\nIN\n\nB\n"
+    );
+
+    let trailing_in_cell = format!(
+        "{}<w:tbl><w:tr><w:tc>{}{page}</w:tc></w:tr></w:tbl>{}",
+        p("A"),
+        p("CELL"),
+        p("B")
+    );
+    assert_eq!(
+        markdown_with(&trailing_in_cell, &[]),
+        "A\n\n| CELL |\n| --- |\n\nB\n"
+    );
 }

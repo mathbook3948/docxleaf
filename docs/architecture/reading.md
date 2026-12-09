@@ -11,6 +11,7 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - The reader is a pipeline of a ZIP reader, an XML reader that builds a small tree with resolved namespaces, a package reader that follows relationships, style and numbering resolvers, a body reader that builds an internal document model, and a Markdown renderer.
 - The strict and transitional namespaces of ECMA-376 read the same.
 - Of alternate content, the first choice whose required namespaces are all understood is read.
+- The namespaces understood are those of WordprocessingML, DrawingML, Office Math, relationships, and the Word extensions that Word lists as ignorable in its own saves, `w14`, `w15`, `w16se`, `w16cid`, `w16`, `w16cex`, `w16sdtdh`, `w16du`, `w16sdtfl`, and `wp14`.
 - A namespace prefix in a choice's requirements is looked up where the choice is declared.
 - A prefix with no declaration there is not understood.
 - When no choice is understood, the fallback is read.
@@ -32,7 +33,10 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - Text directly in an unknown element is dropped, and a `br` it holds is a break of its paragraph.
 - A `p` inside a `p`, whether held or direct, reads its content in place and ends the paragraph, so the first joins the host and a further one stands alone.
 - A `r` held directly by an unknown element in a paragraph's `pPr`, in its `pPrChange`, or in its `sectPr`, leads the paragraph in order, and a `sectPr` that gave up a run ends no section.
-- A text element reads its own text and the text of nested text elements, and any other element in it, known, unknown, or foreign, reads as nothing.
+- A text element reads its own text and the text of nested text elements in order, a `br` in it is a break at its position, and any other element in it, known, unknown, or foreign, reads as nothing.
+- A `br` directly in the body, as a producer writes it between paragraphs, is a break at the start of the next paragraph in document order, which for a content control is the first paragraph inside it, and with no paragraph after it in its container it reads as nothing.
+- A `br` directly in the body that a table follows is a break before the table, so a page break starts the page with the table.
+- The placement of a body-level `br` when no paragraph follows it directly, inside tables, and at the end of a content control, where it is dropped, is not measured against Word.
 - Content that Word refuses may still read where it sits in a part this rule does not inspect, such as a run inside a control, since the main part is only located, not validated.
 - Run content that a producer placed directly in a paragraph, hyperlink, or other inline container, such as a break or text, is read as if it were in a run with no properties.
 - A paragraph is a heading when its own outline level, its style's name `heading N`, or the outline level of its style chain says so, and levels past six become six.
@@ -56,6 +60,10 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A paragraph is a line of code when its style chain has a known code style name, such as `HTML Preformatted` or `Source Code`, or a monospace font, and consecutive code lines form one fenced code block.
 - A run's formatting is resolved in this order: `docDefaults`, the paragraph style chain of the paragraph's style or the default paragraph style, the character style chain of its `rStyle` or the default character style, then its direct properties, and within one chain the nearest definition wins.
 - The toggles `b`, `i`, `strike`, `dstrike`, `caps`, and `smallCaps` combine the paragraph style and the character style by exclusive or, so a character style that sets `b` in a bold paragraph style turns bold off, a style value of false toggles nothing, and `docDefaults` and direct properties are absolute.
+- A `u`, `highlight`, or `vertAlign` whose `val` is missing or not exactly a value of its enumeration is ignored as if absent, so an inherited value stands, and the enumerations are case-sensitive.
+- A `u` whose `val` is one of the on/off words `true`, `false`, `1`, `0`, `on`, or `off` is `none`, as Word reads it.
+- A character style's `highlight` is not read, since Word shows none from it, while a paragraph style's and a run's own are.
+- Word's own saves of a direct `highlight` over a character style that has a `highlight` drop the direct one (probe H7 in highlight-char-styles and M6 in props-enum-styles), so those two probe pairs differ by Word's save loss, not by a docxleaf gap.
 - The non-toggles `u`, `highlight`, `vertAlign`, and the code font take the most specific level that sets them, so a character style overrides a paragraph style.
 - A heading, title, quote, or code paragraph takes no bold, italic, underline, highlight, or strikethrough from `docDefaults` or its paragraph style, since its role already shows them, but it still takes caps, small caps, and `vertAlign`, and every character style and direct property still applies.
 - A run is an inline code span when its character style chain has a known code style name, such as `HTML Code` or `Verbatim Char`, or a monospace font, and a font the run sets itself decides instead.
@@ -72,6 +80,7 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - In a table cell a display equation is inline math, and in a code line an equation is its LaTeX.
 - In Markdown `$` is escaped, so text with dollar signs never reads as math.
 - Deleted text, text hidden with `vanish`, and field instructions are left out, and inserted text and field results are read.
+- An `instrText` outside any field is text, read like a text element with its breaks.
 - A `PAGE`, `NUMPAGES`, or `SECTIONPAGES` field shows its page's number, the page count of the Markdown, or the page count of its section instead of the result Word saved.
 - A page number restarts where a section sets a start and otherwise follows the page before, and `PAGE` uses its section's number format unless its own `\*` format switch names another.
 - A VML shape with a text path, such as a text watermark or WordArt, shows its text as a paragraph after the paragraph that anchors it.

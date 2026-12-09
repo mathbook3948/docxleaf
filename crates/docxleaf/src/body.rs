@@ -42,8 +42,9 @@ use crate::styles::RunBase;
 use crate::styles::Styles;
 use crate::styles::conveys_look;
 use crate::styles::font_of;
+use crate::styles::highlight_of;
 use crate::styles::toggle_is_on;
-use crate::styles::value_is_not_none;
+use crate::styles::underline_of;
 use crate::styles::vertical_of;
 use crate::symbols;
 use crate::xml::Child;
@@ -118,6 +119,8 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
         open_lists: Vec::new(),
         ends_sections: true,
         drop_cap: Vec::new(),
+        leading_breaks: Vec::new(),
+        block_depth: 0,
         chapter: None,
         character_runs: HashMap::new(),
         plain_character_run: None,
@@ -487,11 +490,18 @@ struct Reader<'r, 'e> {
     open_lists: Vec<OpenList>,
     ends_sections: bool,
     drop_cap: Vec<Inline>,
+    leading_breaks: Vec<LeadingBreak<'e>>,
+    block_depth: usize,
     chapter: Option<(u8, String)>,
     character_runs: HashMap<String, CharacterRun>,
     plain_character_run: Option<CharacterRun>,
     paragraph_runs: HashMap<(Option<String>, bool), RunBase>,
     paragraph_facts: HashMap<String, ParagraphFacts>,
+}
+
+struct LeadingBreak<'e> {
+    element: Element<'e>,
+    depth: usize,
 }
 
 struct OpenList {
@@ -575,12 +585,16 @@ impl Content {
 impl<'e> Reader<'_, 'e> {
     fn blocks(&mut self, elements: impl Iterator<Item = Element<'e>>) -> Vec<Block> {
         let outer_drop_cap = mem::take(&mut self.drop_cap);
+        self.block_depth += 1;
         let mut blocks = Vec::new();
         for element in elements {
             self.collect_block(element, &mut blocks);
         }
         self.flush_drop_cap(&mut blocks);
         self.drop_cap = outer_drop_cap;
+        let depth = self.block_depth;
+        self.leading_breaks.retain(|pending| pending.depth < depth);
+        self.block_depth -= 1;
         blocks
     }
 
@@ -615,12 +629,24 @@ impl<'e> Reader<'_, 'e> {
             "tbl" => {
                 self.flush_drop_cap(blocks);
                 self.open_lists.clear();
+                let mut lead = Content::default();
+                let base = self.paragraph_run(None, &Role::Body);
+                self.lead_with_breaks(&base, &mut lead);
+                for piece in lead.pieces {
+                    if let Piece::Break(kind) = piece {
+                        blocks.extend(kind.block());
+                    }
+                }
                 let anchors = table_anchors(element);
                 if !anchors.is_empty() {
                     blocks.push(anchor_paragraph(anchors));
                 }
                 blocks.push(Block::Table(self.table(element)));
             }
+            "br" => self.leading_breaks.push(LeadingBreak {
+                element,
+                depth: self.block_depth,
+            }),
             "bookmarkStart" => {
                 if let Some(anchor) = anchor_of(element) {
                     blocks.push(anchor_paragraph(vec![anchor]));
@@ -635,6 +661,17 @@ impl<'e> Reader<'_, 'e> {
                 self.collect_blocks(element, blocks);
             }
             _ => {}
+        }
+    }
+
+    fn lead_with_breaks(&mut self, base: &RunBase, content: &mut Content) {
+        for pending in mem::take(&mut self.leading_breaks) {
+            self.run_part(
+                pending.element,
+                base.apply(&CharacterRun::default()),
+                None,
+                content,
+            );
         }
     }
 
@@ -655,6 +692,7 @@ impl<'e> Reader<'_, 'e> {
 
         let mut content = Content::default();
         let base = self.paragraph_run(paragraph_style_id(&properties), &role);
+        self.lead_with_breaks(&base, &mut content);
         self.inlines(paragraph, base, &mut content);
         self.flush_fields(&mut content);
         if drop_cap {
@@ -815,6 +853,33 @@ impl<'e> Reader<'_, 'e> {
         }
     }
 
+    fn text_part(
+        &mut self,
+        element: Element<'e>,
+        style: TextStyle,
+        symbol_font: Option<&str>,
+        content: &mut Content,
+    ) {
+        for child in element.children() {
+            match child {
+                Child::Text(chunk) => {
+                    let text = match symbol_font {
+                        Some(font) => symbols::convert_text(font, chunk),
+                        None => symbols::without_private_use(chunk.to_string()),
+                    };
+                    content.text(&mut self.fields, &text, style);
+                }
+                Child::Element(inner) if inner.is(Ns::W, "t") => {
+                    self.text_part(inner, style, symbol_font, content);
+                }
+                Child::Element(inner) if inner.is(Ns::W, "br") => {
+                    self.run_part(inner, style, symbol_font, content);
+                }
+                Child::Element(_) => {}
+            }
+        }
+    }
+
     fn run_part(
         &mut self,
         element: Element<'e>,
@@ -822,6 +887,10 @@ impl<'e> Reader<'_, 'e> {
         symbol_font: Option<&str>,
         content: &mut Content,
     ) {
+        if element.is(Ns::W, "t") {
+            self.text_part(element, style, symbol_font, content);
+            return;
+        }
         if let Some(text) = character_text(element, symbol_font) {
             content.text(&mut self.fields, &text, style);
             return;
@@ -855,13 +924,11 @@ impl<'e> Reader<'_, 'e> {
             (Ns::W, "endnoteReference") => self.note_reference(NoteKind::Endnote, element, content),
             (Ns::W, "commentReference") => self.comment_reference(element, content),
             (Ns::W, "fldChar") => self.field_char(element, content),
-            (Ns::W, "instrText") => {
-                if let Some(field) = self.fields.last_mut()
-                    && !field.in_result
-                {
-                    field.instruction.push_str(&element.text());
-                }
-            }
+            (Ns::W, "instrText") => match self.fields.last_mut() {
+                None => self.text_part(element, style, symbol_font, content),
+                Some(field) if !field.in_result => field.instruction.push_str(&element.text()),
+                Some(_) => {}
+            },
             (Ns::W, "drawing" | "pict" | "object") => self.picture(element, content),
             (Ns::Math, "oMath" | "oMathPara") => self.equation(element, content),
             _ => {}
@@ -921,12 +988,12 @@ impl<'e> Reader<'_, 'e> {
             (single, double) => style.strike = single == Some(true) || double == Some(true),
         }
         if !character.link
-            && let Some(underline) = properties.child("u")
+            && let Some(underline) = properties.child("u").and_then(underline_of)
         {
-            style.underline = value_is_not_none(underline);
+            style.underline = underline;
         }
-        if let Some(highlight) = properties.child("highlight") {
-            style.highlight = value_is_not_none(highlight);
+        if let Some(highlight) = properties.child("highlight").and_then(highlight_of) {
+            style.highlight = highlight;
         }
         if let Some(caps) = toggle("caps") {
             style.caps = caps;
@@ -934,8 +1001,8 @@ impl<'e> Reader<'_, 'e> {
         if let Some(small_caps) = toggle("smallCaps") {
             style.small_caps = small_caps;
         }
-        if let Some(element) = properties.child("vertAlign") {
-            style.vertical = vertical_of(element.attribute(Ns::W, "val"));
+        if let Some(vertical) = properties.child("vertAlign").and_then(vertical_of) {
+            style.vertical = vertical;
         }
         if let Some(font) = font_of(properties) {
             style.code = self.styles.is_code_font(&font);
@@ -1065,7 +1132,7 @@ impl<'e> Reader<'_, 'e> {
                     kind,
                     blocks: Vec::new(),
                 });
-                let blocks = self.isolated_blocks(part, note);
+                let blocks = self.detached_blocks(part, note);
                 if let Some(slot) = self.notes.get_mut(index) {
                     slot.blocks = blocks;
                 }
@@ -1096,7 +1163,7 @@ impl<'e> Reader<'_, 'e> {
                     id: id.to_string(),
                     blocks: Vec::new(),
                 });
-                let blocks = self.isolated_blocks(part, element);
+                let blocks = self.detached_blocks(part, element);
                 if let Some(slot) = self.referenced_comments.get_mut(index) {
                     slot.blocks = blocks;
                 }
@@ -1223,6 +1290,13 @@ impl<'e> Reader<'_, 'e> {
             let mut blocks = self.isolated_blocks(self.part, text_box);
             content.floating.append(&mut blocks);
         }
+    }
+
+    fn detached_blocks(&mut self, part: &'e Part, container: Element<'e>) -> Vec<Block> {
+        let outer_breaks = mem::take(&mut self.leading_breaks);
+        let blocks = self.isolated_blocks(part, container);
+        self.leading_breaks = outer_breaks;
+        blocks
     }
 
     fn isolated_blocks(&mut self, part: &'e Part, container: Element<'e>) -> Vec<Block> {
