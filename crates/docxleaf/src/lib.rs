@@ -71,5 +71,9 @@ mod broken_parts;
 mod main_root;
 
 #[cfg(test)]
+#[path = "unknown_elements.test.rs"]
+mod unknown_elements;
+
+#[cfg(test)]
 #[path = "lib.test.rs"]
 mod tests;

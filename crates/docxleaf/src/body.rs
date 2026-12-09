@@ -46,6 +46,7 @@ use crate::styles::toggle_is_on;
 use crate::styles::value_is_not_none;
 use crate::styles::vertical_of;
 use crate::symbols;
+use crate::xml::Child;
 use crate::xml::Element;
 use crate::xml::Ns;
 use crate::xml::Properties;
@@ -518,20 +519,22 @@ struct Field {
 
 enum Piece {
     Inline(Inline),
-    PageBreak(Break),
+    Break(Break),
 }
 
 #[derive(Clone, Copy)]
 enum Break {
     Manual,
     Rendered,
+    Paragraph,
 }
 
 impl Break {
-    fn block(self) -> Block {
+    fn block(self) -> Option<Block> {
         match self {
-            Break::Manual => Block::ManualPageBreak,
-            Break::Rendered => Block::PageBreak,
+            Break::Manual => Some(Block::ManualPageBreak),
+            Break::Rendered => Some(Block::PageBreak),
+            Break::Paragraph => None,
         }
     }
 }
@@ -658,7 +661,7 @@ impl<'e> Reader<'_, 'e> {
             for piece in content.pieces {
                 match piece {
                     Piece::Inline(inline) => self.drop_cap.push(inline),
-                    Piece::PageBreak(kind) => blocks.push(kind.block()),
+                    Piece::Break(kind) => blocks.extend(kind.block()),
                 }
             }
         } else {
@@ -756,6 +759,10 @@ impl<'e> Reader<'_, 'e> {
         for element in parent.elements() {
             match (element.ns(), element.name()) {
                 (Ns::W, "r") => self.run(element, style, content),
+                (Ns::W, "p") => {
+                    self.inlines(element, style, content);
+                    content.push(&mut self.fields, Piece::Break(Break::Paragraph));
+                }
                 (Ns::W, "hyperlink") => self.hyperlink(element, style, content),
                 (Ns::W, "fldSimple") => self.simple_field(element, style, content),
                 (Ns::W, "sdt") => {
@@ -821,7 +828,7 @@ impl<'e> Reader<'_, 'e> {
         }
         match (element.ns(), element.name()) {
             (Ns::W, "br") => match element.attribute(Ns::W, "type") {
-                Some("page") => content.push(&mut self.fields, Piece::PageBreak(Break::Manual)),
+                Some("page") => content.push(&mut self.fields, Piece::Break(Break::Manual)),
                 Some("column") => content.text(&mut self.fields, " ", style),
                 _ => content.push(&mut self.fields, Piece::Inline(Inline::LineBreak)),
             },
@@ -840,7 +847,7 @@ impl<'e> Reader<'_, 'e> {
                 }
             }
             (Ns::W, "lastRenderedPageBreak") => {
-                content.push(&mut self.fields, Piece::PageBreak(Break::Rendered));
+                content.push(&mut self.fields, Piece::Break(Break::Rendered));
             }
             (Ns::W, "footnoteReference") => {
                 self.note_reference(NoteKind::Footnote, element, content)
@@ -982,7 +989,7 @@ impl<'e> Reader<'_, 'e> {
         for piece in pieces {
             match piece {
                 Piece::Inline(inline) => inlines.push(inline),
-                Piece::PageBreak(kind) => breaks.push(Piece::PageBreak(kind)),
+                Piece::Break(kind) => breaks.push(Piece::Break(kind)),
             }
         }
         if target.starts_with('#') {
@@ -1375,7 +1382,7 @@ fn split_at_page_breaks(
     for piece in pieces {
         match piece {
             Piece::Inline(inline) => inlines.push(inline),
-            Piece::PageBreak(kind) => {
+            Piece::Break(kind) => {
                 if has_text(&inlines) {
                     let role = role.take().unwrap_or(Role::Body);
                     push_chapter(blocks);
@@ -1384,7 +1391,7 @@ fn split_at_page_breaks(
                         inlines: mem::take(&mut inlines),
                     }));
                 }
-                blocks.push(kind.block());
+                blocks.extend(kind.block());
             }
         }
     }
@@ -1504,6 +1511,18 @@ fn run_text(container: Element<'_>) -> String {
     text
 }
 
+fn text_element(element: Element<'_>) -> String {
+    let mut text = String::new();
+    for child in element.children() {
+        match child {
+            Child::Text(chunk) => text.push_str(chunk),
+            Child::Element(inner) if inner.is(Ns::W, "t") => text.push_str(&text_element(inner)),
+            Child::Element(_) => {}
+        }
+    }
+    text
+}
+
 fn symbol_font_of(properties: &Properties<'_>) -> Option<String> {
     font_of(properties).filter(|font| symbols::is_symbol_font(font))
 }
@@ -1514,7 +1533,7 @@ fn character_text(element: Element<'_>, symbol_font: Option<&str>) -> Option<Str
     }
     match element.name() {
         "t" => {
-            let text = element.text();
+            let text = text_element(element);
             Some(match symbol_font {
                 Some(font) => symbols::convert_text(font, &text),
                 None => symbols::without_private_use(text),
