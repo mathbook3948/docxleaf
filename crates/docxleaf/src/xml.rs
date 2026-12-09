@@ -21,6 +21,7 @@ use self::placement::Placement;
 
 mod placement;
 
+const XMLNS: &str = "xmlns";
 const MARKUP_COMPATIBILITY: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 
 const UNDERSTOOD: [&str; 25] = [
@@ -600,9 +601,9 @@ fn read_events(
                     reader: &reader,
                     prefixes: &mut prefixes,
                 };
-                let ns = names.element(&start, open, *main);
-                let kind = open_kind(&mut names, tree, open, &start, ns, budget)?;
-                prefixes.scopes.push(declares);
+                let resolved = names.element(&start, open, *main);
+                let kind = open_kind(&mut names, tree, open, &start, resolved, budget)?;
+                prefixes.open_scope(declares);
                 open.push(placed(tree, open, kind));
             }
             Event::Empty(start) => {
@@ -612,19 +613,15 @@ fn read_events(
                     reader: &reader,
                     prefixes: &mut prefixes,
                 };
-                let ns = names.element(&start, open, *main);
-                let kind = open_kind(&mut names, tree, open, &start, ns, budget)?;
-                if declares {
-                    prefixes.entries.clear();
-                }
+                let resolved = names.element(&start, open, *main);
+                let kind = open_kind(&mut names, tree, open, &start, resolved, budget)?;
+                prefixes.end_empty(declares);
                 *alternate_at_top |= open.is_empty() && matches!(kind, Kind::Alternate);
                 let closed = placed(tree, open, kind);
                 close(tree, open, top, closed, root)?;
             }
             Event::End(_) => {
-                if prefixes.scopes.pop() == Some(true) {
-                    prefixes.entries.clear();
-                }
+                prefixes.close_scope();
                 let Some(closed) = open.pop() else {
                     return Err(bad_xml("an end tag closes no element"));
                 };
@@ -658,7 +655,10 @@ fn open_kind(
     tree: &mut Tree,
     open: &[Open],
     start: &BytesStart<'_>,
-    (ns, markup_compatibility): (Ns, bool),
+    Resolved {
+        ns,
+        markup_compatibility,
+    }: Resolved,
     budget: &mut TreeBudget,
 ) -> Result<Kind, Error> {
     let in_alternate =
@@ -723,7 +723,7 @@ const MAX_CACHED_PREFIXES: usize = 16;
 
 #[derive(Default)]
 struct Prefixes {
-    entries: Vec<(Box<str>, Ns, bool)>,
+    entries: Vec<(Box<str>, Resolved)>,
     scopes: Vec<bool>,
 }
 
@@ -735,9 +735,29 @@ impl Prefixes {
         }
         declares
     }
+
+    fn open_scope(&mut self, declares: bool) {
+        self.scopes.push(declares);
+    }
+
+    fn end_empty(&mut self, declares: bool) {
+        if declares {
+            self.entries.clear();
+        }
+    }
+
+    fn close_scope(&mut self) {
+        if self.scopes.pop() == Some(true) {
+            self.entries.clear();
+        }
+    }
 }
 
-const XMLNS: &str = "xmlns";
+#[derive(Clone, Copy)]
+struct Resolved {
+    ns: Ns,
+    markup_compatibility: bool,
+}
 
 struct Names<'r> {
     reader: &'r NsReader<&'r [u8]>,
@@ -745,15 +765,17 @@ struct Names<'r> {
 }
 
 impl Names<'_> {
-    fn element(&mut self, start: &BytesStart<'_>, open: &[Open], main: bool) -> (Ns, bool) {
+    fn element(&mut self, start: &BytesStart<'_>, open: &[Open], main: bool) -> Resolved {
         let name = start.name();
         let key = name.prefix().map_or("", |prefix| prefix.into_inner());
-        let (ns, markup_compatibility) =
-            self.cached(key, || self.reader.resolver().resolve_element(name).0);
-        if main && ns == Ns::Other && is_ignorable_root(self.reader, open, start) {
-            (Ns::Ignored, markup_compatibility)
+        let resolved = self.cached(key, || self.reader.resolver().resolve_element(name).0);
+        if main && resolved.ns == Ns::Other && is_ignorable_root(self.reader, open, start) {
+            Resolved {
+                ns: Ns::Ignored,
+                ..resolved
+            }
         } else {
-            (ns, markup_compatibility)
+            resolved
         }
     }
 
@@ -763,28 +785,28 @@ impl Names<'_> {
             return (Ns::None, local);
         };
         let reader = self.reader;
-        let (ns, _) = self.cached(prefix.into_inner(), || {
+        let resolved = self.cached(prefix.into_inner(), || {
             reader.resolver().resolve_attribute(key).0
         });
-        (ns, local)
+        (resolved.ns, local)
     }
 
-    fn cached<'n>(&mut self, key: &str, resolve: impl FnOnce() -> ResolveResult<'n>) -> (Ns, bool) {
-        if let Some((_, ns, markup_compatibility)) = self
+    fn cached<'n>(&mut self, key: &str, resolve: impl FnOnce() -> ResolveResult<'n>) -> Resolved {
+        if let Some((_, resolved)) = self
             .prefixes
             .entries
             .iter()
-            .find(|(prefix, _, _)| prefix.as_ref() == key)
+            .find(|(prefix, _)| prefix.as_ref() == key)
         {
-            return (*ns, *markup_compatibility);
+            return *resolved;
         }
-        let resolved = resolve();
-        let found = (
-            Ns::resolved(&resolved),
-            matches!(&resolved, ResolveResult::Bound(namespace) if namespace.0 == MARKUP_COMPATIBILITY),
-        );
+        let result = resolve();
+        let found = Resolved {
+            ns: Ns::resolved(&result),
+            markup_compatibility: matches!(&result, ResolveResult::Bound(namespace) if namespace.0 == MARKUP_COMPATIBILITY),
+        };
         if self.prefixes.entries.len() < MAX_CACHED_PREFIXES {
-            self.prefixes.entries.push((key.into(), found.0, found.1));
+            self.prefixes.entries.push((key.into(), found));
         }
         found
     }
@@ -822,7 +844,12 @@ fn read_attributes(
     let mut count: u32 = 0;
     for attribute in start.attributes() {
         let attribute = attribute.map_err(bad_xml)?;
-        if attribute.key.0 == "xmlns" || attribute.key.0.starts_with("xmlns:") {
+        if attribute
+            .key
+            .0
+            .strip_prefix(XMLNS)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(':'))
+        {
             continue;
         }
         let (ns, local) = names.attribute(attribute.key);
