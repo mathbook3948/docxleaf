@@ -1395,10 +1395,11 @@ fn render_pieces(pieces: &[Piece], context: Context, line_start: bool) -> String
                     out.push_str(&code_span(core, in_table));
                 } else {
                     let (open, close) = delimiters(*style);
-                    out.push_str(&open);
-                    let escape_start = at_line_start && open.is_empty() && !in_table;
-                    out.push_str(&escape(core, in_table, escape_start));
-                    out.push_str(&close);
+                    open.iter().for_each(|part| out.push_str(part));
+                    let escape_start =
+                        at_line_start && open.iter().all(|part| part.is_empty()) && !in_table;
+                    escape_into(&mut out, core, in_table, escape_start);
+                    close.iter().for_each(|part| out.push_str(part));
                 }
                 out.push_str(text.get(trail_start..).unwrap_or_default());
                 at_line_start = false;
@@ -1459,7 +1460,7 @@ fn render_pieces(pieces: &[Piece], context: Context, line_start: bool) -> String
     out
 }
 
-fn delimiters(style: TextStyle) -> (String, String) {
+fn delimiters(style: TextStyle) -> ([&'static str; 6], [&'static str; 6]) {
     let stars = match (style.bold, style.italic) {
         (true, true) => "***",
         (true, false) => "**",
@@ -1488,8 +1489,8 @@ fn delimiters(style: TextStyle) -> (String, String) {
         Vertical::Subscript => ("<sub>", "</sub>"),
     };
     (
-        format!("{strike}{stars}{under}{mark}{small}{raise}"),
-        format!("{lower}{large}{unmark}{over}{stars}{strike}"),
+        [strike, stars, under, mark, small, raise],
+        [lower, large, unmark, over, stars, strike],
     )
 }
 
@@ -1588,6 +1589,13 @@ fn destination(target: &str, in_table: bool) -> String {
 
 fn escape(text: &str, in_table: bool, line_start: bool) -> String {
     let mut out = String::with_capacity(text.len());
+    escape_into(&mut out, text, in_table, line_start);
+    out
+}
+
+fn escape_into(out: &mut String, text: &str, in_table: bool, line_start: bool) {
+    out.reserve(text.len());
+    let leading_digits = text.bytes().take_while(u8::is_ascii_digit).count();
     for (index, character) in text.char_indices() {
         let rest = text
             .get(index.saturating_add(character.len_utf8())..)
@@ -1600,7 +1608,8 @@ fn escape(text: &str, in_table: bool, line_start: bool) -> String {
             '#' | '+' | '-' | '=' => line_start && index == 0,
             '.' | ')' => {
                 line_start
-                    && follows_digits(text, index)
+                    && leading_digits > 0
+                    && index == leading_digits
                     && rest.chars().next().is_none_or(char::is_whitespace)
             }
             _ => false,
@@ -1610,12 +1619,6 @@ fn escape(text: &str, in_table: bool, line_start: bool) -> String {
         }
         out.push(character);
     }
-    out
-}
-
-fn follows_digits(text: &str, index: usize) -> bool {
-    text.get(..index)
-        .is_some_and(|before| !before.is_empty() && before.chars().all(|c| c.is_ascii_digit()))
 }
 
 fn starts_entity(rest: &str) -> bool {

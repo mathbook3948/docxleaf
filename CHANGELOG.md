@@ -6,6 +6,7 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ### Fixed
 
+- Text that starts with a long number followed by many periods no longer takes time that grows with the square of its length when it is escaped.
 - An unknown element inside a bidirectional container (`w:dir`, `w:bdo`), a text box, or ruby text now gives way to what it holds, as in a link or a body, instead of hiding its content.
 
 ## 0.1.2
