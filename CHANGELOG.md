@@ -2,13 +2,17 @@
 
 All notable changes to `docxleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
+## Unreleased
+
+### Added
+
+- Content imported with `w:altChunk` now shows in place. HTML, XHTML, MHT, and plain-text chunks read with their headings, lists, tables, links, and emphasis, and content that their CSS hides with `display: none` stays hidden as in Word. Before, the whole chunk read as nothing.
+
 ## 0.1.4
 
 ### Added
 
 - Legacy form check boxes and drop-down lists now show their value. A `FORMCHECKBOX` field reads as `☒` or `☐`, and a `FORMDROPDOWN` field reads as its chosen entry. Before, both read as nothing, since Word saves no result text for them.
-
-- Content imported with `w:altChunk` now shows in place. HTML, XHTML, MHT, and plain-text chunks read with their headings, lists, tables, links, and emphasis, and content that their CSS hides with `display: none` stays hidden as in Word. Before, the whole chunk read as nothing.
 
 ### Changed
 
