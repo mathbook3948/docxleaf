@@ -1061,6 +1061,9 @@ impl<'e> Reader<'_, 'e> {
                     .pieces
                     .splice(0..0, cap.into_iter().map(Piece::Inline));
             }
+            if has_content {
+                self.end_items(&role);
+            }
             let chapter = self.chapter.take().filter(|_| self.ends_sections);
             split_at_page_breaks(role, chapter, content.pieces, blocks);
         }
@@ -1129,10 +1132,34 @@ impl<'e> Reader<'_, 'e> {
                     label: shown_label(&marker),
                 }
             }
+            (None, _) if plain == Role::Body => self
+                .continued_item(properties, style.indent)
+                .map_or(plain, |depth| Role::Continuation { depth }),
             (heading, _) => {
                 self.open_lists.clear();
                 heading.unwrap_or(plain)
             }
+        }
+    }
+
+    fn continued_item(&self, properties: &Properties<'_>, style_indent: Option<i64>) -> Option<u8> {
+        let indent = properties
+            .child("ind")
+            .and_then(left_indent)
+            .or(style_indent)
+            .filter(|indent| *indent > 0)?;
+        let position = self
+            .open_lists
+            .iter()
+            .rposition(|open| open.indent <= indent)?;
+        u8::try_from(position).ok()
+    }
+
+    fn end_items(&mut self, role: &Role) {
+        match role {
+            Role::Body => self.open_lists.clear(),
+            Role::Continuation { depth } => self.open_lists.truncate(usize::from(*depth) + 1),
+            _ => {}
         }
     }
 

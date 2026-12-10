@@ -3481,3 +3481,102 @@ fn form_data_under_another_field_shows_that_fields_result() {
 
     assert_eq!(markdown(&form_field(data, "QUOTE", result)), "a shown b\n");
 }
+
+const BULLETS: &str = r#"<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:lvlText w:val="o"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl><w:lvl w:ilvl="1"><w:numFmt w:val="bullet"/><w:lvlText w:val="o"/><w:pPr><w:ind w:left="1440" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl><w:lvl w:ilvl="1"><w:start w:val="3"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%2."/><w:pPr><w:ind w:left="1440" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum><w:abstractNum w:abstractNumId="2"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="upperRoman"/><w:lvlText w:val="%1."/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl><w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="upperLetter"/><w:lvlText w:val="%2."/><w:pPr><w:ind w:left="1440" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num><w:num w:numId="3"><w:abstractNumId w:val="2"/></w:num>"#;
+
+fn indented(left: u32, text: &str) -> String {
+    format!(r#"<w:p><w:pPr><w:ind w:left="{left}"/></w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>"#)
+}
+
+fn listed(body: &[String]) -> String {
+    markdown_with(&body.concat(), &[("numbering", BULLETS)])
+}
+
+#[test]
+fn a_paragraph_indented_to_an_item_continues_it() {
+    let body = [
+        numbered(1, 0, "first"),
+        indented(720, "note"),
+        numbered(1, 0, "second"),
+    ];
+
+    assert_eq!(listed(&body), "- first\n\n  note\n\n- second\n");
+}
+
+#[test]
+fn a_paragraph_indented_past_an_item_continues_the_deepest_item_it_reaches() {
+    let body = [
+        numbered(1, 0, "outer"),
+        numbered(1, 1, "inner"),
+        indented(1440, "under inner"),
+        indented(720, "under outer"),
+        numbered(1, 1, "inner again"),
+    ];
+
+    assert_eq!(
+        listed(&body),
+        "- outer\n  - inner\n\n    under inner\n\n  under outer\n\n  - inner again\n"
+    );
+}
+
+#[test]
+fn a_style_indent_continues_an_item() {
+    let styles = format!(
+        r#"{STYLES}<w:style w:type="paragraph" w:styleId="Note"><w:name w:val="Note"/><w:pPr><w:ind w:left="720"/></w:pPr></w:style>"#
+    );
+    let body = [
+        numbered(1, 0, "first"),
+        r#"<w:p><w:pPr><w:pStyle w:val="Note"/></w:pPr><w:r><w:t>styled</w:t></w:r></w:p>"#
+            .to_string(),
+    ]
+    .concat();
+
+    assert_eq!(
+        markdown_with(&body, &[("numbering", BULLETS), ("styles", &styles)]),
+        "- first\n\n  styled\n"
+    );
+}
+
+#[test]
+fn a_paragraph_short_of_the_item_text_ends_the_list() {
+    let body = [
+        numbered(1, 0, "first"),
+        indented(360, "margin"),
+        numbered(1, 0, "second"),
+    ];
+
+    assert_eq!(listed(&body), "- first\n\nmargin\n\n- second\n");
+}
+
+#[test]
+fn an_empty_paragraph_leaves_the_list_as_it_is() {
+    let body = [
+        numbered(3, 0, "part"),
+        numbered(3, 1, "clause"),
+        p(""),
+        numbered(3, 1, "next clause"),
+    ];
+
+    assert_eq!(
+        listed(&body),
+        "- I. part\n  - A. clause\n  - B. next clause\n"
+    );
+}
+
+#[test]
+fn a_labelled_item_nests_at_its_content_column() {
+    let body = [
+        numbered(3, 0, "part"),
+        numbered(3, 1, "clause"),
+        indented(1440, "detail"),
+    ];
+
+    assert_eq!(listed(&body), "- I. part\n  - A. clause\n\n    detail\n");
+}
+
+#[test]
+fn a_nested_numbered_list_not_starting_at_one_opens_after_a_blank_line() {
+    let body = [numbered(2, 0, "first"), numbered(2, 1, "third")];
+
+    assert_eq!(listed(&body), "1. first\n\n   3. third\n");
+}
