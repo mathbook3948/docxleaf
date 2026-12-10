@@ -877,6 +877,11 @@ impl Lists {
         }
     }
 
+    fn close(&mut self) {
+        self.open.clear();
+        self.body_indent = 0;
+    }
+
     fn skip(&mut self) {
         self.gap = !self.open.is_empty();
     }
@@ -1007,7 +1012,7 @@ impl<'e> Reader<'_, 'e> {
             "p" => self.paragraph(element, blocks),
             "tbl" => {
                 self.flush_drop_cap(blocks);
-                self.lists.open.clear();
+                self.lists.close();
                 let mut lead = Content::default();
                 let base = self.paragraph_run(None, &Role::Body);
                 self.lead_with_breaks(&base, &mut lead);
@@ -1052,7 +1057,7 @@ impl<'e> Reader<'_, 'e> {
                     } = self.chunks.take(self.part, id.trim());
                     if !chunk.is_empty() {
                         self.flush_drop_cap(blocks);
-                        self.lists.open.clear();
+                        self.lists.close();
                         if !notes.is_empty() {
                             let offset = self.notes.len();
                             rebase(&mut chunk, offset);
@@ -1187,7 +1192,7 @@ impl<'e> Reader<'_, 'e> {
             }
             (Some(Role::Heading { level, .. }), Some((_, marker))) => {
                 self.chapter = chapter_label(&marker).map(|label| (level, label));
-                self.lists.open.clear();
+                self.lists.close();
                 Role::Heading {
                     level,
                     label: shown_label(&marker),
@@ -1204,7 +1209,7 @@ impl<'e> Reader<'_, 'e> {
                     .map_or(plain, |depth| Role::Continuation { depth })
             }
             (heading, _) => {
-                self.lists.open.clear();
+                self.lists.close();
                 heading.unwrap_or(plain)
             }
         }

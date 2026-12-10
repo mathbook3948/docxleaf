@@ -3599,3 +3599,16 @@ fn a_different_list_after_an_empty_paragraph_starts_on_its_own() {
 
     assert_eq!(listed(&body), "- bullet\n3. third\n");
 }
+
+#[test]
+fn a_heading_clears_the_body_indent_before_the_next_list() {
+    let body = [
+        indented(720, "intro"),
+        r#"<w:p><w:pPr><w:outlineLvl w:val="0"/></w:pPr><w:r><w:t>Part</w:t></w:r></w:p>"#
+            .to_string(),
+        numbered(1, 0, "item"),
+        indented(720, "note"),
+    ];
+
+    assert_eq!(listed(&body), "intro\n\n# Part\n\n- item\n\n  note\n");
+}
