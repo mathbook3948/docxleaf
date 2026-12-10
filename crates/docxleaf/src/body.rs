@@ -524,6 +524,7 @@ struct Field {
     instruction: String,
     in_result: bool,
     pieces: Vec<Piece>,
+    form: Option<(String, TextStyle)>,
 }
 
 enum Piece {
@@ -933,7 +934,7 @@ impl<'e> Reader<'_, 'e> {
             }
             (Ns::W, "endnoteReference") => self.note_reference(NoteKind::Endnote, element, content),
             (Ns::W, "commentReference") => self.comment_reference(element, content),
-            (Ns::W, "fldChar") => self.field_char(element, content),
+            (Ns::W, "fldChar") => self.field_char(element, style, content),
             (Ns::W, "instrText") => match self.fields.last_mut() {
                 None => self.text_part(element, style, symbol_font, content),
                 Some(field) if !field.in_result => field.instruction.push_str(&element.text()),
@@ -1086,12 +1087,16 @@ impl<'e> Reader<'_, 'e> {
         }
     }
 
-    fn field_char(&mut self, element: Element<'_>, content: &mut Content) {
+    fn field_char(&mut self, element: Element<'_>, style: TextStyle, content: &mut Content) {
         match element.attribute(Ns::W, "fldCharType") {
             Some("begin") => self.fields.push(Field {
                 instruction: String::new(),
                 in_result: false,
                 pieces: Vec::new(),
+                form: element
+                    .child(Ns::W, "ffData")
+                    .and_then(form_value)
+                    .map(|text| (text, style)),
             }),
             Some("separate") => {
                 if let Some(field) = self.fields.last_mut() {
@@ -1100,6 +1105,12 @@ impl<'e> Reader<'_, 'e> {
             }
             Some("end") => {
                 if let Some(field) = self.fields.pop() {
+                    if let Some((text, style)) = field.form
+                        && is_form_choice(&field.instruction)
+                    {
+                        content.text(&mut self.fields, text, style);
+                        return;
+                    }
                     if let Some(inline) = page_field(&field.instruction) {
                         content.push(&mut self.fields, Piece::Inline(inline));
                         return;
@@ -1890,6 +1901,33 @@ fn symbol(element: Element<'_>) -> Option<char> {
         return None;
     }
     char::from_u32(code).filter(|character| is_document_char(*character))
+}
+
+fn form_value(data: Element<'_>) -> Option<String> {
+    if let Some(check) = data.child(Ns::W, "checkBox") {
+        let checked = check
+            .child(Ns::W, "checked")
+            .or_else(|| check.child(Ns::W, "default"))
+            .is_some_and(toggle_is_on);
+        return Some(if checked { "\u{2612}" } else { "\u{2610}" }.to_string());
+    }
+    let list = data.child(Ns::W, "ddList")?;
+    let index = |name: &str| {
+        list.child(Ns::W, name)
+            .and_then(|chosen| chosen.attribute(Ns::W, "val"))
+            .and_then(|value| value.trim().parse::<usize>().ok())
+    };
+    let chosen = index("result").or_else(|| index("default")).unwrap_or(0);
+    list.children_named(Ns::W, "listEntry")
+        .nth(chosen)
+        .and_then(|entry| entry.attribute(Ns::W, "val"))
+        .map(str::to_string)
+}
+
+fn is_form_choice(instruction: &str) -> bool {
+    instruction.split_whitespace().next().is_some_and(|name| {
+        name.eq_ignore_ascii_case("FORMCHECKBOX") || name.eq_ignore_ascii_case("FORMDROPDOWN")
+    })
 }
 
 fn page_field(instruction: &str) -> Option<Inline> {
