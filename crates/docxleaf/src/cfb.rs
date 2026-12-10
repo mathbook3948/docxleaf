@@ -6,6 +6,11 @@ const ENTRY: usize = 128;
 const STREAM: u8 = 2;
 const ROOT: u8 = 5;
 
+#[cfg(test)]
+thread_local! {
+    static WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 pub(crate) fn is_compound(bytes: &[u8]) -> bool {
     bytes.starts_with(&SIGNATURE)
 }
@@ -185,6 +190,8 @@ fn walk(table: &[u32], start: u32, max_steps: usize) -> Option<Vec<u32>> {
 }
 
 fn sector_bytes(bytes: &[u8], sector: usize, index: u32) -> Option<&[u8]> {
+    #[cfg(test)]
+    WORK.with(|work| work.set(work.get() + 1));
     let start = usize::try_from(index)
         .ok()?
         .checked_add(1)?

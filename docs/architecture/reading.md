@@ -91,6 +91,8 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - An equation object keeps its picture when its data cannot be read whole, when it holds a character with no Unicode meaning, such as a private-use glyph, or when its part already showed once, so a part named many times cannot multiply the output.
 - An equation's slots, templates, embellishments, and nesting each turn into a bounded amount of LaTeX, and its nesting stops at `max_depth`.
 - A compound file chain that loops or runs outside the file reads as no stream, so a damaged object keeps its picture.
+- A compound file stream's size is the low 32 bits of its directory entry, since version 3 files may leave garbage in the high bits.
+- In Equation Editor 3.0 data each embellishment record is followed by an end byte before the list's own end, as every such equation in the docx2python samples shows, though the published MTEF description leaves it out.
 - In Markdown `$` is escaped, so text with dollar signs never reads as math.
 - Deleted text, text hidden with `vanish`, and field instructions are left out, and inserted text and field results are read.
 - An `instrText` outside any field is text, read like a text element with its breaks.
