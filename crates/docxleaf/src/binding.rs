@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 
 use quick_xml::NsReader;
 use quick_xml::XmlVersion;
@@ -6,30 +7,115 @@ use quick_xml::escape::resolve_predefined_entity;
 use quick_xml::events::Event;
 use quick_xml::name::ResolveResult;
 
+use crate::error::Error;
 use crate::limits::Limits;
+use crate::xml::TreeBudget;
 use crate::xml::decode;
+use crate::xml::index_of;
 use crate::xml::is_document_char;
 
 const DATA_STORE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/customXml";
+const ATTRIBUTE: u32 = u32::MAX;
+const TOP: u32 = u32::MAX;
+const ELEMENT_COST: usize = 96;
+const ATTRIBUTE_COST: usize = 48;
+const NAME_COST: usize = 64;
 
-#[derive(Default)]
+#[derive(Clone, Copy)]
+struct Span {
+    start: u32,
+    end: u32,
+}
+
+struct Pending {
+    parent: u32,
+    name: u32,
+    position: u32,
+    span: u32,
+}
+
+struct Parsed {
+    elements: Vec<Pending>,
+    attributes: Vec<Pending>,
+}
+
 pub(crate) struct Stores {
-    stores: Vec<Store>,
-    by_id: HashMap<String, usize>,
+    names: HashMap<String, HashMap<String, u32>>,
+    name_count: u32,
+    paths: HashMap<(u32, u32, u32), u32>,
+    first: Vec<(u32, u32)>,
+    others: HashMap<(u32, u32), u32>,
+    spans: Vec<Span>,
+    text: String,
+    values: String,
+    by_id: HashMap<String, u32>,
+    count: u32,
+}
+
+impl Default for Stores {
+    fn default() -> Self {
+        Self {
+            names: HashMap::new(),
+            name_count: 0,
+            paths: HashMap::new(),
+            first: vec![(TOP, 0)],
+            others: HashMap::new(),
+            spans: Vec::new(),
+            text: String::new(),
+            values: String::new(),
+            by_id: HashMap::new(),
+            count: 0,
+        }
+    }
 }
 
 impl Stores {
-    pub(crate) fn add(&mut self, id: &str, store: Store) {
+    pub(crate) fn add(
+        &mut self,
+        id: &str,
+        bytes: &[u8],
+        limits: &Limits,
+        budget: &mut TreeBudget,
+    ) -> Result<(), Error> {
         let key = id.trim().to_ascii_uppercase();
         if self.by_id.contains_key(&key) {
-            return;
+            return Ok(());
         }
-        self.by_id.insert(key, self.stores.len());
-        self.stores.push(store);
+        let marks = (self.spans.len(), self.text.len(), self.values.len());
+        match self.parse(bytes, limits, budget) {
+            Ok(Some(parsed)) => {
+                self.by_id.insert(key, self.count);
+                self.place(&parsed);
+                self.count = self.count.saturating_add(1);
+                Ok(())
+            }
+            outcome => {
+                self.spans.truncate(marks.0);
+                self.text.truncate(marks.1);
+                self.values.truncate(marks.2);
+                outcome.map(|_| ())
+            }
+        }
+    }
+
+    pub(crate) fn item_id(
+        bytes: &[u8],
+        limits: &Limits,
+        budget: &mut TreeBudget,
+    ) -> Result<Option<String>, Error> {
+        let mut properties = Self::default();
+        properties.add("", bytes, limits, budget)?;
+        Ok(properties
+            .value(
+                None,
+                &format!("xmlns:ds='{DATA_STORE}'"),
+                "/ds:datastoreItem[1]/@ds:itemID",
+            )
+            .map(str::to_string))
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.stores.is_empty()
+        self.count == 0
     }
 
     pub(crate) fn value(
@@ -38,152 +124,221 @@ impl Stores {
         prefixes: &str,
         xpath: &str,
     ) -> Option<&str> {
-        let path = Path::parse(xpath, &Prefixes::parse(prefixes))?;
-        let named = store_id
-            .and_then(|id| self.by_id.get(&id.trim().to_ascii_uppercase()))
-            .and_then(|index| self.stores.get(*index));
-        match named {
-            Some(store) => store.value(&path),
-            None => self.stores.iter().find_map(|store| store.value(&path)),
+        let prefixes = Prefixes::parse(prefixes);
+        let path = Path::parse(xpath, &prefixes)?;
+        let mut at = 0;
+        for step in &path.steps {
+            let name = self.name(step.uri, step.local)?;
+            at = *self.paths.get(&(at, name, step.position))?;
         }
-    }
-}
-
-struct Node {
-    start: usize,
-    end: usize,
-    attributes: Vec<(String, String, String)>,
-}
-
-pub(crate) struct Store {
-    text: String,
-    nodes: Vec<Node>,
-    children: HashMap<(usize, String, String), Vec<usize>>,
-}
-
-const DOCUMENT: usize = usize::MAX;
-
-impl Store {
-    pub(crate) fn parse(bytes: &[u8], limits: &Limits) -> Option<Self> {
-        let text = decode(bytes).ok()?;
-        let mut reader = NsReader::from_str(&text);
-        let mut store = Store {
-            text: String::new(),
-            nodes: Vec::new(),
-            children: HashMap::new(),
+        if let End::Attribute(uri, local) = path.end {
+            let name = self.name(uri, local)?;
+            at = *self.paths.get(&(at, name, ATTRIBUTE))?;
+        }
+        let store = store_id.and_then(|id| self.by_id.get(&id.trim().to_ascii_uppercase()));
+        let (first_store, first_span) = *self.first.get(at as usize)?;
+        let span = match store {
+            Some(store) if *store != first_store => *self.others.get(&(at, *store))?,
+            _ => first_span,
         };
-        let mut open: Vec<usize> = Vec::new();
+        let span = self.spans.get(span as usize)?;
+        let buffer = match path.end {
+            End::Text => &self.text,
+            End::Attribute(..) => &self.values,
+        };
+        buffer.get(span.start as usize..span.end as usize)
+    }
+
+    fn name(&self, uri: &str, local: &str) -> Option<u32> {
+        self.names.get(uri)?.get(local).copied()
+    }
+
+    fn intern(&mut self, uri: &str, local: &str, budget: &mut TreeBudget) -> Result<u32, Error> {
+        if let Some(name) = self.name(uri, local) {
+            return Ok(name);
+        }
+        budget.charge(
+            uri.len()
+                .saturating_add(local.len())
+                .saturating_mul(2)
+                .saturating_add(NAME_COST),
+        )?;
+        let name = self.name_count;
+        self.name_count = index_of(name as usize + 1)?;
+        self.names
+            .entry(uri.to_string())
+            .or_default()
+            .insert(local.to_string(), name);
+        Ok(name)
+    }
+
+    fn span(&mut self, start: usize, end: usize) -> Result<u32, Error> {
+        let index = index_of(self.spans.len())?;
+        self.spans.push(Span {
+            start: index_of(start)?,
+            end: index_of(end)?,
+        });
+        Ok(index)
+    }
+
+    fn parse(
+        &mut self,
+        bytes: &[u8],
+        limits: &Limits,
+        budget: &mut TreeBudget,
+    ) -> Result<Option<Parsed>, Error> {
+        let Ok(source) = decode(bytes) else {
+            return Ok(None);
+        };
+        let mut reader = NsReader::from_str(&source);
+        let mut elements: Vec<Pending> = Vec::new();
+        let mut attributes: Vec<Pending> = Vec::new();
+        let mut positions: HashMap<(u32, u32), u32> = HashMap::new();
+        let mut open: Vec<u32> = Vec::new();
         loop {
-            let (resolved, event) = reader.read_resolved_event().ok()?;
-            let uri = namespace(&resolved);
+            let Ok((resolved, event)) = reader.read_resolved_event() else {
+                return Ok(None);
+            };
             let empty = matches!(event, Event::Empty(_));
             match event {
                 Event::Start(start) | Event::Empty(start) => {
                     if open.len() >= limits.max_depth {
-                        return None;
+                        return Ok(None);
                     }
-                    let local = start.local_name().into_inner().to_string();
-                    let mut attributes = Vec::new();
+                    budget.charge(ELEMENT_COST)?;
+                    let name = self.intern(
+                        namespace(&resolved),
+                        start.local_name().into_inner(),
+                        budget,
+                    )?;
+                    let parent = open.last().copied().unwrap_or(TOP);
+                    let count = positions.entry((parent, name)).or_default();
+                    let position = *count;
+                    *count = count.saturating_add(1);
+                    let element = index_of(elements.len())?;
+                    let at = self.text.len();
+                    let span = self.span(at, at)?;
+                    elements.push(Pending {
+                        parent,
+                        name,
+                        position,
+                        span,
+                    });
                     for attribute in start.attributes().flatten() {
                         let key = attribute.key.into_inner();
                         if key == "xmlns" || key.starts_with("xmlns:") {
                             continue;
                         }
-                        let (attribute_ns, attribute_local) =
+                        let (attribute_ns, local) =
                             reader.resolver().resolve_attribute(attribute.key);
-                        let value = attribute
-                            .normalized_value(XmlVersion::Implicit1_0)
-                            .ok()?
-                            .into_owned();
-                        attributes.push((
-                            namespace(&attribute_ns),
-                            attribute_local.into_inner().to_string(),
-                            value,
-                        ));
+                        let Ok(value) = attribute.normalized_value(XmlVersion::Implicit1_0) else {
+                            return Ok(None);
+                        };
+                        budget.charge(ATTRIBUTE_COST.saturating_add(value.len()))?;
+                        let name =
+                            self.intern(namespace(&attribute_ns), local.into_inner(), budget)?;
+                        let start = self.values.len();
+                        self.values.push_str(&value);
+                        let span = self.span(start, self.values.len())?;
+                        attributes.push(Pending {
+                            parent: element,
+                            name,
+                            position: ATTRIBUTE,
+                            span,
+                        });
                     }
-                    let index = store.nodes.len();
-                    store.nodes.push(Node {
-                        start: store.text.len(),
-                        end: store.text.len(),
-                        attributes,
-                    });
-                    let parent = open.last().copied().unwrap_or(DOCUMENT);
-                    store
-                        .children
-                        .entry((parent, uri, local))
-                        .or_default()
-                        .push(index);
                     if !empty {
-                        open.push(index);
+                        open.push(element);
                     }
                 }
                 Event::End(_) => {
-                    let index = open.pop()?;
-                    let end = store.text.len();
-                    if let Some(node) = store.nodes.get_mut(index) {
-                        node.end = end;
+                    let Some(element) = open.pop() else {
+                        return Ok(None);
+                    };
+                    let end = index_of(self.text.len())?;
+                    if let Some(span) = elements
+                        .get(element as usize)
+                        .and_then(|element| self.spans.get_mut(element.span as usize))
+                    {
+                        span.end = end;
                     }
                 }
                 Event::Text(chunk) if !open.is_empty() => {
-                    store.text.push_str(&chunk.xml10_content());
+                    self.push_text(&chunk.xml10_content(), budget)?;
                 }
                 Event::CData(chunk) if !open.is_empty() => {
-                    store.text.push_str(&chunk.xml10_content());
+                    self.push_text(&chunk.xml10_content(), budget)?;
                 }
                 Event::GeneralRef(reference) if !open.is_empty() => {
-                    match reference.resolve_char_ref().ok()? {
-                        Some(character) => store.text.push(character),
-                        None => store.text.push_str(resolve_predefined_entity(&reference)?),
-                    }
+                    let mut buffer = [0; 4];
+                    let text = match reference.resolve_char_ref() {
+                        Ok(Some(character)) => character.encode_utf8(&mut buffer),
+                        Ok(None) => match resolve_predefined_entity(&reference) {
+                            Some(text) => text,
+                            None => return Ok(None),
+                        },
+                        Err(_) => return Ok(None),
+                    };
+                    self.push_text(text, budget)?;
                 }
                 Event::Eof => break,
                 _ => {}
             }
         }
-        open.is_empty().then_some(store)
+        Ok(open.is_empty().then_some(Parsed {
+            elements,
+            attributes,
+        }))
     }
 
-    pub(crate) fn item_id(&self) -> Option<&str> {
-        let root = self
-            .children
-            .iter()
-            .find_map(|((parent, uri, local), nodes)| {
-                (*parent == DOCUMENT && uri == DATA_STORE && local == "datastoreItem")
-                    .then(|| nodes.first())
-                    .flatten()
-            })?;
-        self.nodes
-            .get(*root)?
-            .attributes
-            .iter()
-            .find(|(uri, local, _)| uri == DATA_STORE && local == "itemID")
-            .map(|(_, _, value)| value.as_str())
+    fn push_text(&mut self, text: &str, budget: &mut TreeBudget) -> Result<(), Error> {
+        budget.charge(text.len())?;
+        index_of(self.text.len().saturating_add(text.len()))?;
+        self.text.push_str(text);
+        Ok(())
     }
 
-    fn value(&self, path: &Path) -> Option<&str> {
-        let mut at = DOCUMENT;
-        for step in &path.steps {
-            let nodes = self
-                .children
-                .get(&(at, step.uri.clone(), step.local.clone()))?;
-            at = *nodes.get(step.position)?;
+    fn place(&mut self, parsed: &Parsed) {
+        let store = self.count;
+        let mut path_of: Vec<u32> = Vec::with_capacity(parsed.elements.len());
+        for element in &parsed.elements {
+            let parent = match element.parent {
+                TOP => 0,
+                parent => path_of.get(parent as usize).copied().unwrap_or(0),
+            };
+            let path = self.path(parent, element.name, element.position, store, element.span);
+            path_of.push(path);
         }
-        let node = self.nodes.get(at)?;
-        match &path.end {
-            End::Text => self.text.get(node.start..node.end),
-            End::Attribute(uri, local) => node
-                .attributes
-                .iter()
-                .find(|(own_uri, own_local, _)| own_uri == uri && own_local == local)
-                .map(|(_, _, value)| value.as_str()),
+        for attribute in &parsed.attributes {
+            let parent = path_of.get(attribute.parent as usize).copied().unwrap_or(0);
+            self.path(parent, attribute.name, ATTRIBUTE, store, attribute.span);
+        }
+    }
+
+    fn path(&mut self, parent: u32, name: u32, position: u32, store: u32, span: u32) -> u32 {
+        let next = u32::try_from(self.first.len()).unwrap_or(u32::MAX);
+        match self.paths.entry((parent, name, position)) {
+            Entry::Vacant(entry) => {
+                entry.insert(next);
+                self.first.push((store, span));
+                next
+            }
+            Entry::Occupied(entry) => {
+                let path = *entry.get();
+                let first_store = self.first.get(path as usize).map(|first| first.0);
+                if first_store != Some(store) {
+                    self.others.entry((path, store)).or_insert(span);
+                }
+                path
+            }
         }
     }
 }
 
-fn namespace(resolved: &ResolveResult<'_>) -> String {
+fn namespace<'n>(resolved: &ResolveResult<'n>) -> &'n str {
     match resolved {
-        ResolveResult::Bound(namespace) => namespace.0.to_string(),
-        _ => String::new(),
+        ResolveResult::Bound(namespace) => namespace.0,
+        _ => "",
     }
 }
 
@@ -222,32 +377,33 @@ impl Prefixes {
         Self { map }
     }
 
-    fn qualified(&self, name: &str) -> Option<(String, String)> {
+    fn qualified<'p>(&'p self, name: &'p str) -> Option<(&'p str, &'p str)> {
         match name.split_once(':') {
-            Some((prefix, local)) => Some((self.map.get(prefix)?.clone(), local.to_string())),
-            None => Some((String::new(), name.to_string())),
+            Some((prefix, local)) => Some((self.map.get(prefix)?.as_str(), local)),
+            None => Some(("", name)),
         }
     }
 }
 
-struct Step {
-    uri: String,
-    local: String,
-    position: usize,
+struct Step<'p> {
+    uri: &'p str,
+    local: &'p str,
+    position: u32,
 }
 
-enum End {
+#[derive(Clone, Copy)]
+enum End<'p> {
     Text,
-    Attribute(String, String),
+    Attribute(&'p str, &'p str),
 }
 
-struct Path {
-    steps: Vec<Step>,
-    end: End,
+struct Path<'p> {
+    steps: Vec<Step<'p>>,
+    end: End<'p>,
 }
 
-impl Path {
-    fn parse(xpath: &str, prefixes: &Prefixes) -> Option<Self> {
+impl<'p> Path<'p> {
+    fn parse(xpath: &'p str, prefixes: &'p Prefixes) -> Option<Self> {
         let body = xpath.trim().strip_prefix('/')?;
         let mut steps = Vec::new();
         let mut end = End::Text;
@@ -264,14 +420,14 @@ impl Path {
                 }
                 let (uri, local) = match name.split_once(':') {
                     Some(_) => prefixes.qualified(name)?,
-                    None => (String::new(), name.to_string()),
+                    None => ("", name),
                 };
                 end = End::Attribute(uri, local);
                 break;
             }
             let (name, position) = match part.split_once('[') {
                 Some((name, predicate)) => {
-                    let number: usize = predicate.strip_suffix(']')?.trim().parse().ok()?;
+                    let number: u32 = predicate.strip_suffix(']')?.trim().parse().ok()?;
                     (name.trim(), number.checked_sub(1)?)
                 }
                 None => (part, 0),

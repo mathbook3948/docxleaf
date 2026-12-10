@@ -185,7 +185,7 @@ pub(crate) struct Children<'t> {
     next: u32,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct TreeBudget {
     remaining: u64,
     limit: u64,
@@ -199,7 +199,7 @@ impl TreeBudget {
         }
     }
 
-    fn charge(&mut self, bytes: usize) -> Result<(), Error> {
+    pub(crate) fn charge(&mut self, bytes: usize) -> Result<(), Error> {
         let bytes = u64::try_from(bytes).unwrap_or(u64::MAX);
         self.remaining = self.remaining.checked_sub(bytes).ok_or_else(|| {
             Error::new(
@@ -256,7 +256,7 @@ impl Open {
     }
 }
 
-fn index_of(length: usize) -> Result<u32, Error> {
+pub(crate) fn index_of(length: usize) -> Result<u32, Error> {
     u32::try_from(length)
         .ok()
         .filter(|index| *index != NONE)

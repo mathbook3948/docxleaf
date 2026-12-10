@@ -1,14 +1,24 @@
 use super::*;
+use crate::error::ErrorKind;
 
 const PROBE: &str = r#"<?xml version="1.0"?><p:root xmlns:p="urn:probe" xmlns:q="urn:other" q:mark="M"><p:name>first</p:name><p:name>sec<!-- c -->ond &amp; <![CDATA[more]]></p:name><p:group><p:name>inner</p:name></p:group><plain>none</plain></p:root>"#;
 
-fn store() -> Store {
-    Store::parse(PROBE.as_bytes(), &Limits::default()).unwrap()
+fn budget() -> TreeBudget {
+    TreeBudget::new(&Limits::default())
+}
+
+fn stores(items: &[(&str, &str)]) -> Stores {
+    let mut stores = Stores::default();
+    for (id, xml) in items {
+        stores
+            .add(id, xml.as_bytes(), &Limits::default(), &mut budget())
+            .unwrap();
+    }
+    stores
 }
 
 fn value(xpath: &str) -> Option<String> {
-    let mut stores = Stores::default();
-    stores.add("{A}", store());
+    let stores = stores(&[("{A}", PROBE)]);
     stores
         .value(
             Some("{a}"),
@@ -65,15 +75,10 @@ fn unsupported_paths_read_nothing() {
 
 #[test]
 fn an_unknown_store_falls_back_to_the_first_that_fits() {
-    let mut stores = Stores::default();
-    stores.add(
-        "{ONE}",
-        Store::parse(br#"<a xmlns="urn:a"><v>one</v></a>"#, &Limits::default()).unwrap(),
-    );
-    stores.add(
-        "{TWO}",
-        Store::parse(br#"<b xmlns="urn:b"><v>two</v></b>"#, &Limits::default()).unwrap(),
-    );
+    let stores = stores(&[
+        ("{ONE}", r#"<a xmlns="urn:a"><v>one</v></a>"#),
+        ("{TWO}", r#"<b xmlns="urn:b"><v>two</v></b>"#),
+    ]);
     let prefixes = "xmlns:b='urn:b'";
     assert_eq!(
         stores.value(Some("{none}"), prefixes, "/b:b[1]/b:v[1]"),
@@ -87,21 +92,54 @@ fn an_unknown_store_falls_back_to_the_first_that_fits() {
 }
 
 #[test]
-fn a_broken_store_is_not_read() {
-    assert!(Store::parse(b"<a><b>cut", &Limits::default()).is_none());
+fn a_broken_store_is_not_read_and_leaves_no_trace() {
+    let mut stores = stores(&[("{GOOD}", "<a><b>kept</b></a>")]);
+    stores
+        .add("{CUT}", b"<a><b>cut", &Limits::default(), &mut budget())
+        .unwrap();
     let deep = "<a>".repeat(100) + &"</a>".repeat(100);
     let limits = Limits {
         max_depth: 10,
         ..Limits::default()
     };
-    assert!(Store::parse(deep.as_bytes(), &limits).is_none());
+    stores
+        .add("{DEEP}", deep.as_bytes(), &limits, &mut budget())
+        .unwrap();
+    assert_eq!(stores.value(Some("{CUT}"), "", "/a[1]/b[1]"), Some("kept"));
+    assert_eq!(stores.value(Some("{GOOD}"), "", "/a[1]/b[1]"), Some("kept"));
 }
 
 #[test]
 fn the_item_id_comes_from_the_properties_part() {
     let properties = br#"<ds:datastoreItem xmlns:ds="http://schemas.openxmlformats.org/officeDocument/2006/customXml" ds:itemID="{ABC}"/>"#;
-    let store = Store::parse(properties, &Limits::default()).unwrap();
-    assert_eq!(store.item_id(), Some("{ABC}"));
+    let id = Stores::item_id(properties, &Limits::default(), &mut budget()).unwrap();
+    assert_eq!(id.as_deref(), Some("{ABC}"));
+}
+
+#[test]
+fn a_store_is_charged_to_the_tree_budget() {
+    let xml = format!("<r>{}</r>", "<e/>".repeat(10_000));
+    let limits = Limits {
+        max_tree_bytes: 100_000,
+        ..Limits::default()
+    };
+    let mut budget = TreeBudget::new(&limits);
+    let error = Stores::default()
+        .add("{S}", xml.as_bytes(), &limits, &mut budget)
+        .unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::LimitExceeded);
+}
+
+#[test]
+fn a_named_store_reads_only_its_own_nodes() {
+    let stores = stores(&[
+        ("{ONE}", "<r><v>one</v><w a='1'/></r>"),
+        ("{TWO}", "<r><v>two</v><w a='2'/></r>"),
+    ]);
+    assert_eq!(stores.value(Some("{two}"), "", "/r[1]/v[1]"), Some("two"));
+    assert_eq!(stores.value(Some("{one}"), "", "/r[1]/v[1]"), Some("one"));
+    assert_eq!(stores.value(None, "", "/r[1]/w[1]/@a"), Some("1"));
+    assert_eq!(stores.value(Some("{TWO}"), "", "/r[1]/w[1]/@a"), Some("2"));
 }
 
 #[test]
@@ -119,9 +157,7 @@ fn many_steps_and_children_stay_linear() {
             .map(|index| format!("<c>{index}</c>"))
             .collect::<String>()
     );
-    let store = Store::parse(xml.as_bytes(), &Limits::default()).unwrap();
-    let mut stores = Stores::default();
-    stores.add("{S}", store);
+    let stores = stores(&[("{S}", xml.as_str())]);
     for index in (1..=children).step_by(997) {
         let xpath = format!("/r[1]/c[{index}]");
         let expected = (index - 1).to_string();

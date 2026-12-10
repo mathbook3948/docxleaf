@@ -6,7 +6,6 @@ use std::slice;
 use crate::anchors;
 use crate::anchors::is_anchor_name;
 use crate::binding;
-use crate::binding::Store;
 use crate::binding::Stores;
 use crate::error::Error;
 use crate::html;
@@ -56,6 +55,7 @@ use crate::xml::Child;
 use crate::xml::Element;
 use crate::xml::Ns;
 use crate::xml::Properties;
+use crate::xml::TreeBudget;
 use crate::xml::is_document_char;
 
 use self::locate::MainBody;
@@ -111,17 +111,11 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
         .chain(comments.as_ref())
         .chain(&running_parts)
         .any(|part| part.has_name("dataBinding"));
-    let stores = if bound {
-        load_stores(package)
-    } else {
-        Stores::default()
-    };
+    let binding = if bound { load_binding(package)? } else { None };
     let mut reader = Reader {
         part: &document,
         chunks,
-        stores: &stores,
-        bound: None,
-        repeating: 0,
+        binding,
         graphics: &graphics,
         rendered_graphics: HashSet::new(),
         styles: &styles,
@@ -158,6 +152,7 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
         .map(|part| reader.isolated_blocks(part, part.root()))
         .collect();
     let (mut comments, map) = reader.finish_comments();
+    let binding_error = reader.binding.and_then(|binding| binding.error);
     let mut notes = reader.notes;
     if !map.is_empty() {
         remap_comment_references(&mut blocks, &map);
@@ -183,6 +178,9 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
         even_and_odd_headers,
         pictures: Vec::new(),
     };
+    if let Some(error) = binding_error {
+        return Err(error);
+    }
     anchors::resolve(&mut document);
     Ok(document)
 }
@@ -231,12 +229,20 @@ impl Chunks<'_> {
     }
 }
 
-struct Bound {
-    lines: Vec<String>,
-    shown: bool,
+struct Binding {
+    stores: Stores,
+    bound: Option<Option<Vec<String>>>,
+    repeating: usize,
+    budget: TreeBudget,
+    error: Option<Error>,
 }
 
-fn load_stores(package: &mut Package<'_>) -> Stores {
+enum Scope {
+    Unbound,
+    Bound { outer: Option<Option<Vec<String>>> },
+}
+
+fn load_binding(package: &mut Package<'_>) -> Result<Option<Box<Binding>>, Error> {
     let mut stores = Stores::default();
     let limits = package.limits().clone();
     for (id, name) in package.data_store_parts() {
@@ -244,27 +250,30 @@ fn load_stores(package: &mut Package<'_>) -> Stores {
             continue;
         };
         let id = match id {
-            Some(id) => id.to_string(),
-            None => {
-                let Some(properties) = package.data_store_properties(&name) else {
-                    continue;
-                };
-                let Ok(Some(properties)) = package.part_bytes(&properties) else {
-                    continue;
-                };
-                let Some(id) = Store::parse(&properties, &limits)
-                    .and_then(|store| store.item_id().map(str::to_string))
-                else {
-                    continue;
-                };
-                id
-            }
+            Some(id) => Some(id.to_string()),
+            None => match package.data_store_properties(&name) {
+                Some(properties) => match package.part_bytes(&properties) {
+                    Ok(Some(properties)) => {
+                        Stores::item_id(&properties, &limits, package.budget())?
+                    }
+                    _ => None,
+                },
+                None => None,
+            },
         };
-        if let Some(store) = Store::parse(&bytes, &limits) {
-            stores.add(&id, store);
-        }
+        let id = id.unwrap_or_else(|| format!("part:{name}"));
+        stores.add(&id, &bytes, &limits, package.budget())?;
     }
-    stores
+    if stores.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(Box::new(Binding {
+        stores,
+        bound: None,
+        repeating: 0,
+        budget: package.budget().clone(),
+        error: None,
+    })))
 }
 
 fn load_chunks<'e>(package: &mut Package<'_>, document: &'e Part) -> Chunks<'e> {
@@ -583,9 +592,7 @@ struct ReferencedComment {
 struct Reader<'r, 'e> {
     part: &'e Part,
     chunks: Chunks<'e>,
-    stores: &'r Stores,
-    bound: Option<Bound>,
-    repeating: usize,
+    binding: Option<Box<Binding>>,
     graphics: &'e HashMap<String, Part>,
     rendered_graphics: HashSet<String>,
     styles: &'r Styles,
@@ -768,14 +775,12 @@ impl<'e> Reader<'_, 'e> {
                 }
             }
             "sdt" => {
-                let repeats = repeats(element);
-                self.repeating += usize::from(repeats);
-                let outer = self.bind(element);
-                for content in element.children_named(Ns::W, "sdtContent") {
-                    self.collect_blocks(content, blocks);
-                }
-                self.repeating -= usize::from(repeats);
-                if let Some(lines) = self.unbind(outer) {
+                let unshown = self.control(element, |reader| {
+                    for content in element.children_named(Ns::W, "sdtContent") {
+                        reader.collect_blocks(content, blocks);
+                    }
+                });
+                if let Some(lines) = unshown {
                     let mut inlines = Vec::new();
                     push_lines(&mut inlines, lines, TextStyle::default());
                     blocks.push(Block::Paragraph(Paragraph {
@@ -952,14 +957,12 @@ impl<'e> Reader<'_, 'e> {
                 (Ns::W, "hyperlink") => self.hyperlink(element, style, content),
                 (Ns::W, "fldSimple") => self.simple_field(element, style, content),
                 (Ns::W, "sdt") => {
-                    let repeats = repeats(element);
-                    self.repeating += usize::from(repeats);
-                    let outer = self.bind(element);
-                    for inner in element.children_named(Ns::W, "sdtContent") {
-                        self.inlines(inner, style, content);
-                    }
-                    self.repeating -= usize::from(repeats);
-                    if let Some(lines) = self.unbind(outer) {
+                    let unshown = self.control(element, |reader| {
+                        for inner in element.children_named(Ns::W, "sdtContent") {
+                            reader.inlines(inner, style, content);
+                        }
+                    });
+                    if let Some(lines) = unshown {
                         self.show_lines(lines, style.style, content);
                     }
                 }
@@ -1009,10 +1012,12 @@ impl<'e> Reader<'_, 'e> {
             return;
         }
         let style = self.run_style(&properties, &inherited, &character);
-        if let Some(bound) = self.bound.as_mut() {
-            if !bound.shown {
-                bound.shown = true;
-                let lines = mem::take(&mut bound.lines);
+        if let Some(bound) = self
+            .binding
+            .as_deref_mut()
+            .and_then(|binding| binding.bound.as_mut())
+        {
+            if let Some(lines) = bound.take() {
                 self.show_lines(lines, style, content);
             }
             return;
@@ -1176,50 +1181,21 @@ impl<'e> Reader<'_, 'e> {
         resolved
     }
 
-    fn bind(&mut self, sdt: Element<'_>) -> Option<Option<Bound>> {
-        if self.stores.is_empty() || self.repeating > 0 {
+    fn control(&mut self, sdt: Element<'e>, read: impl FnOnce(&mut Self)) -> Option<Vec<String>> {
+        let Some(binding) = self.binding.as_deref_mut() else {
+            read(self);
             return None;
+        };
+        let repeats = usize::from(repeats(sdt));
+        binding.repeating += repeats;
+        let scope = bind(binding, sdt);
+        read(self);
+        let binding = self.binding.as_deref_mut()?;
+        binding.repeating -= repeats;
+        match scope {
+            Scope::Unbound => None,
+            Scope::Bound { outer } => mem::replace(&mut binding.bound, outer)?,
         }
-        let properties = sdt.child(Ns::W, "sdtPr")?;
-        let binding = properties.child(Ns::W, "dataBinding")?;
-        let text = properties.child(Ns::W, "text");
-        let list = properties
-            .child(Ns::W, "dropDownList")
-            .or_else(|| properties.child(Ns::W, "comboBox"));
-        if text.is_none() && list.is_none() {
-            return None;
-        }
-        let value = self.stores.value(
-            binding.attribute(Ns::W, "storeItemID"),
-            binding
-                .attribute(Ns::W, "prefixMappings")
-                .unwrap_or_default(),
-            binding.attribute(Ns::W, "xpath")?,
-        )?;
-        let shown = list
-            .and_then(|list| {
-                list.children_named(Ns::W, "listItem")
-                    .find(|item| item.attribute(Ns::W, "value") == Some(value))
-                    .and_then(|item| item.attribute(Ns::W, "displayText"))
-            })
-            .unwrap_or(value);
-        if shown.trim().is_empty() {
-            return None;
-        }
-        let multiline = text
-            .and_then(|text| text.attribute(Ns::W, "multiLine"))
-            .is_some_and(|value| matches!(value, "1" | "true" | "on"));
-        let lines = binding::displayed(shown, multiline);
-        Some(self.bound.replace(Bound {
-            lines,
-            shown: false,
-        }))
-    }
-
-    fn unbind(&mut self, outer: Option<Option<Bound>>) -> Option<Vec<String>> {
-        let outer = outer?;
-        let bound = mem::replace(&mut self.bound, outer)?;
-        (!bound.shown).then_some(bound.lines)
     }
 
     fn show_lines(&mut self, lines: Vec<String>, style: TextStyle, content: &mut Content) {
@@ -1952,6 +1928,58 @@ fn table_anchors(table: Element<'_>) -> Vec<Inline> {
         anchors.extend(row.elements().filter_map(anchor_of));
     }
     anchors
+}
+
+fn bind(binding: &mut Binding, sdt: Element<'_>) -> Scope {
+    if binding.repeating > 0 || binding.error.is_some() {
+        return Scope::Unbound;
+    }
+    match bound_lines(&binding.stores, sdt) {
+        Some(lines) => {
+            let bytes = lines.iter().map(String::len).sum();
+            if let Err(error) = binding.budget.charge(bytes) {
+                binding.error = Some(error);
+                return Scope::Unbound;
+            }
+            Scope::Bound {
+                outer: binding.bound.replace(Some(lines)),
+            }
+        }
+        None => Scope::Unbound,
+    }
+}
+
+fn bound_lines(stores: &Stores, sdt: Element<'_>) -> Option<Vec<String>> {
+    let properties = sdt.child(Ns::W, "sdtPr")?;
+    let binding = properties.child(Ns::W, "dataBinding")?;
+    let text = properties.child(Ns::W, "text");
+    let list = properties
+        .child(Ns::W, "dropDownList")
+        .or_else(|| properties.child(Ns::W, "comboBox"));
+    if text.is_none() && list.is_none() {
+        return None;
+    }
+    let value = stores.value(
+        binding.attribute(Ns::W, "storeItemID"),
+        binding
+            .attribute(Ns::W, "prefixMappings")
+            .unwrap_or_default(),
+        binding.attribute(Ns::W, "xpath")?,
+    )?;
+    let shown = list
+        .and_then(|list| {
+            list.children_named(Ns::W, "listItem")
+                .find(|item| item.attribute(Ns::W, "value") == Some(value))
+                .and_then(|item| item.attribute(Ns::W, "displayText"))
+        })
+        .unwrap_or(value);
+    if shown.trim().is_empty() {
+        return None;
+    }
+    let multiline = text
+        .and_then(|text| text.attribute(Ns::W, "multiLine"))
+        .is_some_and(|value| matches!(value, "1" | "true" | "on"));
+    Some(binding::displayed(shown, multiline))
 }
 
 fn repeats(sdt: Element<'_>) -> bool {

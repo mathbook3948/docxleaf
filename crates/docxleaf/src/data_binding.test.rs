@@ -1,5 +1,8 @@
+use crate::error::ErrorKind;
 use crate::fixture::read;
 use crate::fixture::zip;
+use crate::limits::Limits;
+use crate::package::Package;
 
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const W15: &str = "http://schemas.microsoft.com/office/word/2012/wordml";
@@ -9,6 +12,10 @@ const STORE: &str = "{11111111-2222-3333-4444-555555555555}";
 const CORE: &str = "{6C3C8BC8-F283-45AE-878A-BAB7291924A1}";
 
 fn docx(body: &str, item: &str) -> String {
+    read(&package(body, item, true)).unwrap().to_markdown().text
+}
+
+fn package(body: &str, item: &str, item_properties: bool) -> Vec<u8> {
     let document = format!(
         r#"<w:document xmlns:w="{W}" xmlns:r="{REL}" xmlns:w15="{W15}"><w:body>{body}</w:body></w:document>"#
     );
@@ -26,17 +33,19 @@ fn docx(body: &str, item: &str) -> String {
         r#"<ds:datastoreItem xmlns:ds="http://schemas.openxmlformats.org/officeDocument/2006/customXml" ds:itemID="{STORE}"/>"#
     );
     let types = r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/></Types>"#;
-    let bytes = zip(&[
+    let mut entries: Vec<(&str, &[u8])> = vec![
         ("[Content_Types].xml", types.as_bytes()),
         ("_rels/.rels", root_rels.as_bytes()),
         ("docProps/core.xml", core.as_bytes()),
         ("word/document.xml", document.as_bytes()),
         ("word/_rels/document.xml.rels", document_rels.as_bytes()),
         ("customXml/item1.xml", item.as_bytes()),
-        ("customXml/_rels/item1.xml.rels", item_rels.as_bytes()),
-        ("customXml/itemProps1.xml", properties.as_bytes()),
-    ]);
-    read(&bytes).unwrap().to_markdown().text
+    ];
+    if item_properties {
+        entries.push(("customXml/_rels/item1.xml.rels", item_rels.as_bytes()));
+        entries.push(("customXml/itemProps1.xml", properties.as_bytes()));
+    }
+    zip(&entries)
 }
 
 const ITEM: &str = r#"<d:data xmlns:d="urn:data"><d:name>Fresh value</d:name><d:lines>one
@@ -158,4 +167,49 @@ fn many_controls_bound_to_a_large_store_stay_linear() {
     let text = docx(&body, &item);
     assert!(text.contains(&format!("**v{}**", entries - 1)));
     assert!(!text.contains("Stale"));
+}
+
+#[test]
+fn a_store_without_properties_still_serves_unnamed_bindings() {
+    let body = run_control(
+        &(binding("", "/d:data[1]/d:name[1]") + "<w:text/>"),
+        "Stale",
+    );
+    let text = read(&package(&body, ITEM, false))
+        .unwrap()
+        .to_markdown()
+        .text;
+    assert!(text.contains("**Fresh value**"), "{text}");
+    let named = run_control(
+        &(binding(STORE, "/d:data[1]/d:name[1]") + "<w:text/>"),
+        "Stale",
+    );
+    let text = read(&package(&named, ITEM, false))
+        .unwrap()
+        .to_markdown()
+        .text;
+    assert!(text.contains("Fresh value"), "{text}");
+}
+
+#[test]
+fn bound_values_count_against_the_tree_limit() {
+    let value = "x".repeat(64 * 1024);
+    let item = format!(r#"<d:data xmlns:d="urn:data"><d:v>{value}</d:v></d:data>"#);
+    let body: String = (0..64)
+        .map(|_| run_control(&(binding(STORE, "/d:data[1]/d:v[1]") + "<w:text/>"), "s"))
+        .collect();
+    let bytes = package(&body, &item, true);
+    let limits = Limits {
+        max_tree_bytes: 2 * 1024 * 1024,
+        ..Limits::default()
+    };
+    let mut opened = Package::open(&bytes, &limits).unwrap();
+    let error = crate::body::read(&mut opened).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::LimitExceeded);
+    let few: String = (0..4)
+        .map(|_| run_control(&(binding(STORE, "/d:data[1]/d:v[1]") + "<w:text/>"), "s"))
+        .collect();
+    let bytes = package(&few, &item, true);
+    let mut opened = Package::open(&bytes, &limits).unwrap();
+    assert!(crate::body::read(&mut opened).is_ok());
 }

@@ -166,6 +166,10 @@ impl<'a> Package<'a> {
         &self.limits
     }
 
+    pub(crate) fn budget(&mut self) -> &mut TreeBudget {
+        &mut self.budget
+    }
+
     pub(crate) fn part_bytes(&mut self, name: &str) -> Result<Option<Vec<u8>>, Error> {
         self.archive.read(name)
     }

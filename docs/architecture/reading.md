@@ -180,6 +180,7 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - Every `sdtContent` of one control reads in order as one content, at block, row, cell, and run level.
 - A plain-text, drop-down, or combo-box content control with a `dataBinding` shows the value its XPath selects in the bound data store instead of its stored content, as Word refreshes it when it opens the file.
 - The data stores are the custom XML parts, keyed by the `itemID` of their properties part, and the core and extended document properties under the store IDs Word gives them.
+- A custom XML part with no readable properties part is still a store, which only a binding without a matching `storeItemID` can reach.
 - A `storeItemID` that names no readable store falls back to the first store the XPath fits, and a store that is not well formed is not read, as Word repairs such a file.
 - The XPath read is an absolute path of named steps with an optional position, ending in an element, `text()`, or an attribute, and any other XPath leaves the stored content.
 - An empty or missing value leaves the stored content, which is then Word's placeholder or the last value Word saved.
@@ -187,6 +188,7 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - The value replaces the text of the control's first run, in that run's formatting, and the control's other runs are left out.
 - Date and check box controls, rich text controls, and controls inside a Word 2013 repeating section keep their stored content.
 - The data stores are read only when some part has a `dataBinding`, so other documents pay nothing for them.
+- All stores share one path index, so a binding costs the same whatever the number of stores, and the stores and every value a binding shows count against `max_tree_bytes`.
 - Several `txbxContent` in one VML text box read last to first, and several in one `wps:txbx` read only the last.
 - The order of `txbxContent` applies only to siblings under one parent, so shapes in a group read in document order.
 - An `altChunk` in the main document reads its HTML, XHTML, MHT, or plain-text part in place, as Word imports it when it opens the file, and a chunk of any other type, such as RTF or a nested DOCX, is skipped.
