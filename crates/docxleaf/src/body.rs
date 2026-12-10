@@ -6,6 +6,7 @@ use std::slice;
 use crate::anchors;
 use crate::anchors::is_anchor_name;
 use crate::error::Error;
+use crate::html;
 use crate::math;
 use crate::model::Block;
 use crate::model::Cell;
@@ -98,8 +99,10 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
             .chain(&running_parts),
     )?;
 
+    let chunks = load_chunks(package, &document);
     let mut reader = Reader {
         part: &document,
+        chunks,
         graphics: &graphics,
         rendered_graphics: HashSet::new(),
         styles: &styles,
@@ -180,6 +183,47 @@ fn load_graphics<'p>(
         }
     }
     Ok(loaded)
+}
+
+struct Chunks<'e> {
+    part: &'e Part,
+    names: HashMap<String, String>,
+    blocks: HashMap<String, Vec<Block>>,
+}
+
+impl Chunks<'_> {
+    fn take(&mut self, part: &Part, id: &str) -> Vec<Block> {
+        if !std::ptr::eq(self.part, part) {
+            return Vec::new();
+        }
+        self.names
+            .get(id)
+            .and_then(|name| self.blocks.remove(name))
+            .unwrap_or_default()
+    }
+}
+
+fn load_chunks<'e>(package: &mut Package<'_>, document: &'e Part) -> Chunks<'e> {
+    let mut chunks = Chunks {
+        part: document,
+        names: HashMap::new(),
+        blocks: HashMap::new(),
+    };
+    for (id, name) in document.alt_chunks() {
+        if !chunks.blocks.contains_key(&name)
+            && let Ok(Some(bytes)) = package.part_bytes(&name)
+        {
+            let content_type = package
+                .content_type(&name)
+                .ok()
+                .flatten()
+                .unwrap_or_default();
+            let blocks = html::read_chunk(&bytes, &content_type, package.limits());
+            chunks.blocks.insert(name.clone(), blocks);
+        }
+        chunks.names.insert(id, name);
+    }
+    chunks
 }
 
 fn load_sections(
@@ -474,6 +518,7 @@ struct ReferencedComment {
 
 struct Reader<'r, 'e> {
     part: &'e Part,
+    chunks: Chunks<'e>,
     graphics: &'e HashMap<String, Part>,
     rendered_graphics: HashSet<String>,
     styles: &'r Styles,
@@ -655,6 +700,16 @@ impl<'e> Reader<'_, 'e> {
             "sdt" => {
                 for content in element.children_named(Ns::W, "sdtContent") {
                     self.collect_blocks(content, blocks);
+                }
+            }
+            "altChunk" => {
+                if let Some(id) = element.attribute(Ns::R, "id") {
+                    let chunk = self.chunks.take(self.part, id.trim());
+                    if !chunk.is_empty() {
+                        self.flush_drop_cap(blocks);
+                        self.open_lists.clear();
+                        blocks.extend(chunk);
+                    }
                 }
             }
             "customXml" | "ins" | "moveTo" | "smartTag" => {

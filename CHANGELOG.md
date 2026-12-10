@@ -8,6 +8,8 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 - Legacy form check boxes and drop-down lists now show their value. A `FORMCHECKBOX` field reads as `☒` or `☐`, and a `FORMDROPDOWN` field reads as its chosen entry. Before, both read as nothing, since Word saves no result text for them.
 
+- Content imported with `w:altChunk` now shows in place. HTML, XHTML, MHT, and plain-text chunks read with their headings, lists, tables, links, and emphasis, and content that their CSS hides with `display: none` stays hidden as in Word. Before, the whole chunk read as nothing.
+
 ### Changed
 
 - XML parts read with about 6 percent fewer instructions on large documents, because the attributes of an element are scanned once instead of twice. Namespace declarations are now looked up only on elements that carry one.

@@ -83,5 +83,6 @@ After a change to the output, write the `.md` again with `cargo run --example to
 | `docx4j/br-6-cell.docx` | `docx4j-core-tests/src/test/resources/br-placement/br-6-cell.docx` |
 | `docx4j/comment-cards.docx` | `docx4j-core-tests/src/test/resources/revisions/cr068/comment-cards.docx` |
 | `docx4j/emphasis-marks.docx` | `docx4j-core-tests/src/test/resources/runprops/word365/emphasis-marks.docx` |
+| `docx4j/extraction-probe-html.docx` | `docx4j-core-tests/src/test/resources/text-extraction/phase0/extraction-probe-html.docx` |
 | `docx4j/mc-txbx-block.docx` | `docx4j-core-tests/src/test/resources/mc-fun/mc-txbx-block.docx` |
 | `docx4j/revisions-base.docx` | `docx4j-core-tests/src/test/resources/revisions/editor/revisions/revisions-base.docx` |
