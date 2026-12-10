@@ -170,7 +170,7 @@ fn read_as(package: &mut Package<'_>, mode: Mode) -> Result<Document, Error> {
         referenced_comments: Vec::new(),
         comment_index: HashMap::new(),
         fields: Vec::new(),
-        open_lists: Vec::new(),
+        lists: Lists::default(),
         ends_sections: mode == Mode::Main,
         drop_cap: Vec::new(),
         leading_breaks: Vec::new(),
@@ -803,7 +803,7 @@ struct Reader<'r, 'e> {
     referenced_comments: Vec<ReferencedComment>,
     comment_index: HashMap<String, usize>,
     fields: Vec<Field>,
-    open_lists: Vec<OpenList>,
+    lists: Lists,
     ends_sections: bool,
     drop_cap: Vec<Inline>,
     leading_breaks: Vec<LeadingBreak<'e>>,
@@ -821,6 +821,70 @@ struct Reader<'r, 'e> {
 struct LeadingBreak<'e> {
     element: Element<'e>,
     depth: usize,
+}
+
+#[derive(Default)]
+struct Lists {
+    open: Vec<OpenList>,
+    base: i64,
+    body_indent: i64,
+    indent: i64,
+    gap: bool,
+}
+
+impl Lists {
+    fn continued(&mut self, indent: i64) -> Option<u8> {
+        self.indent = indent;
+        if indent <= self.base.max(0) {
+            return None;
+        }
+        let position = self.open.iter().rposition(|open| open.indent <= indent)?;
+        u8::try_from(position).ok()
+    }
+
+    fn depth(&mut self, item: OpenList) -> u8 {
+        if self.gap && !self.open.iter().any(|open| open.list == item.list) {
+            self.open.clear();
+        }
+        if self.open.is_empty() {
+            self.base = self.body_indent;
+        }
+        while self
+            .open
+            .last()
+            .is_some_and(|open| open.is_deeper_than(&item))
+        {
+            self.open.pop();
+        }
+        let full = self.open.len() >= MAX_LIST_DEPTH;
+        match self.open.last_mut() {
+            Some(open) if open.is_level_of(&item) => *open = item,
+            _ if !full => self.open.push(item),
+            _ => {}
+        }
+        u8::try_from(self.open.len().saturating_sub(1)).unwrap_or(u8::MAX)
+    }
+
+    fn end(&mut self, role: &Role) {
+        self.gap = false;
+        match role {
+            Role::Body => {
+                self.open.clear();
+                self.body_indent = self.indent;
+            }
+            Role::Continuation { depth } => self.open.truncate(usize::from(*depth) + 1),
+            _ => {}
+        }
+    }
+
+    fn close(&mut self) {
+        self.open.clear();
+        self.body_indent = 0;
+    }
+
+    fn skip(&mut self) {
+        self.gap = !self.open.is_empty();
+    }
 }
 
 struct OpenList {
@@ -948,7 +1012,7 @@ impl<'e> Reader<'_, 'e> {
             "p" => self.paragraph(element, blocks),
             "tbl" => {
                 self.flush_drop_cap(blocks);
-                self.open_lists.clear();
+                self.lists.close();
                 let mut lead = Content::default();
                 let base = self.paragraph_run(None, &Role::Body);
                 self.lead_with_breaks(&base, &mut lead);
@@ -993,7 +1057,7 @@ impl<'e> Reader<'_, 'e> {
                     } = self.chunks.take(self.part, id.trim());
                     if !chunk.is_empty() {
                         self.flush_drop_cap(blocks);
-                        self.open_lists.clear();
+                        self.lists.close();
                         if !notes.is_empty() {
                             let offset = self.notes.len();
                             rebase(&mut chunk, offset);
@@ -1061,6 +1125,11 @@ impl<'e> Reader<'_, 'e> {
                     .pieces
                     .splice(0..0, cap.into_iter().map(Piece::Inline));
             }
+            if has_content {
+                self.lists.end(&role);
+            } else {
+                self.lists.skip();
+            }
             let chapter = self.chapter.take().filter(|_| self.ends_sections);
             split_at_page_breaks(role, chapter, content.pieces, blocks);
         }
@@ -1109,7 +1178,7 @@ impl<'e> Reader<'_, 'e> {
                     .or_else(|| self.numbering.indent(&reference.num_id, reference.level))
                     .unwrap_or_else(|| default_indent(reference.level));
                 Role::ListItem {
-                    depth: self.list_depth(OpenList {
+                    depth: self.lists.depth(OpenList {
                         indent,
                         list: self
                             .numbering
@@ -1123,34 +1192,27 @@ impl<'e> Reader<'_, 'e> {
             }
             (Some(Role::Heading { level, .. }), Some((_, marker))) => {
                 self.chapter = chapter_label(&marker).map(|label| (level, label));
-                self.open_lists.clear();
+                self.lists.close();
                 Role::Heading {
                     level,
                     label: shown_label(&marker),
                 }
             }
+            (None, _) if plain == Role::Body => {
+                let indent = properties
+                    .child("ind")
+                    .and_then(left_indent)
+                    .or(style.indent)
+                    .unwrap_or(0);
+                self.lists
+                    .continued(indent)
+                    .map_or(plain, |depth| Role::Continuation { depth })
+            }
             (heading, _) => {
-                self.open_lists.clear();
+                self.lists.close();
                 heading.unwrap_or(plain)
             }
         }
-    }
-
-    fn list_depth(&mut self, item: OpenList) -> u8 {
-        while self
-            .open_lists
-            .last()
-            .is_some_and(|open| open.is_deeper_than(&item))
-        {
-            self.open_lists.pop();
-        }
-        let full = self.open_lists.len() >= MAX_LIST_DEPTH;
-        match self.open_lists.last_mut() {
-            Some(open) if open.is_level_of(&item) => *open = item,
-            _ if !full => self.open_lists.push(item),
-            _ => {}
-        }
-        u8::try_from(self.open_lists.len().saturating_sub(1)).unwrap_or(u8::MAX)
     }
 
     fn inlines(&mut self, parent: Element<'e>, style: RunBase, content: &mut Content) {
@@ -1800,14 +1862,14 @@ impl<'e> Reader<'_, 'e> {
 
     fn isolated_blocks(&mut self, part: &'e Part, container: Element<'e>) -> Vec<Block> {
         let outer_fields = mem::take(&mut self.fields);
-        let outer_lists = mem::take(&mut self.open_lists);
+        let outer_lists = mem::take(&mut self.lists);
         let outer_part = mem::replace(&mut self.part, part);
         let outer_ends = mem::replace(&mut self.ends_sections, false);
         let blocks = self.blocks(container.elements());
         self.ends_sections = outer_ends;
         self.part = outer_part;
         self.fields = outer_fields;
-        self.open_lists = outer_lists;
+        self.lists = outer_lists;
         blocks
     }
 

@@ -122,6 +122,12 @@ pub(crate) enum Role {
         /// The list label Word shows before it, such as `2.` or `Article I`.
         label: Option<String>,
     },
+    /// A paragraph with no marker that continues the list item at a depth, as an unnumbered
+    /// paragraph indented to that item's text does in Word.
+    Continuation {
+        /// The depth of the item it continues.
+        depth: u8,
+    },
     /// An item of a list, at a depth that counts from 0.
     ListItem {
         /// The nesting depth, 0 for the outermost list.

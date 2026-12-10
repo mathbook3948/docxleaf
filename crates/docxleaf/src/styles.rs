@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use crate::model::Role;
 use crate::model::TextStyle;
 use crate::model::Vertical;
+use crate::numbering::left_indent;
 use crate::xml::Element;
 use crate::xml::Ns;
 use crate::xml::Properties;
@@ -56,6 +57,7 @@ pub(crate) struct ParagraphFacts {
     pub(crate) numbering: Option<NumberingRef>,
     pub(crate) quote: bool,
     pub(crate) code: bool,
+    pub(crate) indent: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,6 +75,7 @@ struct StyleDef {
     outline_level: Option<u32>,
     num_id: Option<String>,
     num_level: Option<u8>,
+    indent: Option<i64>,
     run: RunDef,
 }
 
@@ -271,6 +274,7 @@ impl StyleDef {
             };
             def.num_id = numbering("numId").map(|value| value.trim().to_string());
             def.num_level = numbering("ilvl").and_then(|value| value.trim().parse().ok());
+            def.indent = paragraph.child("ind").and_then(left_indent);
         }
         def.run = RunDef::read(&style.properties("rPr"));
         def
@@ -628,6 +632,7 @@ impl Styles {
             numbering,
             quote: named(is_quote_name),
             code: named(is_code_paragraph_name) || self.has_code_font(&chain),
+            indent: chain.iter().find_map(|def| def.indent),
         }
     }
 
