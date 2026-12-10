@@ -208,7 +208,7 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - The values bindings show add up to at most four times the bytes read from the package plus 1 MiB, and a control past that shows its stored content, so output stays linear in the input when many controls show one large value.
 - Several `txbxContent` in one VML text box read last to first, and several in one `wps:txbx` read only the last.
 - The order of `txbxContent` applies only to siblings under one parent, so shapes in a group read in document order.
-- An `altChunk` in the main document reads its HTML, XHTML, MHT, plain-text, DOCX, or Flat OPC part in place, as Word imports it when it opens the file, and a chunk of any other type, such as RTF, is skipped.
+- An `altChunk` in the main document reads its HTML, XHTML, MHT, plain-text, RTF, DOCX, or Flat OPC part in place, as Word imports it when it opens the file, and a chunk of any other type is skipped.
 - A DOCX chunk is recognized by its ZIP signature and a Flat OPC chunk by its `pkg:package` root, whatever content type the package declares, since writers label both loosely.
 - A DOCX or Flat OPC chunk reads its body and footnotes and endnotes, and leaves out its headers, footers, comments, section breaks, and the pictures of its own package, which the Markdown of the outer file cannot point at.
 - A Flat OPC part keeps the XML of its `pkg:xmlData` as written, so it needs its own namespace declarations, as Word writes them on each part's root, and a prefix declared only on `pkg:package` or `pkg:part` is not resolved.
@@ -216,6 +216,16 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A DOCX or Flat OPC chunk reads within what is left of the outer file's total and tree limits, and a chunk that cannot be opened is skipped.
 - Each chunk part renders at most once, so many `altChunk` elements that name one part cannot multiply the output.
 - An `altChunk` in a header, footer, note, or comment is skipped, since Word imports only those of the main document.
+- An RTF chunk is recognized by its `{\rtf` signature, whatever content type the package declares.
+- RTF is read in one pass over its control words and groups, keeping paragraphs, bold, italic, underline, strike, superscript and subscript, capitals, highlight, line breaks, and tabs, and leaving out hidden and deleted text.
+- An RTF paragraph is a heading when its style is named `heading 1` to `heading 6` or it has an outline level 0 to 5, a title or quote by its style name, and a list item when it has a list or `listtext`, whose text gives the marker.
+- RTF tables read from `\trowd`, `\cell`, and `\row`, with nested tables from `\itap`, `\nestcell`, and `\nestrow`, and a cell spans the grid columns between its left edge and its `\cellx`, so a wide cell needs no merge marks, while `\clmrg` and `\clvmrg` merge across and down.
+- An RTF `HYPERLINK` field becomes a link to its address and `\l` bookmark, any other field shows its result, and `\footnote` groups become footnotes or, with `\ftnalt`, endnotes.
+- RTF text boxes show the text of `\shptxt` and skip the old drawing objects in `\shprslt`, and a picture shows as an image with no target.
+- RTF headers, footers, comments, bookmarks, font and color tables, document information, and any `\*` destination it does not know are skipped.
+- RTF text decodes `\uN` with its `\uc` fallback skipped and surrogate pairs joined, and `\'hh` bytes through the code page of the font's `\fcharset` or `\cpg` or of the document's `\ansicpg`, `\mac`, `\pc`, or `\pca`, covering the single-byte Windows code pages, 437, 850, and Mac Roman, with Symbol and Wingdings read through the symbol font tables.
+- A byte in a double-byte code page such as 932 or 936 is left out, since Word writes such text with `\uN` and a byte only as its fallback.
+- Groups past `max_depth` are read flat, so deep nesting cannot grow the stack, and every byte of RTF produces a bounded amount of output.
 - HTML is read with a small tolerant tokenizer and an element stack rather than a full HTML5 tree builder, since a chunk is usually Word's or an exporter's markup and only its text, structure, and visibility matter.
 - XHTML reads as HTML, so a self-closed `div` stays open and holds what follows, as Word shows it.
 - An MHT chunk reads only its first `text/html` part, decoded from quoted-printable or base64.
