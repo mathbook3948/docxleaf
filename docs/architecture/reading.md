@@ -93,6 +93,9 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - An embedded OLE object whose `ProgID` starts with `Equation.`, as MathType and Equation Editor 3.0 save them, is read from the MTEF data in its `Equation Native` stream into inline LaTeX in place of its picture.
 - Only the parts of equation objects are opened, so other embedded objects cost nothing beyond their picture.
 - An equation object keeps its picture when its data cannot be read whole, when it holds a character with no Unicode meaning, such as a private-use glyph, or when its part already showed once, so a part named many times cannot multiply the output.
+- A picture anywhere in the document whose image part is the picture of a read equation object, as producers leave when an equation is copied as a picture, reads as that equation, and the first object that names the image decides which equation it is.
+- An equation shows again, through its picture or a repeat of its object, only when its LaTeX is at most 256 bytes, so every repeat costs bounded output for the bytes that name it.
+- Inline equations side by side join into one `$...$` with a space between them, since `$a$$b$` reads as a display delimiter in some Markdown dialects.
 - An equation's slots, templates, embellishments, and nesting each turn into a bounded amount of LaTeX, and its nesting stops at `max_depth`.
 - A compound file chain that loops or runs outside the file reads as no stream, so a damaged object keeps its picture.
 - A compound file stream's size is the low 32 bits of its directory entry, since version 3 files may leave garbage in the high bits.

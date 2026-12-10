@@ -83,8 +83,59 @@ fn an_equation_that_cannot_be_read_keeps_its_picture() {
 }
 
 #[test]
-fn an_equation_part_shows_once() {
+fn equations_side_by_side_read_as_one_inline_equation() {
     let runs = object("Equation.DSMT4", "ole1") + &object("Equation.DSMT4", "ole2");
     let text = markdown(&paragraph(&runs), &x_squared());
-    assert_eq!(text, "area $x^{2}$![](word/media/image1.wmf)\n");
+    assert_eq!(text, "area $x^{2} x^{2}$\n");
+}
+
+fn picture() -> String {
+    r#"<w:r><w:pict xmlns:v="urn:schemas-microsoft-com:vml"><v:shape id="s2" style="width:20pt;height:12pt"><v:imagedata r:id="picture"/></v:shape></w:pict></w:r>"#.to_string()
+}
+
+fn text(text: &str) -> String {
+    format!(r#"<w:r><w:t xml:space="preserve">{text}</w:t></w:r>"#)
+}
+
+#[test]
+fn a_picture_of_an_equation_reads_as_that_equation() {
+    let runs = object("Equation.3", "ole1") + &text(" and ") + &picture();
+    let text = markdown(&paragraph(&runs), &x_squared());
+    assert_eq!(text, "area $x^{2}$ and $x^{2}$\n");
+}
+
+#[test]
+fn a_picture_of_an_equation_reads_as_that_equation_before_the_object_too() {
+    let runs = picture() + &text(" and ") + &object("Equation.3", "ole1");
+    let text = markdown(&paragraph(&runs), &x_squared());
+    assert_eq!(text, "area $x^{2}$ and $x^{2}$\n");
+}
+
+#[test]
+fn a_picture_of_a_long_equation_stays_a_picture() {
+    let mut records = vec![1, 0];
+    for _ in 0..300 {
+        records.extend_from_slice(&[2, 0, 0x83, b'x', 0]);
+    }
+    records.push(0);
+    let long = compound("Equation Native", &equation_native(&records));
+    let runs = object("Equation.3", "ole1") + &text(" and ") + &picture();
+    let text = markdown(&paragraph(&runs), &long);
+    assert_eq!(
+        text,
+        format!(
+            "area ${}$ and ![](word/media/image1.wmf)\n",
+            "x".repeat(300)
+        )
+    );
+}
+
+#[test]
+fn a_picture_of_another_image_stays_a_picture() {
+    let runs = object("Excel.Sheet.12", "ole1") + &text(" and ") + &picture();
+    let text = markdown(&paragraph(&runs), &x_squared());
+    assert_eq!(
+        text,
+        "area ![](word/media/image1.wmf) and ![](word/media/image1.wmf)\n"
+    );
 }
