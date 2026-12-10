@@ -30,7 +30,7 @@ Docx4j supports 2 major JAXB implementations:
 
 - the Sun/Oracle/"Reference" implementation; to use this you need docx4j-JAXB-ReferenceImpl
 
-You can also use the JAXB reference implementation (eg v2.2.4).  If you want to use that in preference to the version included in the JDK, do so using the endorsed directory mechanism.
+  You can also use the JAXB reference implementation (eg v2.2.4).  If you want to use that in preference to the version included in the JDK, do so using the endorsed directory mechanism.
 
 - Moxy.  To use this, you need docx4j-JAXB-MOXy.
 
