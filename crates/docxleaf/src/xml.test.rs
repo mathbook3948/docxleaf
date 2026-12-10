@@ -506,3 +506,52 @@ fn more_prefixes_than_the_cache_holds_still_resolve() {
         );
     }
 }
+
+#[test]
+fn a_declaration_holds_through_plain_descendants_and_ends_with_its_element() {
+    let tree = parse_str(&format!(
+        r#"<x:body xmlns:x="{W}"><a:wrap xmlns:a="{A}"><x:p><x:r/></x:p><a:s/></a:wrap><a:t/></x:body>"#
+    ))
+    .unwrap();
+    let children: Vec<_> = tree.root().elements().collect();
+    let inside: Vec<_> = children[0].elements().collect();
+
+    assert!(children[0].is(Ns::A, "wrap"));
+    assert!(inside[0].is(Ns::W, "p"));
+    assert!(inside[1].is(Ns::A, "s"));
+    assert!(children[1].is(Ns::Other, "t"));
+}
+
+#[test]
+fn a_declaration_on_an_empty_element_ends_with_it() {
+    let tree = parse_str(&format!(
+        r#"<x:body xmlns:x="{W}"><a:p xmlns:a="{A}"/><a:p/></x:body>"#
+    ))
+    .unwrap();
+    let children: Vec<_> = tree.root().elements().collect();
+
+    assert!(children[0].is(Ns::A, "p"));
+    assert!(children[1].is(Ns::Other, "p"));
+}
+
+#[test]
+fn binding_the_xml_prefix_to_another_namespace_is_bad_xml() {
+    let error = parse_str(&format!(
+        r#"<w:body xmlns:w="{W}"><w:p xmlns:xml="urn:other"/></w:body>"#
+    ))
+    .unwrap_err();
+
+    assert_eq!(error.kind(), ErrorKind::BadXml);
+}
+
+#[test]
+fn the_word_xmlns_in_an_attribute_value_declares_nothing() {
+    let tree = parse_str(&format!(
+        r#"<w:body xmlns:w="{W}"><w:p w:val="xmlns:w"/><w:p/></w:body>"#
+    ))
+    .unwrap();
+    let children: Vec<_> = tree.root().elements().collect();
+
+    assert_eq!(children[0].attribute(Ns::W, "val"), Some("xmlns:w"));
+    assert!(children[1].is(Ns::W, "p"));
+}
