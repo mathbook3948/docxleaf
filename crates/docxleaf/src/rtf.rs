@@ -24,6 +24,7 @@ const MAX_DIGITS: usize = 10;
 const MAX_HEADING: u8 = 6;
 const MAX_LEVEL: u8 = 8;
 const BODY_OUTLINE: u8 = 9;
+const LEVELS_PER_TABLE: usize = 3;
 
 const SKIPPED: &[&[u8]] = &[
     b"colortbl",
@@ -203,20 +204,31 @@ struct TableBuild {
 }
 
 impl TableBuild {
-    fn end_row(&mut self, shape: RowShape) {
+    fn end_row(&mut self, shape: Option<&RowShape>) {
         let mut cells = mem::take(&mut self.cells);
         if !self.cell.is_empty() {
             cells.push(mem::take(&mut self.cell));
         }
+        let shape = shape.map_or_else(RowShape::default, |shape| {
+            let used = shape.cells.len().min(cells.len());
+            #[cfg(test)]
+            worked(used);
+            RowShape {
+                left: shape.left,
+                cells: shape.cells.get(..used).unwrap_or_default().to_vec(),
+            }
+        });
         self.rows.push(RawRow { shape, cells });
     }
 
-    fn finish(mut self, shape: RowShape) -> Option<Table> {
+    fn finish(mut self, shape: Option<&RowShape>) -> Option<Table> {
         if !self.cells.is_empty() || !self.cell.is_empty() {
             self.end_row(shape);
         }
         let mut edges: Vec<i32> = Vec::new();
         for row in &self.rows {
+            #[cfg(test)]
+            worked(row.shape.cells.len() + 1);
             edges.push(row.shape.left);
             edges.extend(row.shape.cells.iter().filter_map(|cell| cell.right));
         }
@@ -230,6 +242,8 @@ impl TableBuild {
             let mut left = raw.shape.left;
             let mut column = column_of(left);
             for (index, blocks) in raw.cells.into_iter().enumerate() {
+                #[cfg(test)]
+                worked(1);
                 let shape = raw.shape.cells.get(index).copied().unwrap_or_default();
                 let span = match shape.right {
                     Some(right) if right > left => {
@@ -548,7 +562,12 @@ impl Reader {
             b"ls" => self.group.layout.list = number > 0,
             b"ilvl" => self.group.layout.level = u8::try_from(number).unwrap_or(0).min(MAX_LEVEL),
             b"intbl" => self.group.layout.in_table = true,
-            b"itap" => self.group.layout.nesting = u32::try_from(number).unwrap_or(0),
+            b"itap" => {
+                let deepest = u32::try_from(self.max_depth / LEVELS_PER_TABLE)
+                    .unwrap_or(u32::MAX)
+                    .max(1);
+                self.group.layout.nesting = u32::try_from(number).unwrap_or(0).min(deepest);
+            }
             b"par" => self.end_paragraph(None),
             b"line" => self.inline(Inline::LineBreak),
             b"tab" => self.symbol('\t'),
@@ -905,8 +924,7 @@ impl Reader {
             let Some(table) = flow.tables.pop() else {
                 break;
             };
-            let shape = shapes.get(depth - 1).cloned().unwrap_or_default();
-            if let Some(table) = table.finish(shape) {
+            if let Some(table) = table.finish(shapes.get(depth - 1)) {
                 let block = Block::Table(table);
                 match flow.tables.last_mut() {
                     Some(parent) => parent.cell.push(block),
@@ -947,14 +965,15 @@ impl Reader {
     fn end_row(&mut self, level: usize) {
         self.end_paragraph(Some(level));
         self.reach(level);
-        let shapes = self.shapes.get(level - 1).cloned().unwrap_or_default();
+        let shapes = mem::take(&mut self.shapes);
         if let Some(table) = self
             .flows
             .last_mut()
             .and_then(|flow| flow.tables.last_mut())
         {
-            table.end_row(shapes);
+            table.end_row(shapes.get(level - 1));
         }
+        self.shapes = shapes;
     }
 
     fn start_result(&mut self) {
@@ -1128,6 +1147,21 @@ fn hyperlink(instruction: &str) -> Option<String> {
         None => address,
     };
     (!target.is_empty()).then_some(target)
+}
+
+#[cfg(test)]
+thread_local! {
+    static WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+fn worked(steps: usize) {
+    WORK.with(|work| work.set(work.get().saturating_add(steps)));
+}
+
+#[cfg(test)]
+fn work() -> usize {
+    WORK.with(std::cell::Cell::get)
 }
 
 #[cfg(test)]

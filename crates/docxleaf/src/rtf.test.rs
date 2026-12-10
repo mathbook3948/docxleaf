@@ -366,3 +366,38 @@ fn output_stays_linear_in_the_input() {
         assert!(large <= 5 * small, "{unit}: {small} -> {large}");
     }
 }
+
+#[test]
+fn table_nesting_stays_within_the_depth_limit() {
+    let chunk = read_text(r"{\rtf1 \itap100000 \intbl x\nestcell\nestrow\pard after\par}");
+    let mut depth = 0;
+    let mut blocks = &chunk.blocks;
+    while let Some(Block::Table(table)) = blocks.first() {
+        depth += 1;
+        blocks = &table.rows[0].cells[0].blocks;
+    }
+    assert!(
+        depth <= Limits::default().max_depth / LEVELS_PER_TABLE,
+        "{depth}"
+    );
+    assert!(depth > 1);
+}
+
+#[test]
+fn rows_sharing_one_wide_shape_stay_linear() {
+    let work = |rows: usize| {
+        let rtf = format!(
+            "{{\\rtf1 \\trowd{}{}\\pard end\\par}}",
+            (1..=rows)
+                .map(|edge| format!("\\cellx{edge}"))
+                .collect::<String>(),
+            r"\pard\intbl b\cell\row".repeat(rows)
+        );
+        let before = super::work();
+        read_text(&rtf);
+        super::work() - before
+    };
+    let small = work(1000);
+    let large = work(4000);
+    assert!(large <= 5 * small + 64, "{small} -> {large}");
+}
