@@ -225,6 +225,7 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - RTF headers, footers, comments, bookmarks, font and color tables, document information, and any `\*` destination it does not know are skipped.
 - RTF text decodes `\uN` with its `\uc` fallback skipped and surrogate pairs joined, and `\'hh` bytes through the code page of the font's `\fcharset` or `\cpg` or of the document's `\ansicpg`, `\mac`, `\pc`, or `\pca`, covering the single-byte Windows code pages, 437, 850, and Mac Roman, with Symbol and Wingdings read through the symbol font tables.
 - A byte in a double-byte code page such as 932 or 936 is left out, since Word writes such text with `\uN` and a byte only as its fallback.
+- RTF table nesting stops at a third of `max_depth`, as a nested DOCX table takes three XML levels, and a row keeps only the `\cellx` shapes of the cells it holds.
 - Groups past `max_depth` are read flat, so deep nesting cannot grow the stack, and every byte of RTF produces a bounded amount of output.
 - HTML is read with a small tolerant tokenizer and an element stack rather than a full HTML5 tree builder, since a chunk is usually Word's or an exporter's markup and only its text, structure, and visibility matter.
 - XHTML reads as HTML, so a self-closed `div` stays open and holds what follows, as Word shows it.
