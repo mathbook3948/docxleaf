@@ -2,6 +2,7 @@ use crate::fixture::read;
 use crate::fixture::zip;
 
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const W14: &str = "http://schemas.microsoft.com/office/word/2010/wordml";
 const W15: &str = "http://schemas.microsoft.com/office/word/2012/wordml";
 const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const PACKAGE_RELS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
@@ -14,7 +15,7 @@ fn docx(body: &str, item: &str) -> String {
 
 fn package(body: &str, item: &str, item_properties: bool) -> Vec<u8> {
     let document = format!(
-        r#"<w:document xmlns:w="{W}" xmlns:r="{REL}" xmlns:w15="{W15}"><w:body>{body}</w:body></w:document>"#
+        r#"<w:document xmlns:w="{W}" xmlns:r="{REL}" xmlns:w14="{W14}" xmlns:w15="{W15}"><w:body>{body}</w:body></w:document>"#
     );
     let core = r#"<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Core Title</dc:title></cp:coreProperties>"#;
     let root_rels = format!(
@@ -46,7 +47,7 @@ fn package(body: &str, item: &str, item_properties: bool) -> Vec<u8> {
 }
 
 const ITEM: &str = r#"<d:data xmlns:d="urn:data"><d:name>Fresh value</d:name><d:lines>one
-two</d:lines><d:code>b</d:code><d:empty/></d:data>"#;
+two</d:lines><d:code>b</d:code><d:empty/><d:when>2026-10-22T15:05:00Z</d:when><d:on>true</d:on><d:off>false</d:off></d:data>"#;
 
 fn binding(store: &str, xpath: &str) -> String {
     format!(
@@ -100,18 +101,100 @@ fn a_bound_list_shows_the_display_text_of_its_value() {
 }
 
 #[test]
-fn the_surface_stays_when_the_value_is_empty_missing_or_the_control_is_rich() {
+fn the_surface_stays_when_the_value_is_empty_or_missing_or_the_control_holds_no_text() {
     for properties in [
         binding(STORE, "/d:data[1]/d:empty[1]") + "<w:text/>",
         binding(STORE, "/d:data[1]/d:missing[1]") + "<w:text/>",
-        binding(STORE, "/d:data[1]/d:name[1]"),
-        binding(STORE, "/d:data[1]/d:name[1]") + "<w:date/>",
+        binding(STORE, "/d:data[1]/d:name[1]") + "<w:picture/>",
+        binding(STORE, "/d:data[1]/d:name[1]") + "<w:docPartObj/>",
+        binding(STORE, "/d:data[1]/d:when[1]") + "<w:date/>",
+        binding(STORE, "/d:data[1]/d:when[1]")
+            + r#"<w:date><w:dateFormat w:val="d MMMM yyyy"/><w:lid w:val="de-DE"/></w:date>"#,
     ] {
         assert_eq!(
             docx(&run_control(&properties, "Stale"), ITEM),
-            "Before **Stale**more after\n"
+            "Before **Stale**more after\n",
+            "{properties}"
         );
     }
+}
+
+#[test]
+fn rich_and_untyped_controls_show_the_value_as_plain_text() {
+    for kind in ["", "<w:richText/>"] {
+        let properties = binding(STORE, "/d:data[1]/d:name[1]") + kind;
+        assert_eq!(
+            docx(&run_control(&properties, "Stale"), ITEM),
+            "Before **Fresh value** after\n"
+        );
+    }
+}
+
+#[test]
+fn a_bound_date_shows_in_its_picture() {
+    let date = |format: &str, lid: &str, path: &str| {
+        let properties = binding(STORE, path)
+            + &format!(r#"<w:date><w:dateFormat w:val="{format}"/>{lid}</w:date>"#);
+        docx(&run_control(&properties, "Stale"), ITEM)
+    };
+    let english = r#"<w:lid w:val="en-AU"/>"#;
+    assert_eq!(
+        date("dddd, d MMMM yyyy", english, "/d:data[1]/d:when[1]"),
+        "Before **Thursday, 22 October 2026** after\n"
+    );
+    assert_eq!(
+        date("h:mm am/pm", "", "/d:data[1]/d:when[1]"),
+        "Before **3:05 PM** after\n"
+    );
+    assert_eq!(
+        date(
+            "dd.MM.yyyy",
+            r#"<w:lid w:val="de-DE"/>"#,
+            "/d:data[1]/d:when[1]"
+        ),
+        "Before **22.10.2026** after\n"
+    );
+    assert_eq!(
+        date("d MMMM yyyy", english, "/d:data[1]/d:code[1]"),
+        "Before **b** after\n"
+    );
+}
+
+#[test]
+fn a_bound_check_box_shows_its_state_glyph() {
+    let check = |path: &str, states: &str| {
+        let properties = binding(STORE, path) + &format!("<w14:checkbox>{states}</w14:checkbox>");
+        docx(&run_control(&properties, "Stale"), ITEM)
+    };
+    assert_eq!(
+        check("/d:data[1]/d:on[1]", ""),
+        "Before **\u{2612}** after\n"
+    );
+    assert_eq!(
+        check("/d:data[1]/d:off[1]", ""),
+        "Before **\u{2610}** after\n"
+    );
+    assert_eq!(
+        check(
+            "/d:data[1]/d:on[1]",
+            r#"<w14:checkedState w14:val="2714" w14:font="Segoe UI Symbol"/>"#
+        ),
+        "Before **\u{2714}** after\n"
+    );
+    assert_eq!(
+        check(
+            "/d:data[1]/d:on[1]",
+            r#"<w14:checkedState w14:val="F0FE" w14:font="Some Private Font"/>"#
+        ),
+        "Before **\u{2612}** after\n"
+    );
+    assert_eq!(
+        check(
+            "/d:data[1]/d:code[1]",
+            r#"<w14:uncheckedState w14:val="F06F" w14:font="Wingdings"/>"#
+        ),
+        "Before **\u{25A1}** after\n"
+    );
 }
 
 #[test]

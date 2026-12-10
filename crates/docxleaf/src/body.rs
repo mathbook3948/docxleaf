@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::mem;
@@ -7,6 +8,9 @@ use crate::anchors;
 use crate::anchors::is_anchor_name;
 use crate::binding;
 use crate::binding::Stores;
+use crate::dates;
+use crate::dates::Formatted;
+use crate::dates::Moment;
 use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::flat;
@@ -128,7 +132,11 @@ fn read_as(package: &mut Package<'_>, mode: Mode) -> Result<Document, Error> {
         .chain(comments.as_ref())
         .chain(&running_parts)
         .any(|part| part.has_name("dataBinding"));
-    let binding = if bound { load_binding(package)? } else { None };
+    let binding = if bound {
+        load_binding(package, styles.language())?
+    } else {
+        None
+    };
     let mut reader = Reader {
         part: &document,
         chunks,
@@ -269,6 +277,7 @@ struct Binding {
     bound: Option<Option<Vec<String>>>,
     repeating: usize,
     shown_bytes_left: u64,
+    language: Option<String>,
 }
 
 enum Scope {
@@ -276,7 +285,10 @@ enum Scope {
     Bound { outer: Option<Option<Vec<String>>> },
 }
 
-fn load_binding(package: &mut Package<'_>) -> Result<Option<Box<Binding>>, Error> {
+fn load_binding(
+    package: &mut Package<'_>,
+    language: Option<&str>,
+) -> Result<Option<Box<Binding>>, Error> {
     let mut stores = Stores::default();
     let limits = package.limits().clone();
     for (id, name) in package.data_store_parts() {
@@ -309,6 +321,7 @@ fn load_binding(package: &mut Package<'_>) -> Result<Option<Box<Binding>>, Error
             .bytes_read()
             .saturating_mul(SHOWN_PER_INPUT_BYTE)
             .saturating_add(SHOWN_FLOOR),
+        language: language.map(str::to_string),
     })))
 }
 
@@ -2058,7 +2071,8 @@ fn bind(binding: &mut Binding, sdt: Element<'_>) -> Scope {
     if binding.repeating > 0 {
         return Scope::Unbound;
     }
-    let Some((shown, multiline)) = bound_value(&binding.stores, sdt) else {
+    let Some((shown, multiline)) = bound_value(&binding.stores, sdt, binding.language.as_deref())
+    else {
         return Scope::Unbound;
     };
     let bytes = u64::try_from(shown.len()).unwrap_or(u64::MAX);
@@ -2066,22 +2080,53 @@ fn bind(binding: &mut Binding, sdt: Element<'_>) -> Scope {
         return Scope::Unbound;
     };
     binding.shown_bytes_left = left;
-    let lines = binding::displayed(shown, multiline);
+    let lines = binding::displayed(&shown, multiline);
     Scope::Bound {
         outer: binding.bound.replace(Some(lines)),
     }
 }
 
-fn bound_value<'s>(stores: &'s Stores, sdt: Element<'s>) -> Option<(&'s str, bool)> {
+#[derive(Clone, Copy)]
+enum Control<'e> {
+    Text { multiline: bool },
+    List(Element<'e>),
+    Date(Element<'e>),
+    CheckBox(Element<'e>),
+}
+
+impl<'e> Control<'e> {
+    fn of(properties: Element<'e>) -> Option<Self> {
+        for property in properties.elements() {
+            match (property.ns(), property.name()) {
+                (Ns::W, "text") => {
+                    let multiline = property
+                        .attribute(Ns::W, "multiLine")
+                        .is_some_and(|value| matches!(value, "1" | "true" | "on"));
+                    return Some(Self::Text { multiline });
+                }
+                (Ns::W, "dropDownList" | "comboBox") => return Some(Self::List(property)),
+                (Ns::W, "date") => return Some(Self::Date(property)),
+                (Ns::W14, "checkbox") => return Some(Self::CheckBox(property)),
+                (
+                    Ns::W,
+                    "picture" | "docPartObj" | "docPartList" | "group" | "citation"
+                    | "bibliography" | "equation",
+                ) => return None,
+                _ => {}
+            }
+        }
+        Some(Self::Text { multiline: false })
+    }
+}
+
+fn bound_value<'s>(
+    stores: &'s Stores,
+    sdt: Element<'s>,
+    language: Option<&str>,
+) -> Option<(Cow<'s, str>, bool)> {
     let properties = sdt.child(Ns::W, "sdtPr")?;
     let binding = properties.child(Ns::W, "dataBinding")?;
-    let text = properties.child(Ns::W, "text");
-    let list = properties
-        .child(Ns::W, "dropDownList")
-        .or_else(|| properties.child(Ns::W, "comboBox"));
-    if text.is_none() && list.is_none() {
-        return None;
-    }
+    let control = Control::of(properties)?;
     let value = stores.value(
         binding.attribute(Ns::W, "storeItemID"),
         binding
@@ -2089,20 +2134,65 @@ fn bound_value<'s>(stores: &'s Stores, sdt: Element<'s>) -> Option<(&'s str, boo
             .unwrap_or_default(),
         binding.attribute(Ns::W, "xpath")?,
     )?;
-    let shown = list
-        .and_then(|list| {
-            list.children_named(Ns::W, "listItem")
-                .find(|item| item.attribute(Ns::W, "value") == Some(value))
-                .and_then(|item| item.attribute(Ns::W, "displayText"))
-        })
-        .unwrap_or(value);
-    if shown.trim().is_empty() {
+    if value.trim().is_empty() {
         return None;
     }
-    let multiline = text
-        .and_then(|text| text.attribute(Ns::W, "multiLine"))
-        .is_some_and(|value| matches!(value, "1" | "true" | "on"));
-    Some((shown, multiline))
+    let (shown, multiline): (Cow<'s, str>, bool) = match control {
+        Control::Text { multiline } => (value.into(), multiline),
+        Control::List(list) => {
+            let item = list
+                .children_named(Ns::W, "listItem")
+                .find(|item| item.attribute(Ns::W, "value") == Some(value))
+                .and_then(|item| item.attribute(Ns::W, "displayText"));
+            (item.unwrap_or(value).into(), false)
+        }
+        Control::Date(date) => (bound_date(date, value, language)?, false),
+        Control::CheckBox(check) => (check_box_glyph(check, value).to_string().into(), false),
+    };
+    (!shown.trim().is_empty()).then_some((shown, multiline))
+}
+
+fn bound_date<'s>(
+    date: Element<'_>,
+    value: &'s str,
+    language: Option<&str>,
+) -> Option<Cow<'s, str>> {
+    let Some(moment) = Moment::parse(value) else {
+        return Some(value.into());
+    };
+    let picture = date
+        .child(Ns::W, "dateFormat")
+        .and_then(|format| format.attribute(Ns::W, "val"))?;
+    let language = date
+        .child(Ns::W, "lid")
+        .and_then(|lid| lid.attribute(Ns::W, "val"))
+        .or(language);
+    match moment.format(picture, language.is_none_or(dates::is_english)) {
+        Formatted::Text(text) => Some(text.into()),
+        Formatted::NeedsNames => None,
+    }
+}
+
+fn check_box_glyph(check: Element<'_>, value: &str) -> char {
+    let checked = matches!(value.trim(), "true" | "1");
+    let (state, fallback) = if checked {
+        ("checkedState", '\u{2612}')
+    } else {
+        ("uncheckedState", '\u{2610}')
+    };
+    check
+        .child(Ns::W14, state)
+        .and_then(|state| {
+            let code = u32::from_str_radix(state.attribute(Ns::W14, "val")?.trim(), 16).ok()?;
+            match state.attribute(Ns::W14, "font") {
+                Some(font) if symbols::is_symbol_font(font) => symbols::to_unicode(font, code),
+                _ => char::from_u32(code),
+            }
+        })
+        .filter(|glyph| {
+            is_document_char(*glyph) && !glyph.is_whitespace() && !symbols::is_private_use(*glyph)
+        })
+        .unwrap_or(fallback)
 }
 
 fn repeats(sdt: Element<'_>) -> bool {

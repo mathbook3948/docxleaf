@@ -18,6 +18,7 @@ pub(crate) struct Styles {
     default_character: Option<String>,
     default_table: Option<String>,
     cascades: HashMap<String, RunDef>,
+    language: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -490,11 +491,17 @@ impl Styles {
                 .and_then(|style| style.attribute(Ns::W, "styleId"))
                 .map(str::to_string)
         };
-        let defaults = root
+        let default_run = root
             .child(Ns::W, "docDefaults")
             .and_then(|defaults| defaults.child(Ns::W, "rPrDefault"))
-            .map(|default| RunDef::read(&default.properties("rPr")))
-            .unwrap_or_default();
+            .map(|default| default.properties("rPr"));
+        let defaults = default_run.as_ref().map(RunDef::read).unwrap_or_default();
+        let language = default_run
+            .as_ref()
+            .and_then(|properties| properties.child("lang"))
+            .and_then(|lang| lang.attribute(Ns::W, "val"))
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty());
         let mut styles = Self {
             by_id,
             base_font: None,
@@ -503,6 +510,7 @@ impl Styles {
             default_character: default_of("character"),
             default_table: default_of("table"),
             cascades: HashMap::new(),
+            language,
         };
         styles.cascades = styles.resolve_cascades();
         let normal_font = styles
@@ -511,6 +519,10 @@ impl Styles {
             .and_then(|id| styles.font_of_chain(id));
         styles.base_font = normal_font.or_else(|| styles.defaults.font.clone());
         styles
+    }
+
+    pub(crate) fn language(&self) -> Option<&str> {
+        self.language.as_deref()
     }
 
     fn resolve_cascades(&self) -> HashMap<String, RunDef> {
