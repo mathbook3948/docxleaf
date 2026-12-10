@@ -563,14 +563,14 @@ impl Content {
         }
     }
 
-    fn text(&mut self, fields: &mut [Field], text: &str, style: TextStyle) {
+    fn text(&mut self, fields: &mut [Field], text: String, style: TextStyle) {
         if text.is_empty() {
             return;
         }
         let text = if style.caps {
             text.to_uppercase()
         } else {
-            text.to_string()
+            text
         };
         let style = TextStyle {
             caps: false,
@@ -877,7 +877,7 @@ impl<'e> Reader<'_, 'e> {
                         Some(font) => symbols::convert_text(font, chunk),
                         None => symbols::without_private_use(chunk.to_string()),
                     };
-                    content.text(&mut self.fields, &text, style);
+                    content.text(&mut self.fields, text, style);
                 }
                 Child::Element(inner) if inner.is(Ns::W, "t") => {
                     self.text_part(inner, style, symbol_font, content);
@@ -902,13 +902,13 @@ impl<'e> Reader<'_, 'e> {
             return;
         }
         if let Some(text) = character_text(element, symbol_font) {
-            content.text(&mut self.fields, &text, style);
+            content.text(&mut self.fields, text, style);
             return;
         }
         match (element.ns(), element.name()) {
             (Ns::W, "br") => match element.attribute(Ns::W, "type") {
                 Some("page") => content.push(&mut self.fields, Piece::Break(Break::Manual)),
-                Some("column") => content.text(&mut self.fields, " ", style),
+                Some("column") => content.text(&mut self.fields, " ".to_string(), style),
                 _ => content.push(&mut self.fields, Piece::Inline(Inline::LineBreak)),
             },
             (Ns::W, "cr") => content.push(&mut self.fields, Piece::Inline(Inline::LineBreak)),
@@ -917,7 +917,7 @@ impl<'e> Reader<'_, 'e> {
                     |name: &str| element.child(Ns::W, name).map(run_text).unwrap_or_default();
                 let (base, reading) = (part_text("rubyBase"), part_text("rt"));
                 if reading.trim().is_empty() {
-                    content.text(&mut self.fields, &base, style);
+                    content.text(&mut self.fields, base, style);
                 } else if !base.is_empty() {
                     content.push(
                         &mut self.fields,
@@ -1468,6 +1468,20 @@ fn split_at_page_breaks(
             blocks.push(Block::Chapter { level, label });
         }
     };
+    if !pieces.iter().any(|piece| matches!(piece, Piece::Break(_))) {
+        push_chapter(blocks);
+        blocks.push(Block::Paragraph(Paragraph {
+            role,
+            inlines: pieces
+                .into_iter()
+                .filter_map(|piece| match piece {
+                    Piece::Inline(inline) => Some(inline),
+                    Piece::Break(_) => None,
+                })
+                .collect(),
+        }));
+        return;
+    }
     let mut role = Some(role);
     let mut inlines = Vec::new();
     for piece in pieces {
