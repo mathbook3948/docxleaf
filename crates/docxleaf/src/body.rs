@@ -8,6 +8,8 @@ use crate::anchors::is_anchor_name;
 use crate::binding;
 use crate::binding::Stores;
 use crate::error::Error;
+use crate::error::ErrorKind;
+use crate::flat;
 use crate::html;
 use crate::math;
 use crate::model::Block;
@@ -68,6 +70,16 @@ const DEFAULT_LEVEL_INDENT: i64 = 720;
 const PRIVATE_USE: std::ops::RangeInclusive<u32> = 0xE000..=0xF8FF;
 
 pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
+    read_as(package, Mode::Main)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Main,
+    Chunk,
+}
+
+fn read_as(package: &mut Package<'_>, mode: Mode) -> Result<Document, Error> {
     let document = package.main_document()?;
     let styles = package
         .related_part(PartKind::Styles)?
@@ -90,7 +102,10 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
         })
         .unwrap_or(false);
     let main = locate::locate(&document)?;
-    let (running_parts, sections) = load_sections(package, &document, &main)?;
+    let (running_parts, sections) = match mode {
+        Mode::Main => load_sections(package, &document, &main)?,
+        Mode::Chunk => (Vec::new(), Vec::new()),
+    };
 
     let graphics = load_graphics(
         package,
@@ -102,7 +117,10 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
             .chain(&running_parts),
     )?;
 
-    let chunks = load_chunks(package, &document);
+    let chunks = match mode {
+        Mode::Main => load_chunks(package, &document)?,
+        Mode::Chunk => Chunks::none(&document),
+    };
     let bound = [&document]
         .into_iter()
         .chain(footnotes.as_ref())
@@ -131,7 +149,7 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
         comment_index: HashMap::new(),
         fields: Vec::new(),
         open_lists: Vec::new(),
-        ends_sections: true,
+        ends_sections: mode == Mode::Main,
         drop_cap: Vec::new(),
         leading_breaks: Vec::new(),
         block_depth: 0,
@@ -144,7 +162,10 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
         table_styles: Vec::new(),
         paragraph_facts: HashMap::new(),
     };
-    let mut blocks = break_sections(reader.blocks(main.elements.iter().copied()), &sections);
+    let mut blocks = reader.blocks(main.elements.iter().copied());
+    if mode == Mode::Main {
+        blocks = break_sections(blocks, &sections);
+    }
     reader.ends_sections = false;
     let mut running: Vec<Vec<Block>> = running_parts
         .iter()
@@ -176,7 +197,9 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
         even_and_odd_headers,
         pictures: Vec::new(),
     };
-    anchors::resolve(&mut document);
+    if mode == Mode::Main {
+        anchors::resolve(&mut document);
+    }
     Ok(document)
 }
 
@@ -206,20 +229,34 @@ struct ParagraphRuns {
     by_id: HashMap<String, RunBase>,
 }
 
+#[derive(Default)]
+struct Chunk {
+    blocks: Vec<Block>,
+    notes: Vec<Note>,
+}
+
 struct Chunks<'e> {
     part: &'e Part,
     names: HashMap<String, String>,
-    blocks: HashMap<String, Vec<Block>>,
+    loaded: HashMap<String, Chunk>,
 }
 
-impl Chunks<'_> {
-    fn take(&mut self, part: &Part, id: &str) -> Vec<Block> {
+impl<'e> Chunks<'e> {
+    fn none(part: &'e Part) -> Self {
+        Self {
+            part,
+            names: HashMap::new(),
+            loaded: HashMap::new(),
+        }
+    }
+
+    fn take(&mut self, part: &Part, id: &str) -> Chunk {
         if !std::ptr::eq(self.part, part) {
-            return Vec::new();
+            return Chunk::default();
         }
         self.names
             .get(id)
-            .and_then(|name| self.blocks.remove(name))
+            .and_then(|name| self.loaded.remove(name))
             .unwrap_or_default()
     }
 }
@@ -275,14 +312,10 @@ fn load_binding(package: &mut Package<'_>) -> Result<Option<Box<Binding>>, Error
     })))
 }
 
-fn load_chunks<'e>(package: &mut Package<'_>, document: &'e Part) -> Chunks<'e> {
-    let mut chunks = Chunks {
-        part: document,
-        names: HashMap::new(),
-        blocks: HashMap::new(),
-    };
+fn load_chunks<'e>(package: &mut Package<'_>, document: &'e Part) -> Result<Chunks<'e>, Error> {
+    let mut chunks = Chunks::none(document);
     for (id, name) in document.alt_chunks() {
-        if !chunks.blocks.contains_key(&name)
+        if !chunks.loaded.contains_key(&name)
             && let Ok(Some(bytes)) = package.part_bytes(&name)
         {
             let content_type = package
@@ -290,12 +323,93 @@ fn load_chunks<'e>(package: &mut Package<'_>, document: &'e Part) -> Chunks<'e> 
                 .ok()
                 .flatten()
                 .unwrap_or_default();
-            let blocks = html::read_chunk(&bytes, &content_type, package.limits());
-            chunks.blocks.insert(name.clone(), blocks);
+            let chunk = match nested_document(package, &bytes)? {
+                Some(document) => Chunk {
+                    blocks: document.blocks,
+                    notes: document.notes,
+                },
+                None => Chunk {
+                    blocks: html::read_chunk(&bytes, &content_type, package.limits()),
+                    notes: Vec::new(),
+                },
+            };
+            chunks.loaded.insert(name.clone(), chunk);
         }
         chunks.names.insert(id, name);
     }
-    chunks
+    Ok(chunks)
+}
+
+fn nested_document(package: &mut Package<'_>, bytes: &[u8]) -> Result<Option<Document>, Error> {
+    let limits = package.nested_limits();
+    let mut nested = if bytes.starts_with(b"PK") {
+        Package::open(bytes, &limits)
+    } else if flat::is_package(bytes) {
+        match flat::parts(bytes, &limits) {
+            Some(parts) => Package::from_parts(parts, &limits),
+            None => return Ok(None),
+        }
+    } else {
+        return Ok(None);
+    };
+    let read = match &mut nested {
+        Ok(nested) => read_as(nested, Mode::Chunk),
+        Err(error) => Err(error.clone()),
+    };
+    if let Ok(nested) = &nested {
+        package.absorb(nested)?;
+    }
+    match read {
+        Ok(mut document) => {
+            rebase(&mut document.blocks, 0);
+            for note in &mut document.notes {
+                rebase(&mut note.blocks, 0);
+            }
+            Ok(Some(document))
+        }
+        Err(error) if error.kind() == ErrorKind::LimitExceeded => Err(error),
+        Err(_) => Ok(None),
+    }
+}
+
+fn rebase(blocks: &mut [Block], notes: usize) {
+    for block in blocks {
+        match block {
+            Block::Paragraph(paragraph) => rebase_inlines(&mut paragraph.inlines, notes),
+            Block::Table(table) => {
+                for cell in table.rows.iter_mut().flat_map(|row| &mut row.cells) {
+                    rebase(&mut cell.blocks, notes);
+                }
+            }
+            Block::PageBreak
+            | Block::ManualPageBreak
+            | Block::ParityBreak(_)
+            | Block::SectionEnd
+            | Block::Chapter { .. }
+            | Block::Math(_) => {}
+        }
+    }
+}
+
+fn rebase_inlines(inlines: &mut Vec<Inline>, notes: usize) {
+    inlines.retain_mut(|inline| match inline {
+        Inline::CommentRef(_) => false,
+        Inline::NoteRef(index) => {
+            *index = index.saturating_add(notes);
+            true
+        }
+        Inline::Image { target, .. } => {
+            if matches!(target, Some(ImageTarget::Part(_))) {
+                *target = None;
+            }
+            true
+        }
+        Inline::Link { inlines, .. } => {
+            rebase_inlines(inlines, notes);
+            true
+        }
+        _ => true,
+    });
 }
 
 fn load_sections(
@@ -790,10 +904,21 @@ impl<'e> Reader<'_, 'e> {
             }
             "altChunk" => {
                 if let Some(id) = element.attribute(Ns::R, "id") {
-                    let chunk = self.chunks.take(self.part, id.trim());
+                    let Chunk {
+                        blocks: mut chunk,
+                        notes,
+                    } = self.chunks.take(self.part, id.trim());
                     if !chunk.is_empty() {
                         self.flush_drop_cap(blocks);
                         self.open_lists.clear();
+                        if !notes.is_empty() {
+                            let offset = self.notes.len();
+                            rebase(&mut chunk, offset);
+                            for mut note in notes {
+                                rebase(&mut note.blocks, offset);
+                                self.notes.push(note);
+                            }
+                        }
                         blocks.extend(chunk);
                     }
                 }

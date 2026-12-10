@@ -64,7 +64,17 @@ struct Relationship {
 
 impl<'a> Package<'a> {
     pub(crate) fn open(bytes: &'a [u8], limits: &Limits) -> Result<Self, Error> {
-        let mut archive = Archive::open(bytes, limits)?;
+        Self::from_archive(Archive::open(bytes, limits)?, limits)
+    }
+
+    pub(crate) fn from_parts(
+        parts: Vec<(String, Vec<u8>)>,
+        limits: &Limits,
+    ) -> Result<Self, Error> {
+        Self::from_archive(Archive::loose(parts, limits), limits)
+    }
+
+    fn from_archive(mut archive: Archive<'a>, limits: &Limits) -> Result<Self, Error> {
         let mut budget = TreeBudget::new(limits);
         let root_rels = archive
             .read(PACKAGE_RELATIONSHIPS)?
@@ -172,6 +182,27 @@ impl<'a> Package<'a> {
 
     pub(crate) fn budget(&mut self) -> &mut TreeBudget {
         &mut self.budget
+    }
+
+    pub(crate) fn nested_limits(&self) -> Limits {
+        Limits {
+            max_total_bytes: self
+                .limits
+                .max_total_bytes
+                .saturating_sub(self.archive.produced()),
+            max_tree_bytes: self.budget.remaining(),
+            ..self.limits.clone()
+        }
+    }
+
+    pub(crate) fn absorb(&mut self, nested: &Package<'_>) -> Result<(), Error> {
+        self.archive.add_produced(nested.archive.produced());
+        let used = nested
+            .limits
+            .max_tree_bytes
+            .saturating_sub(nested.budget.remaining());
+        self.budget
+            .charge(usize::try_from(used).unwrap_or(usize::MAX))
     }
 
     pub(crate) fn part_bytes(&mut self, name: &str) -> Result<Option<Vec<u8>>, Error> {

@@ -147,7 +147,7 @@ fn the_first_duplicate_wins_among_many_and_across_cases() {
 
     assert_eq!(archive.read("/dir/a.txt").unwrap().unwrap(), b"first");
     assert_eq!(archive.read("DIR/A.TXT").unwrap().unwrap(), b"first");
-    assert_eq!(archive.index.len(), 2);
+    assert_eq!(zip_parts(&mut archive).1.len(), 2);
 }
 
 #[test]
@@ -160,9 +160,10 @@ fn finding_a_part_does_not_scan_the_entries() {
         .collect();
     let bytes = fixture::zip(&parts);
     let mut archive = Archive::open(&bytes, &Limits::default()).unwrap();
-    assert_eq!(archive.index.len(), count);
+    let (entries, index) = zip_parts(&mut archive);
+    assert_eq!(index.len(), count);
 
-    for entry in &mut archive.entries {
+    for entry in entries {
         entry.name.clear();
     }
 
@@ -317,4 +318,11 @@ fn a_truncated_archive_fails_to_open() {
         kind(Archive::open(cut, &Limits::default())),
         ErrorKind::NotZip | ErrorKind::BadZip
     ));
+}
+
+fn zip_parts<'r>(archive: &'r mut Archive<'_>) -> (&'r mut Vec<Entry>, &'r HashMap<String, usize>) {
+    match &mut archive.source {
+        Source::Zip { entries, index, .. } => (entries, index),
+        Source::Loose(_) => panic!("not a ZIP archive"),
+    }
 }

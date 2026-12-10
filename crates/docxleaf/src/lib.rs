@@ -22,6 +22,7 @@ mod body;
 mod error;
 #[cfg(test)]
 mod fixture;
+mod flat;
 mod html;
 mod limits;
 mod markdown;

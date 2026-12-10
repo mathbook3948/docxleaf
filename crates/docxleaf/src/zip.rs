@@ -43,12 +43,20 @@ thread_local! {
 
 #[derive(Debug)]
 pub(crate) struct Archive<'a> {
-    bytes: &'a [u8],
-    entries: Vec<Entry>,
-    index: HashMap<String, usize>,
+    source: Source<'a>,
     max_part_bytes: u64,
     max_total_bytes: u64,
     produced: u64,
+}
+
+#[derive(Debug)]
+enum Source<'a> {
+    Zip {
+        bytes: &'a [u8],
+        entries: Vec<Entry>,
+        index: HashMap<String, usize>,
+    },
+    Loose(HashMap<String, Vec<u8>>),
 }
 
 struct Directory {
@@ -77,42 +85,77 @@ impl<'a> Archive<'a> {
         }
         let entries = read_entries(bytes, &directory)?;
         let index = index_entries(&entries);
-        Ok(Self {
-            bytes,
-            entries,
-            index,
+        Ok(Self::with_source(
+            Source::Zip {
+                bytes,
+                entries,
+                index,
+            },
+            limits,
+        ))
+    }
+
+    pub(crate) fn loose(parts: Vec<(String, Vec<u8>)>, limits: &Limits) -> Self {
+        let parts = parts
+            .into_iter()
+            .map(|(name, data)| (key(&name), data))
+            .collect();
+        Self::with_source(Source::Loose(parts), limits)
+    }
+
+    fn with_source(source: Source<'a>, limits: &Limits) -> Self {
+        Self {
+            source,
             max_part_bytes: limits.max_part_bytes,
             max_total_bytes: limits.max_total_bytes,
             produced: 0,
-        })
+        }
     }
 
     pub(crate) fn contains(&self, name: &str) -> bool {
-        self.find(name).is_some()
-    }
-
-    fn find(&self, name: &str) -> Option<&Entry> {
-        let wanted = name.trim_start_matches('/').to_ascii_lowercase();
-        let position = *self.index.get(&wanted)?;
-        self.entries.get(position)
+        let wanted = key(name);
+        match &self.source {
+            Source::Zip { index, .. } => index.contains_key(&wanted),
+            Source::Loose(parts) => parts.contains_key(&wanted),
+        }
     }
 
     pub(crate) fn produced(&self) -> u64 {
         self.produced
     }
 
+    pub(crate) fn add_produced(&mut self, bytes: u64) {
+        self.produced = self.produced.saturating_add(bytes);
+    }
+
     pub(crate) fn read(&mut self, name: &str) -> Result<Option<Vec<u8>>, Error> {
-        let Some(entry) = self.find(name) else {
-            return Ok(None);
+        let wanted = key(name);
+        let data = match &self.source {
+            Source::Zip {
+                bytes,
+                entries,
+                index,
+            } => {
+                let Some(entry) = index.get(&wanted).and_then(|at| entries.get(*at)) else {
+                    return Ok(None);
+                };
+                #[cfg(test)]
+                ENTRY_READS.with(|reads| reads.set(reads.get().saturating_add(1)));
+                self.extract(bytes, entry)?
+            }
+            Source::Loose(parts) => {
+                let Some(data) = parts.get(&wanted) else {
+                    return Ok(None);
+                };
+                self.check_size(name, data.len() as u64)?;
+                data.clone()
+            }
         };
-        #[cfg(test)]
-        ENTRY_READS.with(|reads| reads.set(reads.get().saturating_add(1)));
-        let data = self.extract(entry)?;
         self.produced = self.produced.saturating_add(data.len() as u64);
         Ok(Some(data))
     }
 
-    fn extract(&self, entry: &Entry) -> Result<Vec<u8>, Error> {
+    fn extract(&self, bytes: &[u8], entry: &Entry) -> Result<Vec<u8>, Error> {
         let name = &entry.name;
         if entry.flags & FLAG_ENCRYPTED != 0 {
             return Err(bad_zip(format!("the entry {name} is encrypted")));
@@ -124,20 +167,8 @@ impl<'a> Archive<'a> {
             )));
         }
         let size = entry.uncompressed_size;
-        if size > self.max_part_bytes {
-            return Err(limit(format!(
-                "the entry {name} decompresses to {size} bytes, more than the part limit of {}",
-                self.max_part_bytes
-            )));
-        }
-        let remaining = self.max_total_bytes.saturating_sub(self.produced);
-        if size > remaining {
-            return Err(limit(format!(
-                "reading the entry {name} would pass the total limit of {} bytes",
-                self.max_total_bytes
-            )));
-        }
-        let data = self.compressed_data(entry)?;
+        self.check_size(name, size)?;
+        let data = compressed_data(bytes, entry)?;
         let output = if entry.method == METHOD_STORED {
             data.to_vec()
         } else {
@@ -156,23 +187,21 @@ impl<'a> Archive<'a> {
         Ok(output)
     }
 
-    fn compressed_data(&self, entry: &Entry) -> Result<&'a [u8], Error> {
-        let name = &entry.name;
-        let truncated = || bad_zip(format!("the entry {name} runs past the end of the archive"));
-        let offset = usize::try_from(entry.local_offset).map_err(|_| truncated())?;
-        if read_u32(self.bytes, offset) != Some(LOCAL_HEADER) {
-            return Err(bad_zip(format!("the entry {name} has no local header")));
+    fn check_size(&self, name: &str, size: u64) -> Result<(), Error> {
+        if size > self.max_part_bytes {
+            return Err(limit(format!(
+                "the entry {name} decompresses to {size} bytes, more than the part limit of {}",
+                self.max_part_bytes
+            )));
         }
-        let name_length = read_u16(self.bytes, offset.saturating_add(26)).ok_or_else(truncated)?;
-        let extra_length = read_u16(self.bytes, offset.saturating_add(28)).ok_or_else(truncated)?;
-        let start = offset
-            .checked_add(LOCAL_HEADER_LENGTH)
-            .and_then(|at| at.checked_add(usize::from(name_length)))
-            .and_then(|at| at.checked_add(usize::from(extra_length)))
-            .ok_or_else(truncated)?;
-        let length = usize::try_from(entry.compressed_size).map_err(|_| truncated())?;
-        let end = start.checked_add(length).ok_or_else(truncated)?;
-        self.bytes.get(start..end).ok_or_else(truncated)
+        let remaining = self.max_total_bytes.saturating_sub(self.produced);
+        if size > remaining {
+            return Err(limit(format!(
+                "reading the entry {name} would pass the total limit of {} bytes",
+                self.max_total_bytes
+            )));
+        }
+        Ok(())
     }
 }
 
@@ -285,6 +314,29 @@ fn read_entries(bytes: &[u8], directory: &Directory) -> Result<Vec<Entry>, Error
         at = next;
     }
     Ok(entries)
+}
+
+fn compressed_data<'b>(bytes: &'b [u8], entry: &Entry) -> Result<&'b [u8], Error> {
+    let name = &entry.name;
+    let truncated = || bad_zip(format!("the entry {name} runs past the end of the archive"));
+    let offset = usize::try_from(entry.local_offset).map_err(|_| truncated())?;
+    if read_u32(bytes, offset) != Some(LOCAL_HEADER) {
+        return Err(bad_zip(format!("the entry {name} has no local header")));
+    }
+    let name_length = read_u16(bytes, offset.saturating_add(26)).ok_or_else(truncated)?;
+    let extra_length = read_u16(bytes, offset.saturating_add(28)).ok_or_else(truncated)?;
+    let start = offset
+        .checked_add(LOCAL_HEADER_LENGTH)
+        .and_then(|at| at.checked_add(usize::from(name_length)))
+        .and_then(|at| at.checked_add(usize::from(extra_length)))
+        .ok_or_else(truncated)?;
+    let length = usize::try_from(entry.compressed_size).map_err(|_| truncated())?;
+    let end = start.checked_add(length).ok_or_else(truncated)?;
+    bytes.get(start..end).ok_or_else(truncated)
+}
+
+fn key(name: &str) -> String {
+    name.trim_start_matches('/').to_ascii_lowercase()
 }
 
 fn index_entries(entries: &[Entry]) -> HashMap<String, usize> {

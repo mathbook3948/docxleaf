@@ -199,6 +199,10 @@ impl TreeBudget {
         }
     }
 
+    pub(crate) fn remaining(&self) -> u64 {
+        self.remaining
+    }
+
     pub(crate) fn charge(&mut self, bytes: usize) -> Result<(), Error> {
         let bytes = u64::try_from(bytes).unwrap_or(u64::MAX);
         self.remaining = self.remaining.checked_sub(bytes).ok_or_else(|| {
