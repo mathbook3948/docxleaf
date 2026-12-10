@@ -11,12 +11,47 @@ A DOCX to Markdown converter in pure Rust.
 
 docxleaf is for programs that need to know what a Word document says and how it is organized, such as a search index or a tool for a language model. It turns a `.docx` into CommonMark with GitHub tables and footnotes, keeping the structure you see in Word. It does not render or edit documents. It takes one function call, depends on two small crates (`quick-xml` and `miniz_oxide`), and has no unsafe code.
 
-A sample document, and the Markdown docxleaf gives for it, unedited, rendered in GitHub's style. The document, the Markdown, and the script that makes them are in [.github/assets](https://github.com/mathbook3948/docxleaf/tree/main/.github/assets).
+A section of a real Word document and the Markdown docxleaf gives for it, unedited:
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mathbook3948/docxleaf/main/.github/assets/showcase-dark.png">
-  <img src="https://raw.githubusercontent.com/mathbook3948/docxleaf/main/.github/assets/showcase-light.png" alt="A Word page with headings, a link, a nested numbered list, a table whose header cells span rows and columns, and a quote, beside its Markdown: the same headings and emphasis, the list nested, the table as a GitHub table, and the quote as a block quote">
-</picture>
+<table>
+<tr>
+<th>Input DOCX</th>
+<th>docxleaf output</th>
+</tr>
+<tr>
+<td width="400" valign="top"><img src="https://raw.githubusercontent.com/mathbook3948/docxleaf/main/.github/assets/showcase.png" alt="The section A word about Jaxb of the docx4j Getting Started guide: a heading, two bulleted lists with an indented note, and a three-column table whose rows hold several lines, running onto a second page" width="380"></td>
+<td width="460" valign="top">
+
+## <a id="_Toc6203451051"></a>A word about Jaxb
+
+docx4j uses JAXB to marshall and unmarshall the XML parts in a docx/pptx/xlsx.
+
+Docx4j supports 2 major JAXB implementations:
+
+- the Sun/Oracle/"Reference" implementation; to use this you need docx4j-JAXB-ReferenceImpl
+
+You can also use the JAXB reference implementation (eg v2.2.4).  If you want to use that in preference to the version included in the JDK, do so using the endorsed directory mechanism.
+
+- Moxy.  To use this, you need docx4j-JAXB-MOXy.
+
+There is also:
+
+- the JAXB in Java 8 implementation; to use this, you need the docx4j-JAXB-Internal jar. You can also use this with Java 9.  But not Java 11, since Java 11 does not ship JAXB anymore.
+- IBM's (in WebSphere).  By default, WebSphere uses com.ibm.xml.xlxp2.jaxb, which has the concept of fallback/ MarshallerProxy.  The actual implementation it uses is in com.ibm.jaxb.tools.jar.
+
+This table shows which docx4j versions align with JAXB spec versions:
+
+| **JAXB version** | **Namespace** | **Docx4j version** |
+| --- | --- | --- |
+| JAXB 4.0 | jakarta.xml.bind | Docx4j 17.0.x<br>Docx4j 11.5.x |
+| JAXB 3.0 | jakarta.xml.bind | Docx4j 11.4.x |
+| JAXB 2.x | javax.xml.bind | Docx4j to 11.3.2<br>Docx4j 8.x |
+
+</td>
+</tr>
+</table>
+
+The document is docx4j's own guide, [Docx4j - Getting Started](https://github.com/plutext/docx4j/blob/568acb417123/docs/Docx4j_GettingStarted.docx), under the [Apache License 2.0](https://github.com/plutext/docx4j/blob/568acb417123/LICENSE). The picture is LibreOffice's layout of the section, which runs over a page break. The file and the script that remakes this example are in [.github/assets](https://github.com/mathbook3948/docxleaf/tree/main/.github/assets).
 
 ```sh
 cargo add docxleaf

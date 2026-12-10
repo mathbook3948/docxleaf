@@ -11,12 +11,47 @@ DOCX 파일을 Markdown으로 변환하는 순수 Rust 라이브러리입니다.
 
 검색 인덱스나 언어 모델용 도구처럼, 워드 문서의 내용과 구조를 알아야 하는 프로그램을 위해 만들었습니다. `.docx`를 GitHub 표와 각주를 쓰는 CommonMark로 바꾸고, 워드에서 보이는 구조를 그대로 살립니다. 문서를 렌더링하거나 편집하지는 않습니다. 함수 하나만 호출하면 되고, 의존성은 작은 크레이트 두 개(`quick-xml`, `miniz_oxide`)뿐이며, unsafe 코드가 없습니다.
 
-아래는 예시 문서와, docxleaf가 변환한 Markdown을 손대지 않고 GitHub 스타일로 렌더링한 모습입니다. 문서와 Markdown, 이를 만드는 스크립트는 [.github/assets](https://github.com/mathbook3948/docxleaf/tree/main/.github/assets)에 있습니다.
+실제 워드 문서의 한 섹션과, docxleaf가 이를 변환한 Markdown을 손대지 않고 그대로 보여 드립니다.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mathbook3948/docxleaf/main/.github/assets/showcase-dark.png">
-  <img src="https://raw.githubusercontent.com/mathbook3948/docxleaf/main/.github/assets/showcase-light.png" alt="제목, 링크, 중첩된 번호 목록, 헤더 셀이 여러 행과 열에 걸친 표, 인용문이 있는 워드 페이지와 그 Markdown. 제목과 강조는 그대로, 목록은 중첩된 채로, 표는 GitHub 표로, 인용문은 인용 블록으로 나옵니다">
-</picture>
+<table>
+<tr>
+<th>입력 DOCX</th>
+<th>docxleaf 출력</th>
+</tr>
+<tr>
+<td width="400" valign="top"><img src="https://raw.githubusercontent.com/mathbook3948/docxleaf/main/.github/assets/showcase.png" alt="docx4j Getting Started 가이드의 A word about Jaxb 섹션. 제목, 들여쓴 설명이 있는 글머리 기호 목록 두 개, 여러 줄짜리 행이 있는 3열 표가 다음 페이지까지 이어집니다" width="380"></td>
+<td width="460" valign="top">
+
+## <a id="_Toc6203451051"></a>A word about Jaxb
+
+docx4j uses JAXB to marshall and unmarshall the XML parts in a docx/pptx/xlsx.
+
+Docx4j supports 2 major JAXB implementations:
+
+- the Sun/Oracle/"Reference" implementation; to use this you need docx4j-JAXB-ReferenceImpl
+
+You can also use the JAXB reference implementation (eg v2.2.4).  If you want to use that in preference to the version included in the JDK, do so using the endorsed directory mechanism.
+
+- Moxy.  To use this, you need docx4j-JAXB-MOXy.
+
+There is also:
+
+- the JAXB in Java 8 implementation; to use this, you need the docx4j-JAXB-Internal jar. You can also use this with Java 9.  But not Java 11, since Java 11 does not ship JAXB anymore.
+- IBM's (in WebSphere).  By default, WebSphere uses com.ibm.xml.xlxp2.jaxb, which has the concept of fallback/ MarshallerProxy.  The actual implementation it uses is in com.ibm.jaxb.tools.jar.
+
+This table shows which docx4j versions align with JAXB spec versions:
+
+| **JAXB version** | **Namespace** | **Docx4j version** |
+| --- | --- | --- |
+| JAXB 4.0 | jakarta.xml.bind | Docx4j 17.0.x<br>Docx4j 11.5.x |
+| JAXB 3.0 | jakarta.xml.bind | Docx4j 11.4.x |
+| JAXB 2.x | javax.xml.bind | Docx4j to 11.3.2<br>Docx4j 8.x |
+
+</td>
+</tr>
+</table>
+
+문서는 docx4j의 공식 가이드인 [Docx4j - Getting Started](https://github.com/plutext/docx4j/blob/568acb417123/docs/Docx4j_GettingStarted.docx)이고, [Apache License 2.0](https://github.com/plutext/docx4j/blob/568acb417123/LICENSE)을 따릅니다. 그림은 이 섹션을 LibreOffice로 렌더링한 것으로, 중간에 페이지가 넘어갑니다. 파일과 이 예시를 다시 만드는 스크립트는 [.github/assets](https://github.com/mathbook3948/docxleaf/tree/main/.github/assets)에 있습니다.
 
 ```sh
 cargo add docxleaf
