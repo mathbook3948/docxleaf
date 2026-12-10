@@ -59,6 +59,8 @@ enum Mode {
 enum Kind {
     Body,
     List,
+    NestedList,
+    Continuation,
     Quote,
     Code,
     Other,
@@ -104,6 +106,16 @@ impl Layout {
         }
     }
 
+    fn column_of(&mut self, depth: u8) -> Option<usize> {
+        while self.open.last().is_some_and(|(open, _)| *open > depth) {
+            self.open.pop();
+        }
+        self.open
+            .last()
+            .filter(|(open, _)| *open == depth)
+            .map(|(_, column)| *column)
+    }
+
     fn indent_for(&mut self, depth: u8) -> usize {
         while self.open.last().is_some_and(|(open, _)| *open >= depth) {
             self.open.pop();
@@ -138,7 +150,7 @@ impl Blocks {
         let rollback = self.text.len();
         if !self.text.is_empty() {
             let separator = match (self.last, kind) {
-                (Some(Kind::List), Kind::List) => "\n",
+                (Some(Kind::List | Kind::NestedList), Kind::List) => "\n",
                 (Some(Kind::Quote), Kind::Quote) => "\n>\n",
                 _ => "\n\n",
             };
@@ -697,10 +709,9 @@ fn render_block(block: &Block, lists: &mut Layout) -> Option<(String, Kind)> {
         | Block::SectionEnd
         | Block::Chapter { .. } => None,
     };
-    if rendered
-        .as_ref()
-        .is_some_and(|(_, kind)| *kind != Kind::List)
-    {
+    if rendered.as_ref().is_some_and(|(_, kind)| {
+        !matches!(kind, Kind::List | Kind::NestedList | Kind::Continuation)
+    }) {
         lists.open.clear();
     }
     rendered
@@ -708,7 +719,15 @@ fn render_block(block: &Block, lists: &mut Layout) -> Option<(String, Kind)> {
 
 fn render_paragraph(paragraph: &Paragraph, lists: &mut Layout) -> Option<(String, Kind)> {
     match &paragraph.role {
-        Role::Body => {
+        Role::Continuation { depth } if let Some(width) = lists.column_of(*depth) => {
+            let context = Context {
+                mode: Mode::Block,
+                indent: width,
+            };
+            let text = inline_text(&paragraph.inlines, context, true);
+            (!text.is_empty()).then(|| (format!("{}{text}", " ".repeat(width)), Kind::Continuation))
+        }
+        Role::Body | Role::Continuation { .. } => {
             let context = Context {
                 mode: Mode::Block,
                 indent: 0,
@@ -761,9 +780,10 @@ fn render_paragraph(paragraph: &Paragraph, lists: &mut Layout) -> Option<(String
             ))
         }
         Role::ListItem { depth, marker } => {
+            let below_parent = lists.open.last().is_some_and(|(open, _)| open < depth);
             let indent = " ".repeat(lists.indent_for(*depth));
             let prefix = marker_prefix(marker);
-            let width = indent.chars().count() + prefix.chars().count();
+            let width = indent.chars().count() + content_column(marker);
             let context = Context {
                 mode: Mode::Block,
                 indent: width,
@@ -774,7 +794,14 @@ fn render_paragraph(paragraph: &Paragraph, lists: &mut Layout) -> Option<(String
                 return None;
             }
             lists.open.push((*depth, width));
-            Some((format!("{indent}{prefix}{text}"), Kind::List))
+            let interrupts =
+                below_parent && matches!(marker, Marker::Number(number) if *number != 1);
+            let kind = if interrupts {
+                Kind::NestedList
+            } else {
+                Kind::List
+            };
+            Some((format!("{indent}{prefix}{text}"), kind))
         }
     }
 }
@@ -785,6 +812,13 @@ fn labelled(role: &Role, text: String, in_table: bool) -> String {
             label: Some(label), ..
         } if !text.is_empty() => format!("{} {text}", escape(label, in_table, false)),
         _ => text,
+    }
+}
+
+fn content_column(marker: &Marker) -> usize {
+    match marker {
+        Marker::Number(number) => number.to_string().len() + 2,
+        Marker::Bullet | Marker::Label(_) => 2,
     }
 }
 
@@ -1022,7 +1056,11 @@ fn cell_text(cell: &Cell) -> String {
                         .collect::<Vec<_>>()
                         .join("<br>")
                 }
-                Role::Body | Role::Quote | Role::Title | Role::Heading { .. } => labelled(
+                Role::Body
+                | Role::Continuation { .. }
+                | Role::Quote
+                | Role::Title
+                | Role::Heading { .. } => labelled(
                     &paragraph.role,
                     inline_text(&paragraph.inlines, context, false),
                     true,
