@@ -4,6 +4,10 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ## Unreleased
 
+### Added
+
+- Legacy form check boxes and drop-down lists now show their value. A `FORMCHECKBOX` field reads as `☒` or `☐`, and a `FORMDROPDOWN` field reads as its chosen entry. Before, both read as nothing, since Word saves no result text for them.
+
 ### Changed
 
 - XML parts read with about 6 percent fewer instructions on large documents, because the attributes of an element are scanned once instead of twice. Namespace declarations are now looked up only on elements that carry one.

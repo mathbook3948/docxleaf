@@ -50,6 +50,8 @@ After a change to the output, write the `.md` again with `cargo run --example to
 | `python-docx/sct-first-page-hdrftr.docx` | `features/steps/test_files/sct-first-page-hdrftr.docx` |
 | `python-docx/tbl-having-tables.docx` | `features/steps/test_files/tbl-having-tables.docx` |
 | `python-docx/txt-font-highlight-color.docx` | `features/steps/test_files/txt-font-highlight-color.docx` |
+| `docx2python/check_drop_my.docx` | `tests/resources/check_drop_my.docx` |
+| `docx2python/checked-true-false.docx` | `tests/resources/checked-true-false.docx` |
 | `docx2python/created-in-pages-bulleted-lists.docx` | `tests/resources/created-in-pages-bulleted-lists.docx` |
 | `docx2python/created-in-pages-paragraphs-only.docx` | `tests/resources/created-in-pages-paragraphs-only.docx` |
 | `docx2python/pic_alt_text.docx` | `tests/resources/pic_alt_text.docx` |
@@ -63,6 +65,7 @@ After a change to the output, write the `.md` again with `cargo run --example to
 | `poi/NoHeadFoot.docx` | `test-data/document/NoHeadFoot.docx` |
 | `poi/bug66312.docx` | `test-data/document/bug66312.docx` |
 | `poi/bug69628.docx` | `test-data/document/bug69628.docx` |
+| `poi/checkboxes.docx` | `test-data/document/checkboxes.docx` |
 | `poi/clusterfuzz-testcase-minimized-POIXWPFFuzzer-4791943399604224.docx` | `test-data/document/clusterfuzz-testcase-minimized-POIXWPFFuzzer-4791943399604224.docx` |
 | `poi/clusterfuzz-testcase-minimized-POIXWPFFuzzer-4959857092198400.docx` | `test-data/document/clusterfuzz-testcase-minimized-POIXWPFFuzzer-4959857092198400.docx` |
 | `poi/clusterfuzz-testcase-minimized-POIXWPFFuzzer-4961551840247808.docx` | `test-data/document/clusterfuzz-testcase-minimized-POIXWPFFuzzer-4961551840247808.docx` |

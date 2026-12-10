@@ -3317,3 +3317,102 @@ fn a_long_level_text_gives_a_bounded_label_on_every_item() {
     assert!(text.len() < items * 80);
     assert!(text.starts_with(&format!("# {} One\n", "L".repeat(64))));
 }
+
+fn form_field(data: &str, instruction: &str, result: &str) -> String {
+    format!(
+        r#"<w:p><w:r><w:t xml:space="preserve">a </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"><w:ffData>{data}</w:ffData></w:fldChar></w:r><w:r><w:instrText xml:space="preserve"> {instruction} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>{result}<w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:t xml:space="preserve"> b</w:t></w:r></w:p>"#
+    )
+}
+
+#[test]
+fn a_legacy_check_box_shows_its_state_as_a_box() {
+    let cases = [
+        ("<w:checkBox/>", "\u{2610}"),
+        (
+            r#"<w:checkBox><w:default w:val="1"/></w:checkBox>"#,
+            "\u{2612}",
+        ),
+        (r#"<w:checkBox><w:default/></w:checkBox>"#, "\u{2612}"),
+        (
+            r#"<w:checkBox><w:default w:val="1"/><w:checked w:val="0"/></w:checkBox>"#,
+            "\u{2610}",
+        ),
+        (
+            r#"<w:checkBox><w:default w:val="0"/><w:checked/></w:checkBox>"#,
+            "\u{2612}",
+        ),
+        (
+            r#"<w:checkBox><w:checked w:val="false"/></w:checkBox>"#,
+            "\u{2610}",
+        ),
+    ];
+    for (data, shown) in cases {
+        assert_eq!(
+            markdown(&form_field(data, "FORMCHECKBOX", "")),
+            format!("a {shown} b\n"),
+            "{data}"
+        );
+    }
+}
+
+#[test]
+fn a_legacy_drop_down_shows_its_chosen_entry() {
+    let entries = r#"<w:listEntry w:val="first"/><w:listEntry w:val="second"/>"#;
+    let cases = [
+        (format!("<w:ddList>{entries}</w:ddList>"), "a first b\n"),
+        (
+            format!(r#"<w:ddList><w:result w:val="1"/>{entries}</w:ddList>"#),
+            "a second b\n",
+        ),
+        (
+            format!(r#"<w:ddList><w:default w:val="1"/>{entries}</w:ddList>"#),
+            "a second b\n",
+        ),
+        (
+            format!(r#"<w:ddList><w:result w:val="0"/><w:default w:val="1"/>{entries}</w:ddList>"#),
+            "a first b\n",
+        ),
+        (
+            format!(r#"<w:ddList><w:result w:val="7"/>{entries}</w:ddList>"#),
+            "a  b\n",
+        ),
+        ("<w:ddList/>".to_string(), "a  b\n"),
+    ];
+    for (data, shown) in cases {
+        assert_eq!(
+            markdown(&form_field(&data, "FORMDROPDOWN", "")),
+            shown,
+            "{data}"
+        );
+    }
+}
+
+#[test]
+fn a_form_field_value_replaces_its_stored_result() {
+    let data = r#"<w:ddList><w:result w:val="1"/><w:listEntry w:val="first"/><w:listEntry w:val="second"/></w:ddList>"#;
+    let result = r#"<w:r><w:t>stale</w:t></w:r>"#;
+
+    assert_eq!(
+        markdown(&form_field(data, "FORMDROPDOWN", result)),
+        "a second b\n"
+    );
+}
+
+#[test]
+fn a_text_form_field_keeps_its_result() {
+    let data = r#"<w:textInput><w:default w:val="typed"/></w:textInput>"#;
+    let result = r#"<w:r><w:t>typed</w:t></w:r>"#;
+
+    assert_eq!(
+        markdown(&form_field(data, "FORMTEXT", result)),
+        "a typed b\n"
+    );
+}
+
+#[test]
+fn form_data_under_another_field_shows_that_fields_result() {
+    let data = r#"<w:checkBox><w:default w:val="1"/></w:checkBox>"#;
+    let result = r#"<w:r><w:t>shown</w:t></w:r>"#;
+
+    assert_eq!(markdown(&form_field(data, "QUOTE", result)), "a shown b\n");
+}

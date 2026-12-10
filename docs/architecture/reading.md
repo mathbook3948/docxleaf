@@ -89,6 +89,8 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A page number restarts where a section sets a start and otherwise follows the page before, and `PAGE` uses its section's number format unless its own `\*` format switch names another.
 - A VML shape with a text path, such as a text watermark or WordArt, shows its text as a paragraph after the paragraph that anchors it.
 - A field whose instruction is `HYPERLINK` becomes a link.
+- A legacy `FORMCHECKBOX` field shows its box as Word draws it, `☒` when checked and `☐` otherwise, with `checked` deciding over `default`.
+- A legacy `FORMDROPDOWN` field shows the entry its `result` index chooses, or its `default` index, or the first entry, in place of the result Word saved.
 - A bookmark that some link in the document points to becomes an HTML anchor `<a id="name"></a>` where it starts, and a bookmark no link points to leaves nothing.
 - A bookmark name is linkable only when it is letters, digits, `_`, and `-` in any script, as Word writes them, and only its first start in the body, notes, or comments counts.
 - A bookmark that starts outside any paragraph, such as one around a table, gives its anchor on a line of its own before the table or where it starts.
