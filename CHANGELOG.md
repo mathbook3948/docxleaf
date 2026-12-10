@@ -8,6 +8,12 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 - Content imported with `w:altChunk` now shows in place. HTML, XHTML, MHT, and plain-text chunks read with their headings, lists, tables, links, and emphasis, and content that their CSS hides with `display: none` stays hidden as in Word. Before, the whole chunk read as nothing.
 
+### Fixed
+
+- Text hidden through a character style, a paragraph style, a table style, or `docDefaults` is now left out, as Word hides it. Before, only a `w:vanish` set directly on a run hid it.
+- A table style's bold, italic, strike, caps, and hidden settings now take part in the style toggles, so a table style and a paragraph style that both set one cancel out as in Word.
+- Double strikethrough set in both a paragraph style and a character style now stays struck, since `w:dstrike` is not a toggle.
+
 ## 0.1.4
 
 ### Added
