@@ -555,3 +555,15 @@ fn the_word_xmlns_in_an_attribute_value_declares_nothing() {
     assert_eq!(children[0].attribute(Ns::W, "val"), Some("xmlns:w"));
     assert!(children[1].is(Ns::W, "p"));
 }
+
+#[test]
+fn a_raised_depth_limit_reads_past_sixty_five_thousand_levels() {
+    let depth = 70_000;
+    let limits = Limits {
+        max_depth: depth + 1,
+        ..Limits::default()
+    };
+    let text = format!("{}{}", "<a>".repeat(depth), "</a>".repeat(depth));
+
+    assert!(parse(text.as_bytes(), &limits).is_ok());
+}

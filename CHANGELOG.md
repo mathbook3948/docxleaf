@@ -8,6 +8,10 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 - XML parts read with about 6 percent fewer instructions on large documents, because the attributes of an element are scanned once instead of twice. Namespace declarations are now looked up only on elements that carry one.
 
+### Fixed
+
+- A depth limit raised above 65535 is now honored. Before, a part nested deeper than 65535 elements failed as bad XML whatever `Limits::max_depth` allowed.
+
 ## 0.1.3
 
 ### Changed
