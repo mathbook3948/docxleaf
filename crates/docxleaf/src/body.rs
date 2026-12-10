@@ -902,7 +902,7 @@ impl<'e> Reader<'_, 'e> {
                 }
             }
             "sdt" => {
-                let unshown = self.control(element, |reader, content| {
+                let unshown = self.control(element, true, |reader, content| {
                     reader.collect_blocks(content, blocks)
                 });
                 if let Some(lines) = unshown {
@@ -1093,7 +1093,7 @@ impl<'e> Reader<'_, 'e> {
                 (Ns::W, "hyperlink") => self.hyperlink(element, style, content),
                 (Ns::W, "fldSimple") => self.simple_field(element, style, content),
                 (Ns::W, "sdt") => {
-                    let unshown = self.control(element, |reader, inner| {
+                    let unshown = self.control(element, true, |reader, inner| {
                         reader.inlines(inner, style, content);
                     });
                     if let Some(lines) = unshown {
@@ -1318,6 +1318,7 @@ impl<'e> Reader<'_, 'e> {
     fn control(
         &mut self,
         sdt: Element<'e>,
+        shows_text: bool,
         mut read: impl FnMut(&mut Self, Element<'e>),
     ) -> Option<Vec<String>> {
         let Some(binding) = self.binding.as_deref_mut() else {
@@ -1329,7 +1330,9 @@ impl<'e> Reader<'_, 'e> {
         if let Some(repeat) = expand(binding, sdt) {
             for index in 0..repeat.count {
                 let binding = self.binding.as_deref_mut()?;
-                let item = binding.stores.item(&repeat.items, index)?;
+                let Some(item) = binding.stores.item(&repeat.items, index) else {
+                    continue;
+                };
                 let outer = binding.stores.enter(&repeat.items, item);
                 for content in repeat.template.children_named(Ns::W, "sdtContent") {
                     read(self, content);
@@ -1343,7 +1346,11 @@ impl<'e> Reader<'_, 'e> {
         }
         let repeats = usize::from(repeats(sdt));
         binding.repeating += repeats;
-        let scope = bind(binding, sdt);
+        let scope = if shows_text {
+            bind(binding, sdt)
+        } else {
+            Scope::Unbound
+        };
         for content in sdt.children_named(Ns::W, "sdtContent") {
             read(self, content);
         }
@@ -1739,7 +1746,7 @@ impl<'e> Reader<'_, 'e> {
             if element.is(Ns::W, "tr") {
                 self.row(element, rows);
             } else if element.is(Ns::W, "sdt") {
-                self.control(element, |reader, content| {
+                self.control(element, false, |reader, content| {
                     reader.collect_rows(content, rows)
                 });
             } else if element.is(Ns::W, "customXml") || element.is(Ns::W, "ins") {

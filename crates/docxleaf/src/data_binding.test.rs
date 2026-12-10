@@ -305,6 +305,15 @@ fn repeating_rows_follow_the_bound_nodes() {
 }
 
 #[test]
+fn a_bound_control_around_rows_keeps_the_stored_rows() {
+    let body = format!(
+        r#"<w:tbl><w:sdt><w:sdtPr>{}<w:text/></w:sdtPr><w:sdtContent><w:tr><w:tc><w:p><w:r><w:t>Stored</w:t></w:r></w:p></w:tc></w:tr></w:sdtContent></w:sdt></w:tbl>"#,
+        binding(STORE, "/d:data[1]/d:name[1]")
+    );
+    assert_eq!(docx(&body, ITEM), "| Stored |\n| --- |\n");
+}
+
+#[test]
 fn nested_repeating_sections_follow_their_own_item() {
     let inner = section(
         "/d:data[1]/d:items[1]/d:item[1]/d:subs[1]/d:sub",
