@@ -7,6 +7,7 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 ### Added
 
 - Content controls bound to custom XML or document properties now show the bound value, as Word does when it opens the file, instead of the text saved inside the control. This covers plain-text, drop-down, and combo-box controls, with multi-line values and stores that a file names wrongly.
+- Bound date, check box, rich-text, and untyped content controls now show their bound value as Word does: a date in the control's date picture, a check box as its checked or unchecked glyph, and rich text as plain text.
 - A Word document or Flat OPC package imported with `w:altChunk` now shows in place, with its footnotes and endnotes. Before, it read as nothing.
 - Chart axis titles now show. The category axis title heads the label column of the chart table, and value and series axis titles follow the table.
 - Content imported with `w:altChunk` now shows in place. HTML, XHTML, MHT, and plain-text chunks read with their headings, lists, tables, links, and emphasis, and content that their CSS hides with `display: none` stays hidden as in Word. Before, the whole chunk read as nothing.

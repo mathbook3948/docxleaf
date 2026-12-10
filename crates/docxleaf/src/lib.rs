@@ -19,6 +19,7 @@
 mod anchors;
 mod binding;
 mod body;
+mod dates;
 mod error;
 #[cfg(test)]
 mod fixture;
