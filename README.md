@@ -7,9 +7,9 @@
 
 English | [한국어](https://github.com/mathbook3948/docxleaf/blob/main/README.ko.md)
 
-Reads DOCX files into Markdown, in pure Rust.
+A DOCX to Markdown converter in pure Rust.
 
-docxleaf is for programs that need what a Word document says and how it is organized, such as a search index or a language model tool. It turns a `.docx` into CommonMark with GitHub tables and footnotes and keeps the structure Word shows. It does not render or edit documents. It is one function call, with two small dependencies (`quick-xml` and `miniz_oxide`) and no unsafe code.
+docxleaf is for programs that need to know what a Word document says and how it is organized, such as a search index or a tool for a language model. It turns a `.docx` into CommonMark with GitHub tables and footnotes, keeping the structure you see in Word. It does not render or edit documents. It takes one function call, depends on two small crates (`quick-xml` and `miniz_oxide`), and has no unsafe code.
 
 ```sh
 cargo add docxleaf
