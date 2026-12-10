@@ -5,10 +5,11 @@ use std::hash::BuildHasherDefault;
 use std::hash::Hasher;
 use std::hash::RandomState;
 
-use quick_xml::NsReader;
+use quick_xml::Reader;
 use quick_xml::escape::resolve_predefined_entity;
 use quick_xml::events::BytesStart;
 use quick_xml::events::Event;
+use quick_xml::name::NamespaceResolver;
 use quick_xml::name::QName;
 use quick_xml::name::ResolveResult;
 
@@ -624,39 +625,31 @@ fn read_events(
         alternate_at_top,
         main,
     } = parsing;
-    let mut reader = NsReader::from_str(text);
-    let mut prefixes = Prefixes::default();
+    let mut reader = Reader::from_str(text);
+    let mut names = Names::default();
     loop {
         let event = reader.read_event().map_err(bad_xml)?;
         match event {
             Event::Start(start) => {
+                let declares = names.enter(&start)?;
                 check_depth(open, limits)?;
-                let declares = prefixes.enter(&start);
-                let mut names = Names {
-                    reader: &reader,
-                    prefixes: &mut prefixes,
-                };
                 let resolved = names.element(&start, open, *main);
                 let kind = open_kind(&mut names, tree, open, &start, resolved, budget)?;
-                prefixes.open_scope(declares);
+                names.open_scope(declares);
                 open.push(placed(tree, open, kind));
             }
             Event::Empty(start) => {
+                let declares = names.enter(&start)?;
                 check_depth(open, limits)?;
-                let declares = prefixes.enter(&start);
-                let mut names = Names {
-                    reader: &reader,
-                    prefixes: &mut prefixes,
-                };
                 let resolved = names.element(&start, open, *main);
                 let kind = open_kind(&mut names, tree, open, &start, resolved, budget)?;
-                prefixes.end_empty(declares);
+                names.end_empty(declares);
                 *alternate_at_top |= open.is_empty() && matches!(kind, Kind::Alternate);
                 let closed = placed(tree, open, kind);
                 close(tree, open, top, closed, root)?;
             }
             Event::End(_) => {
-                prefixes.close_scope();
+                names.close_scope();
                 let Some(closed) = open.pop() else {
                     return Err(bad_xml("an end tag closes no element"));
                 };
@@ -686,7 +679,7 @@ fn read_events(
 }
 
 fn open_kind(
-    names: &mut Names<'_>,
+    names: &mut Names,
     tree: &mut Tree,
     open: &[Open],
     start: &BytesStart<'_>,
@@ -713,7 +706,7 @@ fn open_kind(
             Ok(())
         })?;
         let understood =
-            requires.is_some_and(|requires| requires_understood(names.reader, &requires));
+            requires.is_some_and(|requires| requires_understood(&names.resolver, &requires));
         return Ok(Kind::Choice { understood });
     }
     if markup_compatibility && in_alternate && name == "Fallback" {
@@ -757,18 +750,26 @@ fn placed(tree: &Tree, open: &[Open], kind: Kind) -> Open {
 const MAX_CACHED_PREFIXES: usize = 16;
 
 #[derive(Default)]
-struct Prefixes {
+struct Names {
+    resolver: NamespaceResolver,
     entries: Vec<(Box<str>, Resolved)>,
     scopes: Vec<bool>,
 }
 
-impl Prefixes {
-    fn enter(&mut self, start: &BytesStart<'_>) -> bool {
+#[derive(Clone, Copy)]
+struct Resolved {
+    ns: Ns,
+    markup_compatibility: bool,
+}
+
+impl Names {
+    fn enter(&mut self, start: &BytesStart<'_>) -> Result<bool, Error> {
         let declares = start.attributes_raw().contains(XMLNS);
         if declares {
             self.entries.clear();
+            self.resolver.push(start).map_err(bad_xml)?;
         }
-        declares
+        Ok(declares)
     }
 
     fn open_scope(&mut self, declares: bool) {
@@ -778,33 +779,22 @@ impl Prefixes {
     fn end_empty(&mut self, declares: bool) {
         if declares {
             self.entries.clear();
+            self.resolver.pop();
         }
     }
 
     fn close_scope(&mut self) {
         if self.scopes.pop() == Some(true) {
             self.entries.clear();
+            self.resolver.pop();
         }
     }
-}
 
-#[derive(Clone, Copy)]
-struct Resolved {
-    ns: Ns,
-    markup_compatibility: bool,
-}
-
-struct Names<'r> {
-    reader: &'r NsReader<&'r [u8]>,
-    prefixes: &'r mut Prefixes,
-}
-
-impl Names<'_> {
     fn element(&mut self, start: &BytesStart<'_>, open: &[Open], main: bool) -> Resolved {
         let name = start.name();
         let key = name.prefix().map_or("", |prefix| prefix.into_inner());
-        let resolved = self.cached(key, || self.reader.resolver().resolve_element(name).0);
-        if main && resolved.ns == Ns::Other && is_ignorable_root(self.reader, open, start) {
+        let resolved = self.cached(key, |resolver| resolver.resolve_element(name).0);
+        if main && resolved.ns == Ns::Other && is_ignorable_root(&self.resolver, open, start) {
             Resolved {
                 ns: Ns::Ignored,
                 ..resolved
@@ -819,35 +809,37 @@ impl Names<'_> {
         let Some(prefix) = key.prefix() else {
             return (Ns::None, local);
         };
-        let reader = self.reader;
-        let resolved = self.cached(prefix.into_inner(), || {
-            reader.resolver().resolve_attribute(key).0
+        let resolved = self.cached(prefix.into_inner(), |resolver| {
+            resolver.resolve_attribute(key).0
         });
         (resolved.ns, local)
     }
 
-    fn cached<'n>(&mut self, key: &str, resolve: impl FnOnce() -> ResolveResult<'n>) -> Resolved {
+    fn cached(
+        &mut self,
+        key: &str,
+        resolve: impl FnOnce(&NamespaceResolver) -> ResolveResult<'_>,
+    ) -> Resolved {
         if let Some((_, resolved)) = self
-            .prefixes
             .entries
             .iter()
             .find(|(prefix, _)| prefix.as_ref() == key)
         {
             return *resolved;
         }
-        let result = resolve();
+        let result = resolve(&self.resolver);
         let found = Resolved {
             ns: Ns::resolved(&result),
             markup_compatibility: matches!(&result, ResolveResult::Bound(namespace) if namespace.0 == MARKUP_COMPATIBILITY),
         };
-        if self.prefixes.entries.len() < MAX_CACHED_PREFIXES {
-            self.prefixes.entries.push((key.into(), found));
+        if self.entries.len() < MAX_CACHED_PREFIXES {
+            self.entries.push((key.into(), found));
         }
         found
     }
 }
 
-fn is_ignorable_root(reader: &NsReader<&[u8]>, open: &[Open], start: &BytesStart<'_>) -> bool {
+fn is_ignorable_root(resolver: &NamespaceResolver, open: &[Open], start: &BytesStart<'_>) -> bool {
     if open
         .iter()
         .any(|parent| matches!(parent.kind, Kind::Element(_)))
@@ -858,7 +850,7 @@ fn is_ignorable_root(reader: &NsReader<&[u8]>, open: &[Open], start: &BytesStart
         return false;
     };
     start.attributes().flatten().any(|attribute| {
-        let (resolved, local) = reader.resolver().resolve_attribute(attribute.key);
+        let (resolved, local) = resolver.resolve_attribute(attribute.key);
         matches!(&resolved, ResolveResult::Bound(namespace) if namespace.0 == MARKUP_COMPATIBILITY)
             && local.as_ref() == "Ignorable"
             && attribute
@@ -872,7 +864,7 @@ fn is_ignorable_root(reader: &NsReader<&[u8]>, open: &[Open], start: &BytesStart
 }
 
 fn read_attributes(
-    names: &mut Names<'_>,
+    names: &mut Names,
     start: &BytesStart<'_>,
     mut each: impl FnMut(Ns, &str, &str) -> Result<(), Error>,
 ) -> Result<u32, Error> {
@@ -907,12 +899,12 @@ fn check_depth(open: &[Open], limits: &Limits) -> Result<(), Error> {
     Ok(())
 }
 
-fn requires_understood(reader: &NsReader<&[u8]>, requires: &str) -> bool {
+fn requires_understood(resolver: &NamespaceResolver, requires: &str) -> bool {
     let mut any = false;
     for prefix in requires.split_ascii_whitespace() {
         any = true;
         let probe = format!("{prefix}:x");
-        let (resolved, _) = reader.resolver().resolve_element(QName(&probe));
+        let (resolved, _) = resolver.resolve_element(QName(&probe));
         match resolved {
             ResolveResult::Bound(namespace) if UNDERSTOOD.contains(&namespace.0) => {}
             _ => return false,
