@@ -166,6 +166,10 @@ impl<'a> Package<'a> {
         &self.limits
     }
 
+    pub(crate) fn bytes_read(&self) -> u64 {
+        self.archive.produced()
+    }
+
     pub(crate) fn budget(&mut self) -> &mut TreeBudget {
         &mut self.budget
     }

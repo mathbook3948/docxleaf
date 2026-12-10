@@ -188,7 +188,8 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - The value replaces the text of the control's first run, in that run's formatting, and the control's other runs are left out.
 - Date and check box controls, rich text controls, and controls inside a Word 2013 repeating section keep their stored content.
 - The data stores are read only when some part has a `dataBinding`, so other documents pay nothing for them.
-- All stores share one path index, so a binding costs the same whatever the number of stores, and the stores and every value a binding shows count against `max_tree_bytes`.
+- All stores share one path index, so a binding costs the same whatever the number of stores, and the stores count against `max_tree_bytes`.
+- The values bindings show add up to at most four times the bytes read from the package plus 1 MiB, and a control past that shows its stored content, so output stays linear in the input when many controls show one large value.
 - Several `txbxContent` in one VML text box read last to first, and several in one `wps:txbx` read only the last.
 - The order of `txbxContent` applies only to siblings under one parent, so shapes in a group read in document order.
 - An `altChunk` in the main document reads its HTML, XHTML, MHT, or plain-text part in place, as Word imports it when it opens the file, and a chunk of any other type, such as RTF or a nested DOCX, is skipped.

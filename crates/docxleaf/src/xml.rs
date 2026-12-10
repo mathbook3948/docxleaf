@@ -185,7 +185,7 @@ pub(crate) struct Children<'t> {
     next: u32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub(crate) struct TreeBudget {
     remaining: u64,
     limit: u64,

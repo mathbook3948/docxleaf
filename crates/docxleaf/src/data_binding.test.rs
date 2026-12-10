@@ -1,8 +1,5 @@
-use crate::error::ErrorKind;
 use crate::fixture::read;
 use crate::fixture::zip;
-use crate::limits::Limits;
-use crate::package::Package;
 
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const W15: &str = "http://schemas.microsoft.com/office/word/2012/wordml";
@@ -192,24 +189,22 @@ fn a_store_without_properties_still_serves_unnamed_bindings() {
 }
 
 #[test]
-fn bound_values_count_against_the_tree_limit() {
+fn bound_values_shown_stay_within_the_size_of_the_input() {
     let value = "x".repeat(64 * 1024);
     let item = format!(r#"<d:data xmlns:d="urn:data"><d:v>{value}</d:v></d:data>"#);
-    let body: String = (0..64)
-        .map(|_| run_control(&(binding(STORE, "/d:data[1]/d:v[1]") + "<w:text/>"), "s"))
-        .collect();
-    let bytes = package(&body, &item, true);
-    let limits = Limits {
-        max_tree_bytes: 2 * 1024 * 1024,
-        ..Limits::default()
-    };
-    let mut opened = Package::open(&bytes, &limits).unwrap();
-    let error = crate::body::read(&mut opened).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::LimitExceeded);
-    let few: String = (0..4)
-        .map(|_| run_control(&(binding(STORE, "/d:data[1]/d:v[1]") + "<w:text/>"), "s"))
-        .collect();
-    let bytes = package(&few, &item, true);
-    let mut opened = Package::open(&bytes, &limits).unwrap();
-    assert!(crate::body::read(&mut opened).is_ok());
+    let control = run_control(&(binding(STORE, "/d:data[1]/d:v[1]") + "<w:text/>"), "s");
+    let few = docx(&control.repeat(2), &item);
+    assert_eq!(few.matches(&value).count(), 2);
+    for controls in [256, 1024] {
+        let body = control.repeat(controls);
+        let input = body.len() + item.len();
+        let text = docx(&body, &item);
+        assert!(
+            text.len() < 6 * input + (1 << 20),
+            "{controls}: {} of {input}",
+            text.len()
+        );
+        assert!(text.matches(&value).count() < controls / 2);
+        assert!(text.contains("**s**"));
+    }
 }

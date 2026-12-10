@@ -55,7 +55,6 @@ use crate::xml::Child;
 use crate::xml::Element;
 use crate::xml::Ns;
 use crate::xml::Properties;
-use crate::xml::TreeBudget;
 use crate::xml::is_document_char;
 
 use self::locate::MainBody;
@@ -152,7 +151,6 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
         .map(|part| reader.isolated_blocks(part, part.root()))
         .collect();
     let (mut comments, map) = reader.finish_comments();
-    let binding_error = reader.binding.and_then(|binding| binding.error);
     let mut notes = reader.notes;
     if !map.is_empty() {
         remap_comment_references(&mut blocks, &map);
@@ -178,9 +176,6 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
         even_and_odd_headers,
         pictures: Vec::new(),
     };
-    if let Some(error) = binding_error {
-        return Err(error);
-    }
     anchors::resolve(&mut document);
     Ok(document)
 }
@@ -229,12 +224,14 @@ impl Chunks<'_> {
     }
 }
 
+const SHOWN_PER_INPUT_BYTE: u64 = 4;
+const SHOWN_FLOOR: u64 = 1024 * 1024;
+
 struct Binding {
     stores: Stores,
     bound: Option<Option<Vec<String>>>,
     repeating: usize,
-    budget: TreeBudget,
-    error: Option<Error>,
+    shown_bytes_left: u64,
 }
 
 enum Scope {
@@ -271,8 +268,10 @@ fn load_binding(package: &mut Package<'_>) -> Result<Option<Box<Binding>>, Error
         stores,
         bound: None,
         repeating: 0,
-        budget: package.budget().clone(),
-        error: None,
+        shown_bytes_left: package
+            .bytes_read()
+            .saturating_mul(SHOWN_PER_INPUT_BYTE)
+            .saturating_add(SHOWN_FLOOR),
     })))
 }
 
@@ -1931,25 +1930,24 @@ fn table_anchors(table: Element<'_>) -> Vec<Inline> {
 }
 
 fn bind(binding: &mut Binding, sdt: Element<'_>) -> Scope {
-    if binding.repeating > 0 || binding.error.is_some() {
+    if binding.repeating > 0 {
         return Scope::Unbound;
     }
-    match bound_lines(&binding.stores, sdt) {
-        Some(lines) => {
-            let bytes = lines.iter().map(String::len).sum();
-            if let Err(error) = binding.budget.charge(bytes) {
-                binding.error = Some(error);
-                return Scope::Unbound;
-            }
-            Scope::Bound {
-                outer: binding.bound.replace(Some(lines)),
-            }
-        }
-        None => Scope::Unbound,
+    let Some((shown, multiline)) = bound_value(&binding.stores, sdt) else {
+        return Scope::Unbound;
+    };
+    let bytes = u64::try_from(shown.len()).unwrap_or(u64::MAX);
+    let Some(left) = binding.shown_bytes_left.checked_sub(bytes) else {
+        return Scope::Unbound;
+    };
+    binding.shown_bytes_left = left;
+    let lines = binding::displayed(shown, multiline);
+    Scope::Bound {
+        outer: binding.bound.replace(Some(lines)),
     }
 }
 
-fn bound_lines(stores: &Stores, sdt: Element<'_>) -> Option<Vec<String>> {
+fn bound_value<'s>(stores: &'s Stores, sdt: Element<'s>) -> Option<(&'s str, bool)> {
     let properties = sdt.child(Ns::W, "sdtPr")?;
     let binding = properties.child(Ns::W, "dataBinding")?;
     let text = properties.child(Ns::W, "text");
@@ -1979,7 +1977,7 @@ fn bound_lines(stores: &Stores, sdt: Element<'_>) -> Option<Vec<String>> {
     let multiline = text
         .and_then(|text| text.attribute(Ns::W, "multiLine"))
         .is_some_and(|value| matches!(value, "1" | "true" | "on"));
-    Some(binding::displayed(shown, multiline))
+    Some((shown, multiline))
 }
 
 fn repeats(sdt: Element<'_>) -> bool {
