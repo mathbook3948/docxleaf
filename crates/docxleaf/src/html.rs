@@ -22,7 +22,7 @@ use self::tokens::Tokens;
 
 mod css;
 mod entities;
-mod text;
+pub(crate) mod text;
 mod tokens;
 
 const MAX_SPAN: u32 = 1000;

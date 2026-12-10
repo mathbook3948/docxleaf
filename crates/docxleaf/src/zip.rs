@@ -49,6 +49,7 @@ pub(crate) struct Archive<'a> {
     max_part_bytes: u64,
     max_total_bytes: u64,
     produced: u64,
+    loose: HashMap<String, Vec<u8>>,
 }
 
 struct Directory {
@@ -84,16 +85,31 @@ impl<'a> Archive<'a> {
             max_part_bytes: limits.max_part_bytes,
             max_total_bytes: limits.max_total_bytes,
             produced: 0,
+            loose: HashMap::new(),
         })
     }
 
+    pub(crate) fn loose(parts: Vec<(String, Vec<u8>)>, limits: &Limits) -> Self {
+        Self {
+            bytes: &[],
+            entries: Vec::new(),
+            index: HashMap::new(),
+            max_part_bytes: limits.max_part_bytes,
+            max_total_bytes: limits.max_total_bytes,
+            produced: 0,
+            loose: parts
+                .into_iter()
+                .map(|(name, data)| (key(&name), data))
+                .collect(),
+        }
+    }
+
     pub(crate) fn contains(&self, name: &str) -> bool {
-        self.find(name).is_some()
+        self.find(name).is_some() || self.loose.contains_key(&key(name))
     }
 
     fn find(&self, name: &str) -> Option<&Entry> {
-        let wanted = name.trim_start_matches('/').to_ascii_lowercase();
-        let position = *self.index.get(&wanted)?;
+        let position = *self.index.get(&key(name))?;
         self.entries.get(position)
     }
 
@@ -101,13 +117,25 @@ impl<'a> Archive<'a> {
         self.produced
     }
 
+    pub(crate) fn add_produced(&mut self, bytes: u64) {
+        self.produced = self.produced.saturating_add(bytes);
+    }
+
     pub(crate) fn read(&mut self, name: &str) -> Result<Option<Vec<u8>>, Error> {
-        let Some(entry) = self.find(name) else {
-            return Ok(None);
+        let data = match self.find(name) {
+            Some(entry) => {
+                #[cfg(test)]
+                ENTRY_READS.with(|reads| reads.set(reads.get().saturating_add(1)));
+                self.extract(entry)?
+            }
+            None => match self.loose.get(&key(name)) {
+                Some(data) => {
+                    self.check_size(name, data.len() as u64)?;
+                    data.clone()
+                }
+                None => return Ok(None),
+            },
         };
-        #[cfg(test)]
-        ENTRY_READS.with(|reads| reads.set(reads.get().saturating_add(1)));
-        let data = self.extract(entry)?;
         self.produced = self.produced.saturating_add(data.len() as u64);
         Ok(Some(data))
     }
@@ -124,19 +152,7 @@ impl<'a> Archive<'a> {
             )));
         }
         let size = entry.uncompressed_size;
-        if size > self.max_part_bytes {
-            return Err(limit(format!(
-                "the entry {name} decompresses to {size} bytes, more than the part limit of {}",
-                self.max_part_bytes
-            )));
-        }
-        let remaining = self.max_total_bytes.saturating_sub(self.produced);
-        if size > remaining {
-            return Err(limit(format!(
-                "reading the entry {name} would pass the total limit of {} bytes",
-                self.max_total_bytes
-            )));
-        }
+        self.check_size(name, size)?;
         let data = self.compressed_data(entry)?;
         let output = if entry.method == METHOD_STORED {
             data.to_vec()
@@ -154,6 +170,23 @@ impl<'a> Archive<'a> {
             return Err(bad_zip(format!("the entry {name} fails its CRC-32 check")));
         }
         Ok(output)
+    }
+
+    fn check_size(&self, name: &str, size: u64) -> Result<(), Error> {
+        if size > self.max_part_bytes {
+            return Err(limit(format!(
+                "the entry {name} decompresses to {size} bytes, more than the part limit of {}",
+                self.max_part_bytes
+            )));
+        }
+        let remaining = self.max_total_bytes.saturating_sub(self.produced);
+        if size > remaining {
+            return Err(limit(format!(
+                "reading the entry {name} would pass the total limit of {} bytes",
+                self.max_total_bytes
+            )));
+        }
+        Ok(())
     }
 
     fn compressed_data(&self, entry: &Entry) -> Result<&'a [u8], Error> {
@@ -285,6 +318,10 @@ fn read_entries(bytes: &[u8], directory: &Directory) -> Result<Vec<Entry>, Error
         at = next;
     }
     Ok(entries)
+}
+
+fn key(name: &str) -> String {
+    name.trim_start_matches('/').to_ascii_lowercase()
 }
 
 fn index_entries(entries: &[Entry]) -> HashMap<String, usize> {

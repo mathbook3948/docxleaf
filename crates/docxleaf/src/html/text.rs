@@ -203,7 +203,7 @@ fn hex(byte: u8) -> Option<u8> {
         .and_then(|digit| u8::try_from(digit).ok())
 }
 
-fn base64(body: &[u8]) -> Vec<u8> {
+pub(crate) fn base64(body: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(body.len() / 4 * 3);
     let mut buffer: u32 = 0;
     let mut bits = 0;

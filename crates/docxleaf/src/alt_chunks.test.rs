@@ -245,3 +245,98 @@ fn a_header_chunk_reference_is_ignored() {
     let text = with_chunks(&body, &[("chunk.htm", "text/html", b"<p>unused</p>")]);
     assert_eq!(text, "body\n");
 }
+
+const DOCX_CHUNK: &str =
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
+const W_NS: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+
+fn flat(body: &str) -> String {
+    format!(
+        r#"<?xml version="1.0"?><pkg:package xmlns:pkg="http://schemas.microsoft.com/office/2006/xmlPackage"><pkg:part pkg:name="/_rels/.rels" pkg:contentType="application/vnd.openxmlformats-package.relationships+xml"><pkg:xmlData><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{R_NS}/officeDocument" Target="word/document.xml"/></Relationships></pkg:xmlData></pkg:part><pkg:part pkg:name="/word/document.xml" pkg:contentType="{DOCX_CHUNK}"><pkg:xmlData><w:document xmlns:w="{W_NS}" xmlns:r="{R_NS}"><w:body>{body}</w:body></w:document></pkg:xmlData></pkg:part></pkg:package>"#
+    )
+}
+
+#[test]
+fn a_document_chunk_reads_its_body_in_place() {
+    let inner = crate::fixture::docx_with(
+        &(p("inner")
+            + r#"<w:p><w:r><w:t>noted</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p>"#),
+        &[(
+            "footnotes",
+            r#"<w:footnote w:id="1"><w:p><w:r><w:t>inner note</w:t></w:r></w:p></w:footnote>"#,
+        )],
+    );
+    let body = p("before") + &chunk_body("chunk0") + &p("after");
+    let text = with_chunks(&body, &[("chunk.docx", DOCX_CHUNK, &inner)]);
+    assert_eq!(
+        text,
+        "before\n\ninner\n\nnoted[^1]\n\nafter\n\n[^1]: inner note\n"
+    );
+}
+
+#[test]
+fn a_flat_package_chunk_reads_its_body_in_place() {
+    let text = with_chunks(
+        &chunk_body("chunk0"),
+        &[(
+            "chunk.xml",
+            "application/xml",
+            flat(&p("flat body")).as_bytes(),
+        )],
+    );
+    assert_eq!(text, "flat body\n");
+}
+
+#[test]
+fn a_chunk_inside_a_chunk_is_not_read() {
+    let nested_rels =
+        format!(r#"<Relationship Id="deeper" Type="{CHUNK_TYPE}" Target="deeper.htm"/>"#);
+    let inner = crate::fixture::docx_with_media(
+        &(p("outer chunk") + &chunk_body("deeper")),
+        &[("rels", &nested_rels)],
+        &[("word/deeper.htm", b"<p>too deep</p>")],
+        r#"<Override PartName="/word/deeper.htm" ContentType="text/html"/>"#,
+    );
+    let text = with_chunks(&chunk_body("chunk0"), &[("chunk.docx", DOCX_CHUNK, &inner)]);
+    assert_eq!(text, "outer chunk\n");
+}
+
+#[test]
+fn a_damaged_document_chunk_is_skipped() {
+    let text = with_chunks(
+        &(p("kept") + &chunk_body("chunk0")),
+        &[("chunk.docx", DOCX_CHUNK, b"PK not a zip")],
+    );
+    assert_eq!(text, "kept\n");
+}
+
+#[test]
+fn a_document_chunk_shares_the_limits_of_the_file() {
+    let inner = crate::fixture::docx(&p(&"x".repeat(200_000)));
+    let body = chunk_body("chunk0");
+    let chunks: [(&str, &str, &[u8]); 1] = [("chunk.docx", DOCX_CHUNK, &inner)];
+    let mut relationships = String::new();
+    let mut types = String::new();
+    for (index, (name, content_type, _)) in chunks.iter().enumerate() {
+        relationships.push_str(&format!(
+            r#"<Relationship Id="chunk{index}" Type="{CHUNK_TYPE}" Target="{name}"/>"#
+        ));
+        types.push_str(&format!(
+            r#"<Override PartName="/word/{name}" ContentType="{content_type}"/>"#
+        ));
+    }
+    let bytes = docx_with_media(
+        &body,
+        &[("rels", &relationships)],
+        &[("word/chunk.docx", &inner)],
+        &types,
+    );
+    let limits = crate::limits::Limits {
+        max_total_bytes: 150_000,
+        ..crate::limits::Limits::default()
+    };
+    let mut package = crate::package::Package::open(&bytes, &limits).unwrap();
+    let error = crate::body::read(&mut package).unwrap_err();
+    assert_eq!(error.kind(), crate::error::ErrorKind::LimitExceeded);
+}

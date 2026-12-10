@@ -194,7 +194,11 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - The values bindings show add up to at most four times the bytes read from the package plus 1 MiB, and a control past that shows its stored content, so output stays linear in the input when many controls show one large value.
 - Several `txbxContent` in one VML text box read last to first, and several in one `wps:txbx` read only the last.
 - The order of `txbxContent` applies only to siblings under one parent, so shapes in a group read in document order.
-- An `altChunk` in the main document reads its HTML, XHTML, MHT, or plain-text part in place, as Word imports it when it opens the file, and a chunk of any other type, such as RTF or a nested DOCX, is skipped.
+- An `altChunk` in the main document reads its HTML, XHTML, MHT, plain-text, DOCX, or Flat OPC part in place, as Word imports it when it opens the file, and a chunk of any other type, such as RTF, is skipped.
+- A DOCX chunk is recognized by its ZIP signature and a Flat OPC chunk by its `pkg:package` root, whatever content type the package declares, since writers label both loosely.
+- A DOCX or Flat OPC chunk reads its body and footnotes and endnotes, and leaves out its headers, footers, comments, section breaks, and the pictures of its own package, which the Markdown of the outer file cannot point at.
+- The `altChunk` elements of a DOCX or Flat OPC chunk are skipped, as Word imports one level.
+- A DOCX or Flat OPC chunk reads within what is left of the outer file's total and tree limits, and a chunk that cannot be opened is skipped.
 - Each chunk part renders at most once, so many `altChunk` elements that name one part cannot multiply the output.
 - An `altChunk` in a header, footer, note, or comment is skipped, since Word imports only those of the main document.
 - HTML is read with a small tolerant tokenizer and an element stack rather than a full HTML5 tree builder, since a chunk is usually Word's or an exporter's markup and only its text, structure, and visibility matter.
