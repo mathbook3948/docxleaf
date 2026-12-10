@@ -32,7 +32,7 @@ from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.shared import Inches, RGBColor
+from docx.shared import Inches, Pt, RGBColor
 from markdown_it import MarkdownIt
 
 ASSETS = pathlib.Path(__file__).resolve().parent
@@ -115,7 +115,12 @@ def write_docx():
         for cell in row.cells[1:3]:
             cell.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.RIGHT
 
-    document.add_paragraph("Bring a laptop and a warm jacket.", style="Quote")
+    # Word's template spaces the nested list and the quote unlike the rest.
+    for name in ("List Number", "List Number 2"):
+        document.styles[name].paragraph_format.space_before = Pt(0)
+        document.styles[name].paragraph_format.space_after = Pt(0)
+    quote = document.add_paragraph("Bring a laptop and a warm jacket.", style="Quote")
+    quote.paragraph_format.space_before = Pt(12)
 
     # Fixed dates, in the document and on every zip entry, keep the file the
     # same from one run to the next.
