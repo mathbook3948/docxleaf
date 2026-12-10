@@ -74,3 +74,11 @@ fn a_null_or_out_of_range_reference_becomes_a_replacement() {
         "\u{fffd}\u{fffd}\u{fffd}\u{fffd}"
     );
 }
+
+#[test]
+fn an_overlong_number_is_one_replacement() {
+    assert_eq!(
+        decode_entities("&#1234567890123;x&#x00000000000041;"),
+        "\u{fffd}xA"
+    );
+}

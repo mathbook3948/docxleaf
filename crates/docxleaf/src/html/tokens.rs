@@ -262,13 +262,15 @@ fn entity(after: &str) -> Option<(char, usize)> {
         };
         let length = digits
             .bytes()
-            .take(MAX_ENTITY_CHARS)
             .take_while(|byte| char::from(*byte).is_digit(radix))
             .count();
         if length == 0 {
             return None;
         }
-        let value = u32::from_str_radix(digits.get(..length)?, radix).ok()?;
+        let value = digits.bytes().take(length).fold(0u32, |value, byte| {
+            let digit = char::from(byte).to_digit(radix).unwrap_or(0);
+            value.saturating_mul(radix).saturating_add(digit)
+        });
         let used = skip + length + usize::from(digits.as_bytes().get(length) == Some(&b';'));
         let character = match value {
             0x80..=0x9f => windows_1252(u8::try_from(value).ok()?),
