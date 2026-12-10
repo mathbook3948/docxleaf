@@ -15,6 +15,8 @@ use crate::zip::Archive;
 const PACKAGE_RELATIONSHIPS: &str = "_rels/.rels";
 const CONTENT_TYPES: &str = "[Content_Types].xml";
 
+const ALT_CHUNK: &str = "aFChunk";
+
 #[derive(Debug)]
 pub(crate) struct Package<'a> {
     archive: Archive<'a>,
@@ -112,6 +114,10 @@ impl<'a> Package<'a> {
         self.archive.contains(name)
     }
 
+    pub(crate) fn limits(&self) -> &Limits {
+        &self.limits
+    }
+
     pub(crate) fn part_bytes(&mut self, name: &str) -> Result<Option<Vec<u8>>, Error> {
         self.archive.read(name)
     }
@@ -199,6 +205,19 @@ impl Part {
             .relationship(id, kind.suffix())
             .filter(|relationship| !relationship.external)?;
         Some(resolve(&self.folder, &relationship.target))
+    }
+
+    pub(crate) fn alt_chunks(&self) -> Vec<(String, String)> {
+        self.relationships
+            .iter()
+            .filter(|relationship| !relationship.external && relationship.is(ALT_CHUNK))
+            .map(|relationship| {
+                (
+                    relationship.id.clone(),
+                    resolve(&self.folder, &relationship.target),
+                )
+            })
+            .collect()
     }
 
     pub(crate) fn related_part_names(&self, kind: PartKind) -> Vec<String> {

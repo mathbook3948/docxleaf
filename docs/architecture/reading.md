@@ -176,6 +176,18 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - Every `sdtContent` of one control reads in order as one content, at block, row, cell, and run level.
 - Several `txbxContent` in one VML text box read last to first, and several in one `wps:txbx` read only the last.
 - The order of `txbxContent` applies only to siblings under one parent, so shapes in a group read in document order.
+- An `altChunk` in the main document reads its HTML, XHTML, MHT, or plain-text part in place, as Word imports it when it opens the file, and a chunk of any other type, such as RTF or a nested DOCX, is skipped.
+- Each chunk part renders at most once, so many `altChunk` elements that name one part cannot multiply the output.
+- An `altChunk` in a header, footer, note, or comment is skipped, since Word imports only those of the main document.
+- HTML is read with a small tolerant tokenizer and an element stack rather than a full HTML5 tree builder, since a chunk is usually Word's or an exporter's markup and only its text, structure, and visibility matter.
+- XHTML reads as HTML, so a self-closed `div` stays open and holds what follows, as Word shows it.
+- An MHT chunk reads only its first `text/html` part, decoded from quoted-printable or base64.
+- Bytes that are not UTF-8 and carry no byte order mark read as Windows-1252, and named character references cover the HTML 4 set plus `apos`.
+- An element is hidden by `display: none` in its own `style`, or else by the most specific, then latest, rule of a `style` sheet that matches its tag, class, tag and class, or id, and otherwise it shows or hides as its parent does.
+- A hidden table cell keeps its slot, a hidden row or table is dropped, and a hidden list item keeps its number, as Word lays them out.
+- An image in a chunk keeps its source only when it is an `http` or `https` URL, since a local path names a file on the machine that made the document.
+- A start tag past `Limits::max_depth` in a chunk does not nest, its end tag closes only it, and a block tag there still ends the paragraph, so text past the limit is kept.
+- A character reference to a control character reads as U+FFFD, like a raw control character in a part.
 
 ## Open
 

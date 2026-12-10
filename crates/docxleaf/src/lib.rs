@@ -21,6 +21,7 @@ mod body;
 mod error;
 #[cfg(test)]
 mod fixture;
+mod html;
 mod limits;
 mod markdown;
 mod math;
@@ -61,6 +62,10 @@ pub fn to_markdown_with(bytes: &[u8], options: &Options) -> Result<String, Error
     }
     Ok(text)
 }
+
+#[cfg(test)]
+#[path = "alt_chunks.test.rs"]
+mod alt_chunks;
 
 #[cfg(test)]
 #[path = "broken_parts.test.rs"]
