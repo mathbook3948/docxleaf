@@ -2,6 +2,7 @@ use std::borrow::Cow;
 
 use super::entities;
 use super::text::windows_1252;
+use crate::xml::is_document_char;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Token<'s> {
@@ -272,7 +273,7 @@ fn entity(after: &str) -> Option<(char, usize)> {
         let character = match value {
             0x80..=0x9f => windows_1252(u8::try_from(value).ok()?),
             _ => char::from_u32(value)
-                .filter(|character| *character != '\0')
+                .filter(|character| is_document_char(*character))
                 .unwrap_or('\u{fffd}'),
         };
         return Some((character, used));

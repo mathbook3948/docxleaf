@@ -49,3 +49,18 @@ fn a_cell_outside_a_table_reads_as_a_block() {
     let blocks = read("<td>loose</td><p>next</p>");
     assert_eq!(blocks.len(), 2);
 }
+
+#[test]
+fn a_raised_depth_limit_keeps_end_tags_cheap() {
+    let limits = Limits {
+        max_depth: usize::MAX,
+        ..Limits::default()
+    };
+    let depth = 100_000;
+    let markup = "<table><tr><td>".to_string()
+        + &"<span>".repeat(depth)
+        + &"</p></li></dd>".repeat(depth)
+        + "x";
+    let blocks = read_chunk(markup.as_bytes(), "text/html", &limits);
+    assert_eq!(blocks.len(), 1);
+}

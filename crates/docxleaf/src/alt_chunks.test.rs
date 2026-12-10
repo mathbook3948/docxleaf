@@ -202,7 +202,27 @@ fn deep_html_nesting_stays_bounded() {
     let depth = 200_000;
     let markup = "<div><span>".repeat(depth) + "deep" + &"</span></div>".repeat(depth);
     let text = html(&markup);
-    assert!(text.len() < 64, "{text}");
+    assert_eq!(text, "deep\n");
+}
+
+#[test]
+fn text_past_the_depth_limit_is_kept() {
+    let markup = "<span>".repeat(1000) + "inside<p>END MARKER</p>";
+    let text = html(&markup);
+    assert_eq!(text, "inside\n\nEND MARKER\n");
+}
+
+#[test]
+fn an_end_tag_past_the_depth_limit_closes_its_own_start_tag() {
+    let markup = "<b>".repeat(300) + "x" + &"</b>".repeat(300) + "plain";
+    let text = html(&format!("<p>{markup}</p>"));
+    assert_eq!(text, "**x**plain\n");
+}
+
+#[test]
+fn character_references_cannot_make_control_characters() {
+    let text = html("<p>a&#14;b&#x1F;c&#15;d&#x0E;e&#7;f</p>");
+    assert_eq!(text, "a\u{fffd}b\u{fffd}c\u{fffd}d\u{fffd}e\u{fffd}f\n");
 }
 
 #[test]

@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::mem;
 
 use crate::limits::Limits;
@@ -61,17 +62,15 @@ fn read_plain(text: &str) -> Vec<Block> {
 }
 
 pub(crate) fn read_html(html: &str, limits: &Limits) -> Vec<Block> {
-    let mut reader = Reader::default();
+    let mut reader = Reader {
+        max_depth: limits.max_depth,
+        ..Reader::default()
+    };
     reader.containers.push(Container::Blocks(Vec::new()));
     for token in Tokens::new(html) {
         match token {
             Token::Text(text) => reader.text(text),
-            Token::Start(tag) => {
-                if reader.open.len() >= limits.max_depth {
-                    break;
-                }
-                reader.start(tag);
-            }
+            Token::Start(tag) => reader.start(tag),
             Token::End(name) => reader.end(&name),
         }
     }
@@ -98,6 +97,46 @@ struct Open {
     kind: Kind,
     hidden: bool,
     style: TextStyle,
+    scope: Scope,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Scope {
+    role: ScopeRole,
+    lists: usize,
+    preformatted: bool,
+}
+
+#[derive(Clone, Copy, Default)]
+enum ScopeRole {
+    #[default]
+    Body,
+    Item,
+    Heading(u8),
+    Code,
+    Quote,
+}
+
+impl Scope {
+    fn within(self, kind: Kind) -> Self {
+        let mut scope = self;
+        match kind {
+            Kind::Item => scope.role = ScopeRole::Item,
+            Kind::Heading(level) => scope.role = ScopeRole::Heading(level),
+            Kind::Pre => {
+                scope.role = ScopeRole::Code;
+                scope.preformatted = true;
+            }
+            Kind::Quote => scope.role = ScopeRole::Quote,
+            Kind::Cell | Kind::Table => {
+                scope.role = ScopeRole::Body;
+                scope.lists = 0;
+            }
+            Kind::List { .. } => scope.lists = scope.lists.saturating_add(1),
+            Kind::Plain | Kind::Block | Kind::Link | Kind::Row => {}
+        }
+        scope
+    }
 }
 
 enum Container {
@@ -121,6 +160,9 @@ struct Reader {
     lists: Vec<ListState>,
     items: Vec<Option<Marker>>,
     last_space: bool,
+    positions: HashMap<String, Vec<usize>>,
+    skipped: HashMap<String, usize>,
+    max_depth: usize,
 }
 
 const VOID: [&str; 15] = [
@@ -167,9 +209,42 @@ const CLOSES_PARAGRAPH: [&str; 34] = [
     "summary",
 ];
 
+fn breaks_paragraph(name: &str) -> bool {
+    CLOSES_PARAGRAPH.contains(&name) || matches!(name, "td" | "th" | "tr" | "caption")
+}
+
 impl Reader {
     fn top_hidden(&self) -> bool {
         self.open.last().is_some_and(|open| open.hidden)
+    }
+
+    fn top_scope(&self) -> Scope {
+        self.open.last().map(|open| open.scope).unwrap_or_default()
+    }
+
+    fn push_open(&mut self, name: String, kind: Kind, hidden: bool, style: TextStyle) {
+        let scope = self.top_scope().within(kind);
+        self.positions
+            .entry(name.clone())
+            .or_default()
+            .push(self.open.len());
+        self.open.push(Open {
+            name,
+            kind,
+            hidden,
+            style,
+            scope,
+        });
+    }
+
+    fn nearest(&self, name: &str, boundaries: &[&str]) -> Option<usize> {
+        let last = |name: &str| self.positions.get(name).and_then(|at| at.last()).copied();
+        let at = last(name)?;
+        let blocked = boundaries
+            .iter()
+            .filter_map(|boundary| last(boundary))
+            .any(|boundary| boundary > at);
+        (!blocked).then_some(at)
     }
 
     fn top_style(&self) -> TextStyle {
@@ -196,7 +271,7 @@ impl Reader {
 
     fn push_text(&mut self, raw: &str) {
         let decoded = tokens::decode_entities(raw);
-        let preformatted = self.open.iter().rev().any(|open| open.kind == Kind::Pre);
+        let preformatted = self.top_scope().preformatted;
         let style = self.top_style();
         let mut text = String::with_capacity(decoded.len());
         for character in decoded.chars() {
@@ -272,6 +347,13 @@ impl Reader {
             self.void(&tag, hidden);
             return;
         }
+        if self.open.len() >= self.max_depth {
+            if breaks_paragraph(name) {
+                self.flush();
+            }
+            *self.skipped.entry(tag.name).or_default() += 1;
+            return;
+        }
         let kind = self.kind_of(&tag);
         match kind {
             Kind::Block | Kind::Heading(_) | Kind::Pre | Kind::Quote => self.flush(),
@@ -330,12 +412,7 @@ impl Reader {
             Kind::Cell => {
                 self.flush();
                 if !matches!(self.containers.last(), Some(Container::Table { .. })) {
-                    self.open.push(Open {
-                        name: tag.name,
-                        kind: Kind::Block,
-                        hidden,
-                        style,
-                    });
+                    self.push_open(tag.name, Kind::Block, hidden, style);
                     return;
                 }
                 let span = |name: &str| {
@@ -354,12 +431,7 @@ impl Reader {
             }
             Kind::Plain => {}
         }
-        self.open.push(Open {
-            name: tag.name,
-            kind,
-            hidden,
-            style,
-        });
+        self.push_open(tag.name, kind, hidden, style);
     }
 
     fn kind_of(&self, tag: &Tag) -> Kind {
@@ -429,34 +501,31 @@ impl Reader {
     }
 
     fn close_open(&mut self, name: &str, boundaries: &[&str]) {
-        let found = self
-            .open
-            .iter()
-            .rposition(|open| open.name == name || boundaries.contains(&open.name.as_str()));
-        if let Some(index) = found
-            && self.open.get(index).is_some_and(|open| open.name == name)
-        {
+        if let Some(index) = self.nearest(name, boundaries) {
             self.pop_to(index);
         }
     }
 
     fn end(&mut self, name: &str) {
+        if let Some(count) = self.skipped.get_mut(name)
+            && *count > 0
+        {
+            *count -= 1;
+            if breaks_paragraph(name) {
+                self.flush();
+            }
+            return;
+        }
         let boundaries: &[&str] = match name {
             "td" | "th" => &["table"],
             "tr" => &["table"],
             "table" | "html" | "body" => &[],
             _ => &["table", "td", "th", "caption"],
         };
-        let found = self
-            .open
-            .iter()
-            .rposition(|open| open.name == name || boundaries.contains(&open.name.as_str()));
-        match found {
-            Some(index) if self.open.get(index).is_some_and(|open| open.name == name) => {
-                self.pop_to(index);
-            }
-            _ if name == "p" => self.flush(),
-            _ => {}
+        match self.nearest(name, boundaries) {
+            Some(index) => self.pop_to(index),
+            None if name == "p" => self.flush(),
+            None => {}
         }
     }
 
@@ -466,7 +535,11 @@ impl Reader {
                 break;
             };
             self.close(kind, hidden);
-            self.open.pop();
+            if let Some(open) = self.open.pop()
+                && let Some(positions) = self.positions.get_mut(&open.name)
+            {
+                positions.pop();
+            }
         }
     }
 
@@ -553,36 +626,21 @@ impl Reader {
     }
 
     fn role(&mut self) -> Role {
-        let depth = self
-            .open
-            .iter()
-            .rev()
-            .take_while(|open| !matches!(open.kind, Kind::Cell | Kind::Table))
-            .filter(|open| matches!(open.kind, Kind::List { .. }))
-            .count();
-        for open in self.open.iter().rev() {
-            match open.kind {
-                Kind::Item => {
-                    let marker = self.items.last_mut().and_then(Option::take);
-                    return match marker {
-                        Some(marker) => Role::ListItem {
-                            depth: u8::try_from(depth.saturating_sub(1).min(MAX_LIST_DEPTH))
-                                .unwrap_or(0),
-                            marker,
-                        },
-                        None => Role::Body,
-                    };
-                }
-                Kind::Heading(level) => {
-                    return Role::Heading { level, label: None };
-                }
-                Kind::Pre => return Role::Code,
-                Kind::Quote => return Role::Quote,
-                Kind::Cell | Kind::Table => return Role::Body,
-                _ => {}
-            }
+        let scope = self.top_scope();
+        match scope.role {
+            ScopeRole::Body => Role::Body,
+            ScopeRole::Item => match self.items.last_mut().and_then(Option::take) {
+                Some(marker) => Role::ListItem {
+                    depth: u8::try_from(scope.lists.saturating_sub(1).min(MAX_LIST_DEPTH))
+                        .unwrap_or(0),
+                    marker,
+                },
+                None => Role::Body,
+            },
+            ScopeRole::Heading(level) => Role::Heading { level, label: None },
+            ScopeRole::Code => Role::Code,
+            ScopeRole::Quote => Role::Quote,
         }
-        Role::Body
     }
 
     fn flush(&mut self) {

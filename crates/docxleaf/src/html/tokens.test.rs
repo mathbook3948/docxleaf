@@ -69,5 +69,8 @@ fn entities_decode_by_name_and_number() {
 
 #[test]
 fn a_null_or_out_of_range_reference_becomes_a_replacement() {
-    assert_eq!(decode_entities("&#0;&#x110000;"), "\u{fffd}\u{fffd}");
+    assert_eq!(
+        decode_entities("&#0;&#x110000;&#x0E;&#31;"),
+        "\u{fffd}\u{fffd}\u{fffd}\u{fffd}"
+    );
 }

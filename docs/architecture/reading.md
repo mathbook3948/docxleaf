@@ -186,6 +186,8 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - An element is hidden by `display: none` in its own `style`, or else by the most specific, then latest, rule of a `style` sheet that matches its tag, class, tag and class, or id, and otherwise it shows or hides as its parent does.
 - A hidden table cell keeps its slot, a hidden row or table is dropped, and a hidden list item keeps its number, as Word lays them out.
 - An image in a chunk keeps its source only when it is an `http` or `https` URL, since a local path names a file on the machine that made the document.
+- A start tag past `Limits::max_depth` in a chunk does not nest, its end tag closes only it, and a block tag there still ends the paragraph, so text past the limit is kept.
+- A character reference to a control character reads as U+FFFD, like a raw control character in a part.
 
 ## Open
 
