@@ -11,7 +11,7 @@ fn styles(body: &str) -> Styles {
 
 fn run(styles: &Styles, id: &str) -> TextStyle {
     styles
-        .paragraph_run(None, None, &Role::Body)
+        .paragraph_run(None, &Role::Body)
         .apply(&styles.character(Some(id)))
 }
 

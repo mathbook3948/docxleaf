@@ -41,6 +41,7 @@ use crate::styles::NumberingRef;
 use crate::styles::ParagraphFacts;
 use crate::styles::RunBase;
 use crate::styles::Styles;
+use crate::styles::Toggles;
 use crate::styles::conveys_look;
 use crate::styles::font_of;
 use crate::styles::highlight_of;
@@ -126,9 +127,9 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
         chapter: None,
         character_runs: HashMap::new(),
         plain_character_run: None,
-        paragraph_runs: Vec::new(),
-        table_style_names: Vec::new(),
-        table_style_indexes: HashMap::new(),
+        paragraph_runs: Default::default(),
+        table_toggles: HashMap::new(),
+        plain_table_toggles: None,
         table_styles: Vec::new(),
         paragraph_facts: HashMap::new(),
     };
@@ -548,10 +549,10 @@ struct Reader<'r, 'e> {
     chapter: Option<(u8, String)>,
     character_runs: HashMap<String, CharacterRun>,
     plain_character_run: Option<CharacterRun>,
-    paragraph_runs: Vec<ParagraphRuns>,
-    table_style_names: Vec<String>,
-    table_style_indexes: HashMap<String, usize>,
-    table_styles: Vec<Option<usize>>,
+    paragraph_runs: [ParagraphRuns; 2],
+    table_toggles: HashMap<String, Toggles>,
+    plain_table_toggles: Option<Toggles>,
+    table_styles: Vec<Toggles>,
     paragraph_facts: HashMap<String, ParagraphFacts>,
 }
 
@@ -1021,34 +1022,49 @@ impl<'e> Reader<'_, 'e> {
     }
 
     fn paragraph_run(&mut self, id: Option<&str>, role: &Role) -> RunBase {
-        let table = self.table_styles.last().copied().flatten();
-        let slot =
-            table.map_or(0, |index| index.saturating_add(1)) * 2 + usize::from(conveys_look(role));
-        if self.paragraph_runs.len() <= slot {
-            self.paragraph_runs
-                .resize_with(slot + 1, ParagraphRuns::default);
+        let base = self.plain_paragraph_run(id, role);
+        match self.table_styles.last() {
+            Some(table) => base.in_table(*table),
+            None => base,
         }
+    }
+
+    fn plain_paragraph_run(&mut self, id: Option<&str>, role: &Role) -> RunBase {
+        let styles = self.styles;
+        let slot = usize::from(conveys_look(role));
         let Some(runs) = self.paragraph_runs.get_mut(slot) else {
-            return self.styles.paragraph_run(id, None, role);
+            return styles.paragraph_run(id, role);
         };
-        let cached = match id {
-            Some(id) => runs.by_id.get(id),
-            None => runs.plain.as_ref(),
-        };
-        if let Some(cached) = cached {
-            return *cached;
-        }
-        let table_name = table
-            .and_then(|index| self.table_style_names.get(index))
-            .map(String::as_str);
-        let resolved = self.styles.paragraph_run(id, table_name, role);
         match id {
             Some(id) => {
+                if let Some(cached) = runs.by_id.get(id) {
+                    return *cached;
+                }
+                let resolved = styles.paragraph_run(Some(id), role);
                 runs.by_id.insert(id.to_string(), resolved);
+                resolved
             }
-            None => runs.plain = Some(resolved),
+            None => *runs
+                .plain
+                .get_or_insert_with(|| styles.paragraph_run(None, role)),
         }
-        resolved
+    }
+
+    fn table_toggles_of(&mut self, id: Option<&str>) -> Toggles {
+        let styles = self.styles;
+        match id {
+            Some(id) => {
+                if let Some(cached) = self.table_toggles.get(id) {
+                    return *cached;
+                }
+                let resolved = styles.table_toggles(Some(id));
+                self.table_toggles.insert(id.to_string(), resolved);
+                resolved
+            }
+            None => *self
+                .plain_table_toggles
+                .get_or_insert_with(|| styles.table_toggles(None)),
+        }
     }
 
     fn paragraph_facts(&mut self, id: &str) -> ParagraphFacts {
@@ -1432,21 +1448,12 @@ impl<'e> Reader<'_, 'e> {
             .child(Ns::W, "tblPr")
             .and_then(|properties| properties.child(Ns::W, "tblStyle"))
             .and_then(|style| style.attribute(Ns::W, "val"))
-            .map(|id| self.table_style_index(id.trim()));
-        self.table_styles.push(style);
+            .map(str::trim);
+        let toggles = self.table_toggles_of(style);
+        self.table_styles.push(toggles);
         let rows = self.table_rows(table);
         self.table_styles.pop();
         Table { rows }
-    }
-
-    fn table_style_index(&mut self, id: &str) -> usize {
-        if let Some(index) = self.table_style_indexes.get(id) {
-            return *index;
-        }
-        let index = self.table_style_names.len();
-        self.table_style_names.push(id.to_string());
-        self.table_style_indexes.insert(id.to_string(), index);
-        index
     }
 
     fn table_rows(&mut self, table: Element<'e>) -> Vec<Row> {

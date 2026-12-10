@@ -65,6 +65,8 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A run's formatting is resolved in this order: `docDefaults`, the paragraph style chain of the paragraph's style or the default paragraph style, the character style chain of its `rStyle` or the default character style, then its direct properties, and within one chain the nearest definition wins.
 - The toggles `b`, `i`, `strike`, `caps`, `smallCaps`, and `vanish` combine the table style, the paragraph style, and the character style by exclusive or, so a character style that sets `b` in a bold paragraph style turns bold off, a style value of false toggles nothing, and `docDefaults` and direct properties are absolute.
 - A table style takes part only through its own run properties, without its conditional formats for first rows or banded rows, and the innermost table's style applies to a nested table.
+- A table without a known `tblStyle` takes the default table style, the table style marked `w:default`.
+- The run properties of every style are resolved along its `basedOn` chain once when the styles load, so a document with many styles on deep chains pays for each style once.
 - `vanish` reached through any style level hides the run as a direct `vanish` does, as Word's printed text shows in docx4j's `toggle-w1` probes.
 - A `u`, `highlight`, or `vertAlign` whose `val` is missing or not exactly a value of its enumeration is ignored as if absent, so an inherited value stands, and the enumerations are case-sensitive.
 - A `u` whose `val` is one of the on/off words `true`, `false`, `1`, `0`, `on`, or `off` is `none`, as Word reads it.

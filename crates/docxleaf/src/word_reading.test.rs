@@ -222,3 +222,59 @@ fn double_strike_is_not_a_toggle() {
         + &styled_paragraph("", r#"<w:rStyle w:val="CD"/><w:dstrike w:val="0"/>"#, "off");
     assert_eq!(hiding(&body), "~~\\[both\\]~~\n\n\\[off\\]\n");
 }
+
+#[test]
+fn a_table_without_a_style_takes_the_default_table_style() {
+    let styles = HIDING_STYLES.replace(
+        r#"<w:style w:type="table" w:styleId="TV">"#,
+        r#"<w:style w:type="table" w:default="1" w:styleId="TV">"#,
+    );
+    let body = format!(
+        "<w:tbl><w:tr><w:tc>{}</w:tc></w:tr></w:tbl>",
+        styled_paragraph("", "", "cell")
+    );
+    assert_eq!(
+        markdown_with(&body, &[("styles", &styles)]),
+        "| \\[\\] |\n| --- |\n"
+    );
+}
+
+#[test]
+fn a_nested_table_takes_only_its_own_style() {
+    let body = format!(
+        r#"<w:tbl><w:tblPr><w:tblStyle w:val="TV"/></w:tblPr><w:tr><w:tc>{}<w:tbl><w:tr><w:tc>{}</w:tc></w:tr></w:tbl></w:tc></w:tr></w:tbl>"#,
+        styled_paragraph("", "", "outer"),
+        styled_paragraph("", "", "inner")
+    );
+    assert!(hiding(&body).contains("\\[inner\\]"));
+    assert!(!hiding(&body).contains("outer"));
+}
+
+#[test]
+fn many_deep_table_styles_resolve_once_each() {
+    let base: String = (0..64)
+        .map(|index| {
+            format!(
+                r#"<w:style w:type="table" w:styleId="B{index}"><w:basedOn w:val="B{}"/><w:rPr><w:b/></w:rPr></w:style>"#,
+                index + 1
+            )
+        })
+        .collect();
+    let tables = 4000;
+    let own: String = (0..tables)
+        .map(|index| {
+            format!(
+                r#"<w:style w:type="table" w:styleId="T{index}"><w:basedOn w:val="B0"/></w:style>"#
+            )
+        })
+        .collect();
+    let body: String = (0..tables)
+        .map(|index| {
+            format!(
+                r#"<w:tbl><w:tblPr><w:tblStyle w:val="T{index}"/></w:tblPr><w:tr><w:tc><w:p><w:r><w:t>x</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"#
+            )
+        })
+        .collect();
+    let text = markdown_with(&body, &[("styles", &(base + &own))]);
+    assert_eq!(text.matches("**x**").count(), tables);
+}
