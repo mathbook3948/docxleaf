@@ -104,6 +104,8 @@ Converting the same generated files to Markdown on one machine. The first three 
 | 300-page report, a fresh process | 50 ms | 664 ms, 13 x slower | 3614 ms, 72 x slower | 1816 ms, 36 x slower | 1975 ms, 40 x slower | 6783 ms, 136 x slower |
 | 200 tables, a fresh process | 152 ms | 2067 ms, 14 x slower | 14970 ms, 99 x slower | 4807 ms, 32 x slower | 9792 ms, 65 x slower | 10298 ms, 68 x slower |
 
+Pandoc cannot report its own memory, so a small launcher measures it, and the launcher's own peak of about 12 MiB is a floor under every launcher value.
+
 Speed says nothing about whether the output is right, so the same run also converts one small file per feature, each with a known right answer, and checks every tool's Markdown. 19 features are the ones docxleaf was built for. The other 16 come from what other tools advertise (mainly the mammoth.js README and the pandoc manual) and from the ECMA-376 specification.
 
 | Features passed | docxleaf | mammoth.js | markitdown | pandoc | python-docx | docx2python | docling |
@@ -112,7 +114,7 @@ Speed says nothing about whether the output is right, so the same run also conve
 | 16 from other tools and the specification | 16 | 5 | 6 | 15 | 0 | 1 | 6 |
 | All 35 | 35 | 17 | 17 | 29 | 2 | 10 | 17 |
 
-Small caps, underline, and nested tables pass as inline HTML, and the embedded image passes only with `Options::embed_images(true)`. The python-docx column is a plain-text reader written for the benchmark, not a converter. The feature set was chosen by the docxleaf authors, so read it as a map of what each tool handles, not a ranking.
+Small caps, underline, and nested tables pass as inline HTML, and the embedded image passes only with `Options::embed_images(true)`. The python-docx column is a plain-text reader written for the benchmark, not a converter. docling writes heading level n as level n + 1, so its heading row fails on level alone. The feature set was chosen by the docxleaf authors, so read it as a map of what each tool handles, not a ranking.
 
 The per-feature table, each tool's output, the machine, the versions, and how memory was measured are in [bench/results.md](https://github.com/mathbook3948/docxleaf/blob/main/bench/results.md) and [bench/README.md](https://github.com/mathbook3948/docxleaf/blob/main/bench/README.md). Rerun everything with `python3 bench/run.py`.
 

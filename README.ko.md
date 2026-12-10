@@ -80,9 +80,9 @@ End.
 
 색, 글꼴, 크기, 배치는 일부러 뺍니다. 이미지 파일도 `Options::embed_images(true)`로 요청할 때만 넣습니다. 그러면 그림마다 한 번씩 끝에 `data:` URI로 적고, 쓰인 곳에서는 `![alt][image-1]`처럼 참조합니다. 언어 모델이나 직접 만든 렌더러를 위한 기능이라 GitHub 미리 보기에서는 보이지 않습니다. 무엇을 어떻게 읽는지 전체 목록은 [docs/architecture/reading.md](https://github.com/mathbook3948/docxleaf/blob/main/docs/architecture/reading.md)에 있습니다.
 
-## 믿을 수 없는 파일
+## 출처를 모르는 파일
 
-DOCX 파일은 믿을 수 없는 입력으로 다룹니다. docxleaf는 어떤 파일에도 패닉하지 않고, 일부러 부풀게 만든 파일이라도 걸리는 시간과 결과 크기가 파일 크기에 비례합니다. `Limits`로 압축을 푸는 양, 파싱한 XML이 차지하는 메모리, XML 중첩 깊이를 제한합니다. 한도를 바꾸려면 `Options`에 담아 `to_markdown_with`에 넘기세요. 실패하면 `Error`의 `ErrorKind`가 암호가 걸린 파일인지, 예전 `.doc` 파일인지처럼 이유를 알려 줍니다. `upload` 예제에서 둘 다 볼 수 있고, `--embed-images` 플래그를 주면 `Options::embed_images`가 켜집니다.
+DOCX 파일은 신뢰할 수 없는 입력으로 다룹니다. docxleaf는 어떤 파일에도 패닉하지 않고, 일부러 부풀게 만든 파일이라도 걸리는 시간과 결과 크기가 파일 크기에 비례합니다. `Limits`로 압축을 푸는 양, 파싱한 XML이 차지하는 메모리, XML 중첩 깊이를 제한합니다. 한도를 바꾸려면 `Options`에 담아 `to_markdown_with`에 넘기세요. 실패하면 `Error`의 `ErrorKind`가 암호가 걸린 파일인지, 예전 `.doc` 파일인지처럼 이유를 알려 줍니다. `upload` 예제에서 둘 다 볼 수 있고, `--embed-images` 플래그를 주면 `Options::embed_images`가 켜집니다.
 
 ```sh
 cargo run --example upload -- report.docx
@@ -105,6 +105,8 @@ cargo run --example upload -- report.docx
 | 300쪽 보고서, 새 프로세스 | 50 ms | 664 ms, 13배 느림 | 3614 ms, 72배 느림 | 1816 ms, 36배 느림 | 1975 ms, 40배 느림 | 6783 ms, 136배 느림 |
 | 표 200개, 새 프로세스 | 152 ms | 2067 ms, 14배 느림 | 14970 ms, 99배 느림 | 4807 ms, 32배 느림 | 9792 ms, 65배 느림 | 10298 ms, 68배 느림 |
 
+pandoc은 자기 메모리를 알려 주지 않아서 작은 런처로 쟀습니다. 런처 자체가 약 12 MiB를 쓰므로 런처로 잰 값은 모두 그 이상입니다.
+
 속도만으로는 결과가 맞는지 알 수 없으니, 같은 실행에서 기능마다 정답이 있는 작은 파일을 하나씩 바꿔 도구별 Markdown을 검사합니다. 19개는 docxleaf가 목표로 삼은 기능이고, 나머지 16개는 다른 도구가 내세우는 기능(주로 mammoth.js README와 pandoc 설명서)과 ECMA-376 명세에서 가져왔습니다.
 
 | 통과한 기능 | docxleaf | mammoth.js | markitdown | pandoc | python-docx | docx2python | docling |
@@ -113,7 +115,7 @@ cargo run --example upload -- report.docx
 | 다른 도구와 명세에서 가져온 16개 | 16 | 5 | 6 | 15 | 0 | 1 | 6 |
 | 전체 35개 | 35 | 17 | 17 | 29 | 2 | 10 | 17 |
 
-작은 대문자, 밑줄, 표 안의 표는 인라인 HTML로 통과하고, 내장 이미지는 `Options::embed_images(true)`를 켰을 때만 통과합니다. python-docx 열은 변환기가 아니라 이 벤치마크용으로 만든 단순 텍스트 리더입니다. 기능 목록은 docxleaf 쪽에서 골랐으니 순위가 아니라 도구마다 무엇을 다루는지 보여 주는 지도로 읽어 주세요.
+작은 대문자, 밑줄, 표 안의 표는 인라인 HTML로 통과하고, 내장 이미지는 `Options::embed_images(true)`를 켰을 때만 통과합니다. python-docx 열은 변환기가 아니라 이 벤치마크용으로 만든 단순 텍스트 리더입니다. docling은 n단계 제목을 n+1단계로 써서, 제목 행은 단계 때문에만 실패합니다. 기능 목록은 docxleaf 쪽에서 골랐으니 순위가 아니라 어떤 도구가 무엇을 다루는지 보는 참고 자료로 봐 주세요.
 
 기능별 표, 도구마다 내놓은 결과, 측정한 컴퓨터, 버전, 메모리 측정 방법은 [bench/results.md](https://github.com/mathbook3948/docxleaf/blob/main/bench/results.md)와 [bench/README.md](https://github.com/mathbook3948/docxleaf/blob/main/bench/README.md)에 있습니다. `python3 bench/run.py`로 전부 다시 돌릴 수 있습니다.
 
