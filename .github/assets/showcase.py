@@ -12,7 +12,7 @@ It writes, next to itself:
 - showcase.md, the unedited output of the `to_markdown` example for that file.
   `mise run check` fails when it differs from what docxleaf gives now.
 - showcase-light.png and showcase-dark.png, the first page as LibreOffice
-  prints it beside that Markdown as GitHub renders it, in each theme.
+  prints it beside that Markdown in GitHub's style, in each theme.
 
 The pictures need LibreOffice (`soffice`), `pdftoppm` from Poppler, `convert`
 from ImageMagick, and a Chromium or Chrome binary, taken from $CHROME or else
@@ -20,17 +20,19 @@ from ImageMagick, and a Chromium or Chrome binary, taken from $CHROME or else
 """
 
 import base64
+import datetime
 import html
 import os
 import pathlib
 import subprocess
 import tempfile
+import zipfile
 
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.shared import RGBColor
+from docx.shared import Inches, RGBColor
 from markdown_it import MarkdownIt
 
 ASSETS = pathlib.Path(__file__).resolve().parent
@@ -69,6 +71,10 @@ def hyperlink(paragraph, text, url):
 
 def write_docx():
     document = Document()
+    # A narrow page, so the text reads at the size of the column it is shown in.
+    section = document.sections[0]
+    section.page_width = Inches(5.5)
+    section.left_margin = section.right_margin = Inches(0.6)
     document.add_heading("Team Offsite Plan", level=1)
 
     intro = document.add_paragraph("We meet in ")
@@ -111,7 +117,20 @@ def write_docx():
 
     document.add_paragraph("Bring a laptop and a warm jacket.", style="Quote")
 
+    # Fixed dates, in the document and on every zip entry, keep the file the
+    # same from one run to the next.
+    fixed = datetime.datetime(2026, 1, 1)
+    document.core_properties.created = fixed
+    document.core_properties.modified = fixed
+    document.core_properties.last_modified_by = ""
     document.save(DOCX)
+    with zipfile.ZipFile(DOCX) as saved:
+        parts = [(entry.filename, saved.read(entry)) for entry in saved.infolist()]
+    with zipfile.ZipFile(DOCX, "w") as package:
+        for name, data in parts:
+            entry = zipfile.ZipInfo(name, date_time=fixed.timetuple()[:6])
+            entry.compress_type = zipfile.ZIP_DEFLATED
+            package.writestr(entry, data)
 
 
 THEMES = {
@@ -217,7 +236,7 @@ def render(folder, theme, page, markdown):
         capture_output=True,
     )
     target = ASSETS / f"showcase-{theme}.png"
-    subprocess.run(["convert", str(shot), "-trim", "+repage", str(target)], check=True)
+    subprocess.run(["convert", str(shot), "-trim", "+repage", "-strip", str(target)], check=True)
 
 
 def main():

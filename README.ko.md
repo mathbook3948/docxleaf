@@ -11,7 +11,7 @@ DOCX 파일을 Markdown으로 변환하는 순수 Rust 라이브러리입니다.
 
 검색 인덱스나 언어 모델용 도구처럼, 워드 문서의 내용과 구조를 알아야 하는 프로그램을 위해 만들었습니다. `.docx`를 GitHub 표와 각주를 쓰는 CommonMark로 바꾸고, 워드에서 보이는 구조를 그대로 살립니다. 문서를 렌더링하거나 편집하지는 않습니다. 함수 하나만 호출하면 되고, 의존성은 작은 크레이트 두 개(`quick-xml`, `miniz_oxide`)뿐이며, unsafe 코드가 없습니다.
 
-아래는 예시 문서와, docxleaf가 변환한 Markdown을 손대지 않고 GitHub에서 렌더링한 모습입니다. 문서와 Markdown, 이를 만드는 스크립트는 [.github/assets](https://github.com/mathbook3948/docxleaf/tree/main/.github/assets)에 있습니다.
+아래는 예시 문서와, docxleaf가 변환한 Markdown을 손대지 않고 GitHub 스타일로 렌더링한 모습입니다. 문서와 Markdown, 이를 만드는 스크립트는 [.github/assets](https://github.com/mathbook3948/docxleaf/tree/main/.github/assets)에 있습니다.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mathbook3948/docxleaf/main/.github/assets/showcase-dark.png">
