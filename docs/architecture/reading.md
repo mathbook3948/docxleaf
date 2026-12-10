@@ -93,9 +93,9 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - An embedded OLE object whose `ProgID` starts with `Equation.`, as MathType and Equation Editor 3.0 save them, is read from the MTEF data in its `Equation Native` stream into inline LaTeX in place of its picture.
 - Only the parts of equation objects are opened, so other embedded objects cost nothing beyond their picture.
 - An equation object keeps its picture when its data cannot be read whole, when it holds a character with no Unicode meaning, such as a private-use glyph, or when its part already showed once, so a part named many times cannot multiply the output.
-- A picture anywhere in the document whose image part is the picture of a read equation object, as producers leave when an equation is copied as a picture, reads as that equation, and the first object that names the image decides which equation it is.
-- An equation shows again, through its picture or a repeat of its object, only when its LaTeX is at most 256 bytes, so every repeat costs bounded output for the bytes that name it.
-- Inline equations side by side join into one `$...$` with a space between them, since `$a$$b$` reads as a display delimiter in some Markdown dialects.
+- A picture anywhere in the document whose image part is the picture of a read equation object, as producers leave when an equation is copied as a picture, reads as that equation, unless objects of different equations share the image, which keeps it a picture.
+- An equation shows again, through its picture or a repeat of its object, only when its LaTeX is at most 256 bytes and fits the budget that bound values share, four times the bytes read plus 1 MiB, so repeats in a repeating section cannot multiply the output.
+- Inline equations side by side are written with a space between them, since `$a$$b$` reads as a display delimiter in some Markdown dialects, and joining them would read as one product.
 - An equation's slots, templates, embellishments, and nesting each turn into a bounded amount of LaTeX, and its nesting stops at `max_depth`.
 - A compound file chain that loops or runs outside the file reads as no stream, so a damaged object keeps its picture.
 - A compound file stream's size is the low 32 bits of its directory entry, since version 3 files may leave garbage in the high bits.
@@ -219,7 +219,7 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A rebuilt section charges the number of items times the size of its first item, counted in nodes and text bytes, to the same allowance as bound values, and a section past what is left keeps its stored items.
 - The data stores are read only when some part has a `dataBinding`, so other documents pay nothing for them.
 - All stores share one path index, so a binding costs the same whatever the number of stores, and the stores count against `max_tree_bytes`.
-- The values bindings show add up to at most four times the bytes read from the package plus 1 MiB, and a control past that shows its stored content, so output stays linear in the input when many controls show one large value.
+- The values bindings show, the repeated sections they expand, and the equations that pictures show add up to at most four times the bytes read from the package plus 1 MiB, and a control past that shows its stored content and a picture past it stays a picture, so output stays linear in the input when many controls show one large value.
 - Several `txbxContent` in one VML text box read last to first, and several in one `wps:txbx` read only the last.
 - The order of `txbxContent` applies only to siblings under one parent, so shapes in a group read in document order.
 - An `altChunk` in the main document reads its HTML, XHTML, MHT, plain-text, RTF, DOCX, or Flat OPC part in place, as Word imports it when it opens the file, and a chunk of any other type is skipped.

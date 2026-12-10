@@ -151,10 +151,15 @@ fn read_as(package: &mut Package<'_>, mode: Mode) -> Result<Document, Error> {
     } else {
         None
     };
+    let shown_bytes_left = package
+        .bytes_read()
+        .saturating_mul(SHOWN_PER_INPUT_BYTE)
+        .saturating_add(SHOWN_FLOOR);
     let mut reader = Reader {
         part: &document,
         chunks,
         binding,
+        shown_bytes_left,
         graphics: &graphics,
         rendered_graphics: HashSet::new(),
         equations,
@@ -284,7 +289,10 @@ fn load_equations<'p>(
                     ..
                 } = preview
                 {
-                    previews.entry(image).or_insert_with(|| latex.clone());
+                    let preview = previews.entry(image).or_insert_with(|| Some(latex.clone()));
+                    if preview.as_ref() != Some(latex) {
+                        *preview = None;
+                    }
                 }
             }
         }
@@ -294,7 +302,10 @@ fn load_equations<'p>(
             .into_iter()
             .filter_map(|(name, latex)| Some((name, latex?)))
             .collect(),
-        previews,
+        previews: previews
+            .into_iter()
+            .filter_map(|(image, latex)| Some((image, latex?)))
+            .collect(),
     }
 }
 
@@ -365,7 +376,6 @@ struct Binding {
     stores: Stores,
     bound: Option<Option<Vec<String>>>,
     repeating: usize,
-    shown_bytes_left: u64,
     language: Option<String>,
 }
 
@@ -406,10 +416,6 @@ fn load_binding(
         stores,
         bound: None,
         repeating: 0,
-        shown_bytes_left: package
-            .bytes_read()
-            .saturating_mul(SHOWN_PER_INPUT_BYTE)
-            .saturating_add(SHOWN_FLOOR),
         language: language.map(str::to_string),
     })))
 }
@@ -815,6 +821,7 @@ struct Reader<'r, 'e> {
     part: &'e Part,
     chunks: Chunks<'e>,
     binding: Option<Box<Binding>>,
+    shown_bytes_left: u64,
     graphics: &'e HashMap<String, Part>,
     rendered_graphics: HashSet<String>,
     equations: Equations,
@@ -1485,7 +1492,7 @@ impl<'e> Reader<'_, 'e> {
             }
             return None;
         };
-        if let Some(repeat) = expand(binding, sdt) {
+        if let Some(repeat) = expand(binding, &mut self.shown_bytes_left, sdt) {
             for index in 0..repeat.count {
                 let binding = self.binding.as_deref_mut()?;
                 let Some(item) = binding.stores.item(&repeat.items, index) else {
@@ -1505,7 +1512,7 @@ impl<'e> Reader<'_, 'e> {
         let repeats = usize::from(repeats(sdt));
         binding.repeating += repeats;
         let scope = if shows_text {
-            bind(binding, sdt)
+            bind(binding, &mut self.shown_bytes_left, sdt)
         } else {
             Scope::Unbound
         };
@@ -1840,7 +1847,7 @@ impl<'e> Reader<'_, 'e> {
         self.equations.objects.remove(&name)
     }
 
-    fn preview_equation(&self, image: Inline) -> Inline {
+    fn preview_equation(&mut self, image: Inline) -> Inline {
         let latex = match &image {
             Inline::Image {
                 target: Some(ImageTarget::Part(name)),
@@ -1848,10 +1855,18 @@ impl<'e> Reader<'_, 'e> {
             } => self.equations.previews.get(name),
             _ => None,
         };
-        latex.map_or(image, |latex| Inline::Math {
+        let Some(latex) = latex else {
+            return image;
+        };
+        let bytes = u64::try_from(latex.len()).unwrap_or(u64::MAX);
+        let Some(left) = self.shown_bytes_left.checked_sub(bytes) else {
+            return image;
+        };
+        self.shown_bytes_left = left;
+        Inline::Math {
             latex: latex.clone(),
             display: false,
-        })
+        }
     }
 
     fn graphic_blocks(&mut self, drawing: Element<'e>) -> Vec<Block> {
@@ -2307,7 +2322,7 @@ fn table_anchors(table: Element<'_>) -> Vec<Inline> {
     anchors
 }
 
-fn bind(binding: &mut Binding, sdt: Element<'_>) -> Scope {
+fn bind(binding: &mut Binding, shown_bytes_left: &mut u64, sdt: Element<'_>) -> Scope {
     if binding.repeating > 0 {
         return Scope::Unbound;
     }
@@ -2316,10 +2331,10 @@ fn bind(binding: &mut Binding, sdt: Element<'_>) -> Scope {
         return Scope::Unbound;
     };
     let bytes = u64::try_from(shown.len()).unwrap_or(u64::MAX);
-    let Some(left) = binding.shown_bytes_left.checked_sub(bytes) else {
+    let Some(left) = shown_bytes_left.checked_sub(bytes) else {
         return Scope::Unbound;
     };
-    binding.shown_bytes_left = left;
+    *shown_bytes_left = left;
     let lines = binding::displayed(&shown, multiline);
     Scope::Bound {
         outer: binding.bound.replace(Some(lines)),
@@ -2441,7 +2456,11 @@ struct Repeat<'e> {
     template: Element<'e>,
 }
 
-fn expand<'e>(binding: &mut Binding, sdt: Element<'e>) -> Option<Repeat<'e>> {
+fn expand<'e>(
+    binding: &mut Binding,
+    shown_bytes_left: &mut u64,
+    sdt: Element<'e>,
+) -> Option<Repeat<'e>> {
     if binding.repeating > 0 {
         return None;
     }
@@ -2467,7 +2486,7 @@ fn expand<'e>(binding: &mut Binding, sdt: Element<'e>) -> Option<Repeat<'e>> {
                 })
         })?;
     let cost = u64::from(count).saturating_mul(weight(template));
-    binding.shown_bytes_left = binding.shown_bytes_left.checked_sub(cost)?;
+    *shown_bytes_left = shown_bytes_left.checked_sub(cost)?;
     Some(Repeat {
         items,
         count,

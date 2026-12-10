@@ -1326,14 +1326,10 @@ fn flatten<'t>(
                     pieces.push(Piece::Display(latex.clone()));
                 } else {
                     let atom = math_atom(latex, context.mode == Mode::Cell);
-                    match pieces.last_mut() {
-                        Some(Piece::Math(previous)) => {
-                            previous.pop();
-                            previous.push(' ');
-                            previous.push_str(&atom[1..]);
-                        }
-                        _ => pieces.push(Piece::Math(atom)),
+                    if matches!(pieces.last(), Some(Piece::Math(_))) {
+                        push_text(" ", TextStyle::default(), pieces);
                     }
+                    pieces.push(Piece::Math(atom));
                 }
             }
             Inline::Image { alt, target } => {
