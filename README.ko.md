@@ -25,7 +25,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 Rust 1.100 이상이 필요합니다. 저장소를 클론했다면 `cargo run --example to_markdown -- report.docx`로 파일 하나를 바로 변환해 볼 수 있습니다.
 
-## 변환 결과
+## 지원하는 것
 
 헤더, 메모, 인용문, 중첩된 번호 목록, 병합된 셀이 있는 두 페이지짜리 검토용 초안은 이렇게 변환됩니다.
 
@@ -70,7 +70,7 @@ End.
 ```
 
 
-- **텍스트와 구조:** 제목과 문서 제목, 문단, 굵게, 기울임, 취소선, 밑줄(`<u>`), 형광펜(`<mark>`), 위 첨자와 아래 첨자, 인용문, 그리고 스타일이나 고정폭 폰트로 판단한 코드 블록과 인라인 코드.
+- **텍스트와 구조:** 제목과 문서 제목, 문단, 굵게, 기울임, 취소선, 밑줄(`<u>`), 형광펜(`<mark>`), 위첨자와 아래첨자, 인용문, 그리고 스타일이나 고정폭 폰트로 판단한 코드 블록과 인라인 코드.
 - **목록:** 워드가 계산한 `iii)`, `2.1` 같은 번호를 그대로 쓰는 글머리 기호 목록과 번호 목록. 수준과 들여쓰기에 따라 중첩합니다.
 - **표:** GitHub 표로 변환합니다. 병합된 셀은 한 번만 나오고(짧은 행 제목은 병합된 행마다 반복), 셀 안의 목록은 인라인 `<ul>`, `<ol>`로, 표 안의 표는 `colspan`, `rowspan`을 쓴 인라인 HTML로 바꿉니다.
 - **링크와 주석:** 하이퍼링크, `<a id>` 앵커를 붙인 책갈피 링크(목차 링크도 그대로 동작), 각주, 미주, 그리고 본문 옆 각주로 옮긴 메모.
@@ -88,7 +88,7 @@ DOCX 파일은 신뢰할 수 없는 입력으로 다룹니다. docxleaf는 어�
 cargo run --example upload -- report.docx
 ```
 
-모든 변경은 mammoth.js, python-docx, docx2python, Apache POI, docx4j, markitdown의 테스트 파일과 기대 결과로 검사합니다. 또한 CI가 리더 코드가 바뀔 때마다, 그리고 매주 한 번 이 프로젝트들의 DOCX 파일 1675개를 모두 읽어 패닉이나 시간 초과가 없는지 확인합니다. 자세한 내용은 [tests/corpus](https://github.com/mathbook3948/docxleaf/tree/main/crates/docxleaf/tests/corpus)를 참고하세요.
+모든 변경은 mammoth.js, python-docx, docx2python, Apache POI, docx4j, markitdown의 테스트 파일과 기대 결과로 검사합니다. 또한 리더 코드가 바뀔 때마다, 그리고 매주 한 번 CI가 이 프로젝트들의 DOCX 파일 1675개를 모두 읽어 패닉이나 시간 초과가 없는지 확인합니다. 자세한 내용은 [tests/corpus](https://github.com/mathbook3948/docxleaf/tree/main/crates/docxleaf/tests/corpus)를 참고하세요.
 
 아직 초기 개발 단계라 1.0 전까지는 API가 바뀔 수 있습니다.
 
@@ -115,7 +115,7 @@ pandoc은 스스로 메모리 사용량을 알려 주지 않아서 작은 런처
 | 다른 도구와 명세에서 가져온 16개 | 16 | 5 | 6 | 15 | 0 | 1 | 6 |
 | 전체 35개 | 35 | 17 | 17 | 29 | 2 | 10 | 17 |
 
-작은 대문자, 밑줄, 표 안의 표는 인라인 HTML로 통과하고, 이미지 포함은 `Options::embed_images(true)`를 켰을 때만 통과합니다. python-docx 열은 변환기가 아니라 이 벤치마크를 위해 만든 단순 텍스트 추출기입니다. docling은 n단계 제목을 n+1단계로 출력해서 제목 항목은 수준이 달라서만 실패합니다. 기능 목록은 docxleaf 쪽에서 골랐으므로 순위표가 아니라 도구별로 무엇을 지원하는지 비교하는 참고 자료로 봐 주세요.
+작은 대문자, 밑줄, 표 안의 표는 인라인 HTML로 통과하고, 이미지 포함은 `Options::embed_images(true)`를 켰을 때만 통과합니다. python-docx 열은 변환기가 아니라 이 벤치마크를 위해 만든 단순 텍스트 추출기입니다. docling은 n단계 제목을 n+1단계로 출력해서 제목 항목은 수준 차이 하나 때문에 실패합니다. 기능 목록은 docxleaf 쪽에서 골랐으므로 순위표가 아니라 도구별로 무엇을 지원하는지 비교하는 참고 자료로 봐 주세요.
 
 기능별 결과, 도구마다의 출력, 측정 환경, 버전, 메모리 측정 방법은 [bench/results.md](https://github.com/mathbook3948/docxleaf/blob/main/bench/results.md)와 [bench/README.md](https://github.com/mathbook3948/docxleaf/blob/main/bench/README.md)에 있습니다. `python3 bench/run.py`로 전체를 다시 실행할 수 있습니다.
 
