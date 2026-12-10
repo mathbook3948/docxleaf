@@ -45,6 +45,7 @@ use crate::numbering::left_indent;
 use crate::package::Package;
 use crate::package::Part;
 use crate::package::PartKind;
+use crate::rtf;
 use crate::styles::CharacterRun;
 use crate::styles::NumberingRef;
 use crate::styles::ParagraphFacts;
@@ -342,6 +343,13 @@ fn load_chunks<'e>(package: &mut Package<'_>, document: &'e Part) -> Result<Chun
                     blocks: document.blocks,
                     notes: document.notes,
                 },
+                None if rtf::is_rtf(&bytes) => {
+                    let read = rtf::read(&bytes, package.limits());
+                    Chunk {
+                        blocks: read.blocks,
+                        notes: read.notes,
+                    }
+                }
                 None => Chunk {
                     blocks: html::read_chunk(&bytes, &content_type, package.limits()),
                     notes: Vec::new(),

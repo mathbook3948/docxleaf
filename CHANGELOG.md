@@ -6,6 +6,7 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ### Added
 
+- RTF imported with `w:altChunk` now shows in place, with its headings, lists, tables, links, footnotes, text formatting, and text in any single-byte code page. Before, an RTF chunk read as nothing.
 - Word 2013 repeating sections bound to custom XML now show one copy of their item for each element in the data, with each copy's bound controls reading that element, as Word does when it opens the file. This covers sections of paragraphs, runs, and table rows, and sections nested in each other. Before, the items saved in the file showed with their saved text.
 - Content controls bound to custom XML or document properties now show the bound value, as Word does when it opens the file, instead of the text saved inside the control. This covers plain-text, drop-down, and combo-box controls, with multi-line values and stores that a file names wrongly.
 - Bound date, check box, rich-text, and untyped content controls now show their bound value as Word does: a date in the control's date picture, a check box as its checked or unchecked glyph, and rich text as plain text.

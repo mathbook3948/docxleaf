@@ -176,8 +176,22 @@ fn a_base64_mht_part_decodes() {
 #[test]
 fn an_unknown_chunk_type_is_skipped() {
     let body = p("before") + &chunk_body("chunk0") + &p("after");
-    let text = with_chunks(&body, &[("chunk.rtf", "application/rtf", b"{\\rtf1 hi}")]);
+    let text = with_chunks(
+        &body,
+        &[("chunk.bin", "application/octet-stream", b"\x00hi")],
+    );
     assert_eq!(text, "before\n\nafter\n");
+}
+
+#[test]
+fn an_rtf_chunk_renders_in_place_with_its_notes() {
+    let body = p("before") + &chunk_body("chunk0") + &p("after");
+    let rtf = br"{\rtf1{\stylesheet{\s1 heading 1;}}\pard\s1 Title\par\pard Text{\footnote\pard Note.}\par}";
+    let text = with_chunks(&body, &[("chunk.rtf", "text/plain", rtf)]);
+    assert_eq!(
+        text,
+        "before\n\n# Title\n\nText[^1]\n\nafter\n\n[^1]: Note.\n"
+    );
 }
 
 #[test]

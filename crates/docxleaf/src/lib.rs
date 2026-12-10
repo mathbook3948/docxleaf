@@ -33,6 +33,7 @@ mod numbering;
 mod options;
 mod package;
 mod pictures;
+mod rtf;
 mod styles;
 mod symbols;
 mod xml;
