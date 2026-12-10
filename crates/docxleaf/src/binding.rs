@@ -50,6 +50,15 @@ pub(crate) struct Stores {
     values: String,
     by_id: HashMap<String, u32>,
     count: u32,
+    moved: HashMap<u32, u32>,
+    siblings: HashMap<(u32, u32, u32), u32>,
+}
+
+pub(crate) struct Items {
+    parent: u32,
+    name: u32,
+    store: u32,
+    first: u32,
 }
 
 impl Default for Stores {
@@ -65,6 +74,8 @@ impl Default for Stores {
             values: String::new(),
             by_id: HashMap::new(),
             count: 0,
+            moved: HashMap::new(),
+            siblings: HashMap::new(),
         }
     }
 }
@@ -126,27 +137,97 @@ impl Stores {
     ) -> Option<&str> {
         let prefixes = Prefixes::parse(prefixes);
         let path = Path::parse(xpath, &prefixes)?;
-        let mut at = 0;
-        for step in &path.steps {
-            let name = self.name(step.uri, step.local)?;
-            at = *self.paths.get(&(at, name, step.position))?;
-        }
+        let mut at = self.walk(&path.steps)?;
         if let End::Attribute(uri, local) = path.end {
             let name = self.name(uri, local)?;
             at = *self.paths.get(&(at, name, ATTRIBUTE))?;
         }
-        let store = store_id.and_then(|id| self.by_id.get(&id.trim().to_ascii_uppercase()));
-        let (first_store, first_span) = *self.first.get(at as usize)?;
-        let span = match store {
-            Some(store) if *store != first_store => *self.others.get(&(at, *store))?,
-            _ => first_span,
-        };
+        let store = self.store_of(at, store_id)?;
+        let span = self.span_in(at, store)?;
         let span = self.spans.get(span as usize)?;
         let buffer = match path.end {
             End::Text => &self.text,
             End::Attribute(..) => &self.values,
         };
         buffer.get(span.start as usize..span.end as usize)
+    }
+
+    pub(crate) fn items(
+        &self,
+        store_id: Option<&str>,
+        prefixes: &str,
+        xpath: &str,
+    ) -> Option<Items> {
+        let prefixes = Prefixes::parse(prefixes);
+        let path = Path::parse(xpath, &prefixes)?;
+        if !matches!(path.end, End::Text) {
+            return None;
+        }
+        let (last, parents) = path.steps.split_last()?;
+        let parent = self.walk(parents)?;
+        let name = self.name(last.uri, last.local)?;
+        let first = *self.paths.get(&(parent, name, 0))?;
+        let store = self.store_of(first, store_id)?;
+        Some(Items {
+            parent,
+            name,
+            store,
+            first,
+        })
+    }
+
+    pub(crate) fn count(&self, items: &Items) -> u32 {
+        self.siblings
+            .get(&(items.parent, items.name, items.store))
+            .copied()
+            .unwrap_or(0)
+    }
+
+    pub(crate) fn item(&self, items: &Items, index: u32) -> Option<u32> {
+        #[cfg(test)]
+        worked(1);
+        let at = *self.paths.get(&(items.parent, items.name, index))?;
+        self.span_in(at, items.store).map(|_| at)
+    }
+
+    pub(crate) fn enter(&mut self, items: &Items, item: u32) -> Option<u32> {
+        self.moved.insert(items.first, item)
+    }
+
+    pub(crate) fn leave(&mut self, items: &Items, outer: Option<u32>) {
+        match outer {
+            Some(item) => self.moved.insert(items.first, item),
+            None => self.moved.remove(&items.first),
+        };
+    }
+
+    fn walk(&self, steps: &[Step<'_>]) -> Option<u32> {
+        let mut at = 0;
+        for step in steps {
+            let name = self.name(step.uri, step.local)?;
+            at = *self.paths.get(&(at, name, step.position))?;
+            if let Some(moved) = self.moved.get(&at) {
+                at = *moved;
+            }
+        }
+        Some(at)
+    }
+
+    fn store_of(&self, at: u32, store_id: Option<&str>) -> Option<u32> {
+        let named = store_id.and_then(|id| self.by_id.get(&id.trim().to_ascii_uppercase()));
+        match named {
+            Some(store) => Some(*store),
+            None => self.first.get(at as usize).map(|first| first.0),
+        }
+    }
+
+    fn span_in(&self, at: u32, store: u32) -> Option<u32> {
+        let (first_store, first_span) = *self.first.get(at as usize)?;
+        if first_store == store {
+            Some(first_span)
+        } else {
+            self.others.get(&(at, store)).copied()
+        }
     }
 
     fn name(&self, uri: &str, local: &str) -> Option<u32> {
@@ -308,6 +389,11 @@ impl Stores {
             };
             let path = self.path(parent, element.name, element.position, store, element.span);
             path_of.push(path);
+            let siblings = self
+                .siblings
+                .entry((parent, element.name, store))
+                .or_default();
+            *siblings = (*siblings).max(element.position.saturating_add(1));
         }
         for attribute in &parsed.attributes {
             let parent = path_of.get(attribute.parent as usize).copied().unwrap_or(0);
@@ -465,6 +551,21 @@ pub(crate) fn displayed(value: &str, multiline: bool) -> Vec<String> {
                 .collect()
         })
         .collect()
+}
+
+#[cfg(test)]
+thread_local! {
+    static WORK: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn worked(steps: u64) {
+    WORK.with(|work| work.set(work.get().saturating_add(steps)));
+}
+
+#[cfg(test)]
+pub(crate) fn work() -> u64 {
+    WORK.with(std::cell::Cell::get)
 }
 
 #[cfg(test)]
