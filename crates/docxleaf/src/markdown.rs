@@ -894,7 +894,7 @@ struct Grid {
 
 impl Grid {
     fn of(table: &Table) -> Self {
-        let (placements, contents) = placements(table);
+        let (placements, mut contents) = placements(table);
         let mut starts: Vec<usize> = placements
             .iter()
             .filter(|placement| placement.origin)
@@ -910,7 +910,7 @@ impl Grid {
         };
         let mut rows: Vec<Vec<String>> = vec![Vec::new(); table.rows.len()];
         for placement in &placements {
-            let Some(content) = contents.get(placement.content) else {
+            let Some(content) = contents.get_mut(placement.content) else {
                 continue;
             };
             if content.text.is_empty() || !(placement.origin || content.label) {
@@ -926,8 +926,12 @@ impl Grid {
             if let Some(slot) = slots.get_mut(index) {
                 if !slot.is_empty() {
                     slot.push_str("<br>");
+                    slot.push_str(&content.text);
+                } else if content.label {
+                    slot.push_str(&content.text);
+                } else {
+                    *slot = mem::take(&mut content.text);
                 }
-                slot.push_str(&content.text);
             }
         }
         Self {
@@ -1039,10 +1043,14 @@ fn cell_text(cell: &Cell) -> String {
             out.push_str(&mem::take(&mut list).finish());
             after_list = true;
         }
-        if !out.is_empty() && !after_list {
-            out.push_str("<br>");
+        if out.is_empty() {
+            out = part;
+        } else {
+            if !after_list {
+                out.push_str("<br>");
+            }
+            out.push_str(&part);
         }
-        out.push_str(&part);
         after_list = false;
     }
     if !list.is_empty() {

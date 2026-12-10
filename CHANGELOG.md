@@ -7,6 +7,7 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 ### Changed
 
 - XML parts read with about 6 percent fewer instructions on large documents, because the attributes of an element are scanned once instead of twice. Namespace declarations are now looked up only on elements that carry one.
+- Paragraphs and table cells are built and rendered with fewer string copies. Run text is copied once instead of twice, a paragraph with no page break keeps its inline list as is, and a cell's text moves into the table instead of being copied. Large table documents run about 2 percent fewer instructions.
 
 ### Fixed
 
