@@ -97,6 +97,10 @@ impl<'a> Archive<'a> {
         self.entries.get(position)
     }
 
+    pub(crate) fn produced(&self) -> u64 {
+        self.produced
+    }
+
     pub(crate) fn read(&mut self, name: &str) -> Result<Option<Vec<u8>>, Error> {
         let Some(entry) = self.find(name) else {
             return Ok(None);

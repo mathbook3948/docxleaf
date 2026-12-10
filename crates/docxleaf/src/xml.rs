@@ -199,7 +199,7 @@ impl TreeBudget {
         }
     }
 
-    fn charge(&mut self, bytes: usize) -> Result<(), Error> {
+    pub(crate) fn charge(&mut self, bytes: usize) -> Result<(), Error> {
         let bytes = u64::try_from(bytes).unwrap_or(u64::MAX);
         self.remaining = self.remaining.checked_sub(bytes).ok_or_else(|| {
             Error::new(
@@ -256,7 +256,7 @@ impl Open {
     }
 }
 
-fn index_of(length: usize) -> Result<u32, Error> {
+pub(crate) fn index_of(length: usize) -> Result<u32, Error> {
     u32::try_from(length)
         .ok()
         .filter(|index| *index != NONE)
@@ -362,6 +362,25 @@ impl Tree {
         self.name_text
             .get(start..start.saturating_add(len as usize))
             .unwrap_or_default()
+    }
+
+    pub(crate) fn has_name(&self, name: &str) -> bool {
+        let mut candidate = self
+            .name_ids
+            .get(&self.name_seed.hash(name))
+            .copied()
+            .unwrap_or(NONE);
+        while candidate != NONE {
+            if self.name_of(candidate) == name {
+                return true;
+            }
+            candidate = self
+                .name_next
+                .get(candidate as usize)
+                .copied()
+                .unwrap_or(NONE);
+        }
+        false
     }
 
     fn intern(&mut self, name: &str, budget: &mut TreeBudget) -> Result<u32, Error> {
@@ -913,7 +932,7 @@ fn requires_understood(resolver: &NamespaceResolver, requires: &str) -> bool {
     any
 }
 
-fn decode(bytes: &[u8]) -> Result<Cow<'_, str>, Error> {
+pub(crate) fn decode(bytes: &[u8]) -> Result<Cow<'_, str>, Error> {
     if let Some(rest) = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
         return utf8(rest);
     }

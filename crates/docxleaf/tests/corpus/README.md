@@ -79,6 +79,7 @@ After a change to the output, write the `.md` again with `cargo run --example to
 | `poi/clusterfuzz-testcase-minimized-POIXWPFFuzzer-6733884933668864.docx` | `test-data/document/clusterfuzz-testcase-minimized-POIXWPFFuzzer-6733884933668864.docx` |
 | `poi/crash-517626e815e0afa9decd0ebb6d1dee63fb9907dd.docx` | `test-data/document/crash-517626e815e0afa9decd0ebb6d1dee63fb9907dd.docx` |
 | `docx4j/2010-mcAlternateContent-MDP.docx` | `docx4j-core-tests/src/test/resources/2010/2010-mcAlternateContent-MDP.docx` |
+| `docx4j/bind-props.docx` | `docx4j-core-tests/src/test/resources/text-extraction/bind-props.docx` |
 | `docx4j/br-5-hyperlink.docx` | `docx4j-core-tests/src/test/resources/br-placement/br-5-hyperlink.docx` |
 | `docx4j/br-6-cell.docx` | `docx4j-core-tests/src/test/resources/br-placement/br-6-cell.docx` |
 | `docx4j/comment-cards.docx` | `docx4j-core-tests/src/test/resources/revisions/cr068/comment-cards.docx` |
@@ -86,5 +87,7 @@ After a change to the output, write the `.md` again with `cargo run --example to
 | `docx4j/extraction-probe-html.docx` | `docx4j-core-tests/src/test/resources/text-extraction/phase0/extraction-probe-html.docx` |
 | `docx4j/mc-txbx-block.docx` | `docx4j-core-tests/src/test/resources/mc-fun/mc-txbx-block.docx` |
 | `docx4j/revisions-base.docx` | `docx4j-core-tests/src/test/resources/revisions/editor/revisions/revisions-base.docx` |
+| `docx4j/store-not-read-intact.docx` | `docx4j-core-tests/src/test/resources/text-extraction/broken-part/store-not-read-intact.docx` |
+| `docx4j/text-control-multiline.docx` | `docx4j-core-tests/src/test/resources/OpenDoPE/text-control-multiline.docx` |
 | `docx4j/tg1-styles.docx` | `docx4j-core-tests/src/test/resources/styles/toggle-w1/tg1-styles.docx` |
 | `docx4j/tg2-defaults.docx` | `docx4j-core-tests/src/test/resources/styles/toggle-w1/tg2-defaults.docx` |

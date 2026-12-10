@@ -16,6 +16,12 @@ const PACKAGE_RELATIONSHIPS: &str = "_rels/.rels";
 const CONTENT_TYPES: &str = "[Content_Types].xml";
 
 const ALT_CHUNK: &str = "aFChunk";
+const CORE_PROPERTIES: &str = "core-properties";
+const EXTENDED_PROPERTIES: &str = "extended-properties";
+const CUSTOM_XML: &str = "customXml";
+const CUSTOM_XML_PROPERTIES: &str = "customXmlProps";
+const CORE_PROPERTIES_STORE: &str = "{6C3C8BC8-F283-45AE-878A-BAB7291924A1}";
+const EXTENDED_PROPERTIES_STORE: &str = "{6668398D-A668-4E3E-A5EB-62B293D839F1}";
 
 #[derive(Debug)]
 pub(crate) struct Package<'a> {
@@ -24,6 +30,7 @@ pub(crate) struct Package<'a> {
     budget: TreeBudget,
     main_part: String,
     relationships: Vec<Relationship>,
+    root_relationships: Vec<Relationship>,
     content_types: Option<ContentTypes>,
     damaged: HashSet<(String, Rule)>,
 }
@@ -80,6 +87,7 @@ impl<'a> Package<'a> {
             budget,
             main_part,
             relationships,
+            root_relationships,
             content_types: None,
             damaged: HashSet::new(),
         })
@@ -114,8 +122,56 @@ impl<'a> Package<'a> {
         self.archive.contains(name)
     }
 
+    pub(crate) fn data_store_parts(&mut self) -> Vec<(Option<&'static str>, String)> {
+        let mut parts = Vec::new();
+        for relationship in self
+            .root_relationships
+            .iter()
+            .filter(|relationship| !relationship.external)
+        {
+            let id = if relationship.is(CORE_PROPERTIES) {
+                Some(CORE_PROPERTIES_STORE)
+            } else if relationship.is(EXTENDED_PROPERTIES) {
+                Some(EXTENDED_PROPERTIES_STORE)
+            } else if relationship.is(CUSTOM_XML) {
+                None
+            } else {
+                continue;
+            };
+            parts.push((id, resolve("", &relationship.target)));
+        }
+        let folder = directory(&self.main_part).to_string();
+        for relationship in self
+            .relationships
+            .iter()
+            .filter(|relationship| !relationship.external && relationship.is(CUSTOM_XML))
+        {
+            parts.push((None, resolve(&folder, &relationship.target)));
+        }
+        parts
+    }
+
+    pub(crate) fn data_store_properties(&mut self, item: &str) -> Option<String> {
+        let relationships = relationships_of(
+            self.read_lenient(&relationships_part(item), RELATIONSHIPS)
+                .ok()?,
+        );
+        let properties = relationships.iter().find(|relationship| {
+            !relationship.external && relationship.is(CUSTOM_XML_PROPERTIES)
+        })?;
+        Some(resolve(directory(item), &properties.target))
+    }
+
     pub(crate) fn limits(&self) -> &Limits {
         &self.limits
+    }
+
+    pub(crate) fn bytes_read(&self) -> u64 {
+        self.archive.produced()
+    }
+
+    pub(crate) fn budget(&mut self) -> &mut TreeBudget {
+        &mut self.budget
     }
 
     pub(crate) fn part_bytes(&mut self, name: &str) -> Result<Option<Vec<u8>>, Error> {
@@ -170,6 +226,10 @@ impl<'a> Package<'a> {
 }
 
 impl Part {
+    pub(crate) fn has_name(&self, name: &str) -> bool {
+        self.tree.has_name(name)
+    }
+
     pub(crate) fn root(&self) -> Element<'_> {
         self.tree.root()
     }

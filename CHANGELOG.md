@@ -6,6 +6,7 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ### Added
 
+- Content controls bound to custom XML or document properties now show the bound value, as Word does when it opens the file, instead of the text saved inside the control. This covers plain-text, drop-down, and combo-box controls, with multi-line values and stores that a file names wrongly.
 - Content imported with `w:altChunk` now shows in place. HTML, XHTML, MHT, and plain-text chunks read with their headings, lists, tables, links, and emphasis, and content that their CSS hides with `display: none` stays hidden as in Word. Before, the whole chunk read as nothing.
 
 ### Fixed
