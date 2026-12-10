@@ -2403,6 +2403,20 @@ fn axis_titles_head_the_category_column_and_follow_the_table() {
 }
 
 #[test]
+fn a_chart_without_series_still_names_its_category_axis() {
+    let part = chart_part(&format!(
+        "<c:plotArea><c:barChart/>{}{}</c:plotArea>",
+        axis("catAx", "", "Region"),
+        axis("valAx", "", "Units"),
+    ));
+
+    assert_eq!(
+        chart_markdown(&part),
+        "*Category axis:* Region\n\n*Value axis:* Units\n"
+    );
+}
+
+#[test]
 fn a_scatter_chart_puts_its_horizontal_value_axis_over_the_x_column() {
     let one = format!(
         r#"<c:ser><c:tx><c:v>Fit</c:v></c:tx><c:xVal><c:numRef><c:numCache>{}</c:numCache></c:numRef></c:xVal><c:yVal><c:numRef><c:numCache>{}</c:numCache></c:numRef></c:yVal></c:ser>"#,

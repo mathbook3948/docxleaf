@@ -172,10 +172,13 @@ pub(super) fn chart_blocks(root: Element<'_>) -> Vec<Block> {
         .enumerate()
         .map(|(number, element)| read_series(element, number))
         .collect();
+    let mut others = axes.others;
     if !series.is_empty() {
         blocks.push(Block::Table(series_table(&series, &axes.across)));
+    } else if !axes.across.is_empty() {
+        others.insert(0, ("Category axis", axes.across));
     }
-    for (label, title) in axes.others {
+    for (label, title) in others {
         blocks.push(Block::Paragraph(Paragraph {
             role: Role::Body,
             inlines: vec![
