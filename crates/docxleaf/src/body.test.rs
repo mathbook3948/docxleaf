@@ -2370,6 +2370,57 @@ fn a_bar_chart_becomes_a_title_and_a_table() {
     );
 }
 
+fn axis(kind: &str, extra: &str, title: &str) -> String {
+    format!(
+        r#"<c:{kind}><c:axId val="1"/>{extra}<c:title><c:tx><c:rich><a:p><a:r><a:t>{title}</a:t></a:r></a:p></c:rich></c:tx></c:title></c:{kind}>"#
+    )
+}
+
+fn chart_markdown(part: &str) -> String {
+    markdown_with_graphic(
+        &chart_drawing("rIdChart"),
+        CHART_RELATIONSHIP,
+        "word/charts/chart1.xml",
+        part,
+    )
+}
+
+#[test]
+fn axis_titles_head_the_category_column_and_follow_the_table() {
+    let one = series("Sales", &point("0", "North"), &point("0", "4"));
+    let part = chart_part(&format!(
+        "<c:plotArea><c:barChart>{one}</c:barChart>{}{}{}{}</c:plotArea>",
+        axis("catAx", "", "Region"),
+        axis("valAx", r#"<c:axPos val="l"/>"#, "Units"),
+        axis("valAx", r#"<c:delete val="1"/>"#, "Hidden"),
+        axis("serAx", "", "Year"),
+    ));
+
+    assert_eq!(
+        chart_markdown(&part),
+        "| Region | Sales |\n| --- | --- |\n| North | 4 |\n\n*Value axis:* Units\n\n*Series axis:* Year\n"
+    );
+}
+
+#[test]
+fn a_scatter_chart_puts_its_horizontal_value_axis_over_the_x_column() {
+    let one = format!(
+        r#"<c:ser><c:tx><c:v>Fit</c:v></c:tx><c:xVal><c:numRef><c:numCache>{}</c:numCache></c:numRef></c:xVal><c:yVal><c:numRef><c:numCache>{}</c:numCache></c:numRef></c:yVal></c:ser>"#,
+        point("0", "1"),
+        point("0", "9")
+    );
+    let part = chart_part(&format!(
+        "<c:plotArea><c:scatterChart>{one}</c:scatterChart>{}{}</c:plotArea>",
+        axis("valAx", r#"<c:axPos val="l"/>"#, "Speed"),
+        axis("valAx", r#"<c:axPos val="b"/>"#, "Time"),
+    ));
+
+    assert_eq!(
+        chart_markdown(&part),
+        "| Time | Fit |\n| --- | --- |\n| 1 | 9 |\n\n*Value axis:* Speed\n"
+    );
+}
+
 #[test]
 fn a_multi_level_category_names_its_outer_group_on_the_first_leaf() {
     let categories = [

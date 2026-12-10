@@ -174,6 +174,8 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - Chart points are matched by `idx`, a point that is missing leaves its cell empty, and a point whose `idx` is not a number is ignored.
 - A chart table holds a bounded number of cells and drops the rows past it.
 - A chart without series renders only its title.
+- The title of the first shown category or date axis heads the chart table's label column, or for a chart with no such axis the title of a value axis placed at the bottom or top, and the titles of the other shown value and series axes follow the table as labelled lines.
+- An axis marked deleted shows no title, as Word draws neither the axis nor its title.
 - A property that a file repeats in one `pPr` or `rPr` takes its last occurrence, so `<w:b/><w:b w:val="0"/>` is not bold and a repeated `vanish` hides or shows the run by its last copy.
 - Several `pPr` or `rPr` in one paragraph, run, or style apply as one properties element in order, each property taking its last statement, and `numPr` and `rFonts` merge their `numId`, `ilvl`, and font attributes the same way.
 - Style definitions and `docDefaults` follow the same repeated-property rule by analogy, since they share the schema types `CT_RPr` and `CT_PPr`, without direct Word evidence.
