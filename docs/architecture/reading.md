@@ -197,6 +197,7 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - An `altChunk` in the main document reads its HTML, XHTML, MHT, plain-text, DOCX, or Flat OPC part in place, as Word imports it when it opens the file, and a chunk of any other type, such as RTF, is skipped.
 - A DOCX chunk is recognized by its ZIP signature and a Flat OPC chunk by its `pkg:package` root, whatever content type the package declares, since writers label both loosely.
 - A DOCX or Flat OPC chunk reads its body and footnotes and endnotes, and leaves out its headers, footers, comments, section breaks, and the pictures of its own package, which the Markdown of the outer file cannot point at.
+- A Flat OPC part keeps the XML of its `pkg:xmlData` as written, so it needs its own namespace declarations, as Word writes them on each part's root, and a prefix declared only on `pkg:package` or `pkg:part` is not resolved.
 - The `altChunk` elements of a DOCX or Flat OPC chunk are skipped, as Word imports one level.
 - A DOCX or Flat OPC chunk reads within what is left of the outer file's total and tree limits, and a chunk that cannot be opened is skipped.
 - Each chunk part renders at most once, so many `altChunk` elements that name one part cannot multiply the output.
