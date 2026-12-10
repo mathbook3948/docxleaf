@@ -19,8 +19,8 @@ DOCX 파일을 Markdown으로 변환하는 순수 Rust 라이브러리입니다.
 <th>docxleaf 출력</th>
 </tr>
 <tr>
-<td width="400" valign="top"><img src="https://raw.githubusercontent.com/mathbook3948/docxleaf/main/.github/assets/showcase.png" alt="docx4j Getting Started 가이드의 A word about Jaxb 섹션. 제목, 들여쓴 설명이 있는 글머리 기호 목록 두 개, 여러 줄짜리 행이 있는 3열 표가 다음 페이지까지 이어집니다" width="380"></td>
-<td width="460" valign="top">
+<td width="440" valign="top"><img src="https://raw.githubusercontent.com/mathbook3948/docxleaf/main/.github/assets/showcase.png" alt="docx4j Getting Started 가이드의 A word about Jaxb 섹션. 제목, 들여쓴 설명이 있는 글머리 기호 목록 두 개, 여러 줄짜리 행이 있는 3열 표가 다음 페이지까지 이어집니다" width="420"></td>
+<td width="420" valign="top">
 
 ## <a id="_Toc6203451051"></a>A word about Jaxb
 

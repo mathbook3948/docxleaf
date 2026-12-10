@@ -6,7 +6,7 @@ const ROOT_README: &str = "README.md";
 const CRATE_README: &str = "crates/docxleaf/README.md";
 const KOREAN_README: &str = "README.ko.md";
 const EXAMPLE_DOCX: &str = ".github/assets/Docx4j_GettingStarted.docx";
-const CELL_START: &str = "<td width=\"460\" valign=\"top\">\n\n";
+const CELL_START: &str = "<td width=\"420\" valign=\"top\">\n\n";
 const CELL_END: &str = "\n\n</td>";
 
 pub fn copy_problems(root: &[u8], copy: &[u8], copy_is_symlink: bool) -> Vec<String> {

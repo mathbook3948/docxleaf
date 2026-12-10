@@ -32,7 +32,7 @@ fn line_ending_changes_fail() {
 const DOCUMENT: &str = "# Title\n\nFirst.\n\nSecond.\n\nThird.\n";
 
 fn readme(cell: &str) -> String {
-    format!("Intro\n\n<td width=\"460\" valign=\"top\">\n\n{cell}\n\n</td>\n")
+    format!("Intro\n\n<td width=\"420\" valign=\"top\">\n\n{cell}\n\n</td>\n")
 }
 
 #[test]

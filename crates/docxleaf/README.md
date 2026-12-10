@@ -19,8 +19,8 @@ A section of a real Word document and the Markdown docxleaf gives for it, unedit
 <th>docxleaf output</th>
 </tr>
 <tr>
-<td width="400" valign="top"><img src="https://raw.githubusercontent.com/mathbook3948/docxleaf/main/.github/assets/showcase.png" alt="The section A word about Jaxb of the docx4j Getting Started guide: a heading, two bulleted lists with an indented note, and a three-column table whose rows hold several lines, running onto a second page" width="380"></td>
-<td width="460" valign="top">
+<td width="440" valign="top"><img src="https://raw.githubusercontent.com/mathbook3948/docxleaf/main/.github/assets/showcase.png" alt="The section A word about Jaxb of the docx4j Getting Started guide: a heading, two bulleted lists with an indented note, and a three-column table whose rows hold several lines, running onto a second page" width="420"></td>
+<td width="420" valign="top">
 
 ## <a id="_Toc6203451051"></a>A word about Jaxb
 
