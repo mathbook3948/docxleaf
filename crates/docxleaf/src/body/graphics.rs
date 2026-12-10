@@ -161,8 +161,9 @@ pub(super) fn chart_blocks(root: Element<'_>) -> Vec<Block> {
             )],
         }));
     }
-    let series: Vec<Series> = chart
-        .child(Ns::Chart, "plotArea")
+    let plot_area = chart.child(Ns::Chart, "plotArea");
+    let axes = Axes::read(plot_area);
+    let series: Vec<Series> = plot_area
         .into_iter()
         .flat_map(Element::elements)
         .filter(|plot| plot.ns() == Ns::Chart && plot.name().ends_with("Chart"))
@@ -171,10 +172,92 @@ pub(super) fn chart_blocks(root: Element<'_>) -> Vec<Block> {
         .enumerate()
         .map(|(number, element)| read_series(element, number))
         .collect();
+    let mut others = axes.others;
     if !series.is_empty() {
-        blocks.push(Block::Table(series_table(&series)));
+        blocks.push(Block::Table(series_table(&series, &axes.across)));
+    } else if !axes.across.is_empty() {
+        others.insert(0, ("Category axis", axes.across));
+    }
+    for (label, title) in others {
+        blocks.push(Block::Paragraph(Paragraph {
+            role: Role::Body,
+            inlines: vec![
+                plain(
+                    &format!("{label}:"),
+                    TextStyle {
+                        italic: true,
+                        ..TextStyle::default()
+                    },
+                ),
+                plain(&format!(" {title}"), TextStyle::default()),
+            ],
+        }));
     }
     blocks
+}
+
+#[derive(Default)]
+struct Axes {
+    across: String,
+    others: Vec<(&'static str, String)>,
+}
+
+impl Axes {
+    fn read(plot_area: Option<Element<'_>>) -> Self {
+        let mut axes = Self::default();
+        let shown = plot_area
+            .into_iter()
+            .flat_map(Element::elements)
+            .filter(|axis| axis.ns() == Ns::Chart && axis.name().ends_with("Ax"))
+            .filter(|axis| !axis.child(Ns::Chart, "delete").is_some_and(is_on));
+        let mut across_taken = false;
+        let mut value_axes: Vec<(bool, String)> = Vec::new();
+        for axis in shown {
+            let title = axis
+                .child(Ns::Chart, "title")
+                .map(title_text)
+                .unwrap_or_default();
+            match axis.name() {
+                "catAx" | "dateAx" => {
+                    if !across_taken {
+                        across_taken = true;
+                        axes.across = title;
+                    } else if !title.is_empty() {
+                        axes.others.push(("Category axis", title));
+                    }
+                }
+                "serAx" if !title.is_empty() => axes.others.push(("Series axis", title)),
+                "valAx" => {
+                    let horizontal = axis
+                        .child(Ns::Chart, "axPos")
+                        .and_then(|position| position.attribute(Ns::None, "val"))
+                        .is_some_and(|position| matches!(position, "b" | "t"));
+                    value_axes.push((horizontal, title));
+                }
+                _ => {}
+            }
+        }
+        if !across_taken && let Some(at) = value_axes.iter().position(|(horizontal, _)| *horizontal)
+        {
+            axes.across = value_axes.remove(at).1;
+        }
+        let values = value_axes
+            .into_iter()
+            .map(|(_, title)| title)
+            .filter(|title| !title.is_empty())
+            .map(|title| ("Value axis", title));
+        let mut others = values.collect::<Vec<_>>();
+        others.append(&mut axes.others);
+        axes.others = others;
+        axes
+    }
+}
+
+fn is_on(element: Element<'_>) -> bool {
+    matches!(
+        element.attribute(Ns::None, "val"),
+        None | Some("1" | "true" | "on")
+    )
 }
 
 fn read_series(element: Element<'_>, number: usize) -> Series {
@@ -198,7 +281,7 @@ fn read_series(element: Element<'_>, number: usize) -> Series {
     }
 }
 
-fn series_table(series: &[Series]) -> Table {
+fn series_table(series: &[Series], across: &str) -> Table {
     let mut labels: BTreeMap<u64, String> = BTreeMap::new();
     let mut indices: BTreeSet<u64> = BTreeSet::new();
     let mut columns: Vec<HashMap<u64, &str>> = Vec::new();
@@ -219,7 +302,7 @@ fn series_table(series: &[Series]) -> Table {
     }
     let row_limit = (MAX_CHART_CELLS / series.len().saturating_add(1)).max(1);
     let mut rows = vec![Row {
-        cells: std::iter::once(String::new())
+        cells: std::iter::once(collapsed(across))
             .chain(series.iter().map(|one| one.name.clone()))
             .map(|text| cell(&text))
             .collect(),
