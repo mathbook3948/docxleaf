@@ -11,6 +11,13 @@ A DOCX to Markdown converter in pure Rust.
 
 docxleaf is for programs that need to know what a Word document says and how it is organized, such as a search index or a tool for a language model. It turns a `.docx` into CommonMark with GitHub tables and footnotes, keeping the structure you see in Word. It does not render or edit documents. It takes one function call, depends on two small crates (`quick-xml` and `miniz_oxide`), and has no unsafe code.
 
+A sample document, and the Markdown docxleaf gives for it, unedited, rendered in GitHub's style. The document, the Markdown, and the script that makes them are in [.github/assets](https://github.com/mathbook3948/docxleaf/tree/main/.github/assets).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mathbook3948/docxleaf/main/.github/assets/showcase-dark.png">
+  <img src="https://raw.githubusercontent.com/mathbook3948/docxleaf/main/.github/assets/showcase-light.png" alt="A Word page with headings, a link, a nested numbered list, a table whose header cells span rows and columns, and a quote, beside its Markdown: the same headings and emphasis, the list nested, the table as a GitHub table, and the quote as a block quote">
+</picture>
+
 ```sh
 cargo add docxleaf
 ```
