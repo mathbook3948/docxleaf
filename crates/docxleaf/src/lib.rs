@@ -19,6 +19,7 @@
 mod anchors;
 mod binding;
 mod body;
+mod cfb;
 mod dates;
 mod error;
 #[cfg(test)]
@@ -70,6 +71,10 @@ pub fn to_markdown_with(bytes: &[u8], options: &Options) -> Result<String, Error
 #[cfg(test)]
 #[path = "alt_chunks.test.rs"]
 mod alt_chunks;
+
+#[cfg(test)]
+#[path = "embedded_equations.test.rs"]
+mod embedded_equations;
 
 #[cfg(test)]
 #[path = "data_binding.test.rs"]
