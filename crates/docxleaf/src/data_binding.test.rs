@@ -183,6 +183,13 @@ fn a_bound_check_box_shows_its_state_glyph() {
     );
     assert_eq!(
         check(
+            "/d:data[1]/d:on[1]",
+            r#"<w14:checkedState w14:val="F0FE" w14:font="Some Private Font"/>"#
+        ),
+        "Before **\u{2612}** after\n"
+    );
+    assert_eq!(
+        check(
             "/d:data[1]/d:code[1]",
             r#"<w14:uncheckedState w14:val="F06F" w14:font="Wingdings"/>"#
         ),

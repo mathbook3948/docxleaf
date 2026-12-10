@@ -2189,7 +2189,9 @@ fn check_box_glyph(check: Element<'_>, value: &str) -> char {
                 _ => char::from_u32(code),
             }
         })
-        .filter(|glyph| is_document_char(*glyph) && !glyph.is_whitespace())
+        .filter(|glyph| {
+            is_document_char(*glyph) && !glyph.is_whitespace() && !symbols::is_private_use(*glyph)
+        })
         .unwrap_or(fallback)
 }
 

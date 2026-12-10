@@ -54,21 +54,16 @@ impl Moment {
         if !(1..=12).contains(&month) || day == 0 || day > days_in_month(year, month) {
             return None;
         }
-        let (hour, minute, second, offset) = match time {
+        let (hour, minute, second) = match time {
             Some(time) => clock(time)?,
-            None => (0, 0, 0, 0),
+            None => (0, 0, 0),
         };
-        let minutes =
-            days_from_civil(year, month, day) * 1440 + i64::from(hour) * 60 + i64::from(minute)
-                - offset;
-        let (year, month, day) = civil_from_days(minutes.div_euclid(1440));
-        let of_day = minutes.rem_euclid(1440);
         Some(Self {
             year,
             month,
             day,
-            hour: u32::try_from(of_day / 60).ok()?,
-            minute: u32::try_from(of_day % 60).ok()?,
+            hour,
+            minute,
             second,
         })
     }
@@ -96,7 +91,11 @@ impl Moment {
                 at += marker;
                 continue;
             }
-            let run = rest.iter().take_while(|&&next| next == character).count();
+            let run = if is_pattern(character) {
+                run_length(rest, character)
+            } else {
+                1
+            };
             let piece = match character {
                 'd' | 'D' => match run {
                     1 => Some(self.day.to_string()),
@@ -177,6 +176,25 @@ pub(crate) fn is_english(language: &str) -> bool {
             .is_none_or(|next| next == '-' || next == '_')
 }
 
+fn is_pattern(character: char) -> bool {
+    matches!(
+        character,
+        'd' | 'D' | 'M' | 'y' | 'Y' | 'h' | 'H' | 'm' | 's' | 'S'
+    )
+}
+
+fn run_length(rest: &[char], character: char) -> usize {
+    let run = rest.iter().take_while(|&&next| next == character).count();
+    #[cfg(test)]
+    SCANNED.with(|scanned| scanned.set(scanned.get().saturating_add(run)));
+    run
+}
+
+#[cfg(test)]
+thread_local! {
+    static SCANNED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn am_pm(rest: &[char]) -> Option<usize> {
     let marker: String = rest.iter().take(5).collect();
     marker.eq_ignore_ascii_case("am/pm").then_some(5)
@@ -201,14 +219,12 @@ fn number(text: &str, min: usize, max: usize) -> Option<u32> {
     text.parse().ok()
 }
 
-fn clock(time: &str) -> Option<(u32, u32, u32, i64)> {
+fn clock(time: &str) -> Option<(u32, u32, u32)> {
     let end = time.find(['Z', 'z', '+', '-']).unwrap_or(time.len());
     let (clock, zone) = time.split_at(end);
-    let offset = if zone.is_empty() {
-        0
-    } else {
-        zone_minutes(zone)?
-    };
+    if !zone.is_empty() && !is_zone(zone) {
+        return None;
+    }
     let clock = match clock.split_once('.') {
         Some((whole, fraction)) if fraction.bytes().all(|byte| byte.is_ascii_digit()) => whole,
         Some(_) => return None,
@@ -224,22 +240,21 @@ fn clock(time: &str) -> Option<(u32, u32, u32, i64)> {
     if parts.next().is_some() || hour > 23 || minute > 59 || second > 59 {
         return None;
     }
-    Some((hour, minute, second, offset))
+    Some((hour, minute, second))
 }
 
-fn zone_minutes(zone: &str) -> Option<i64> {
+fn is_zone(zone: &str) -> bool {
     if zone.eq_ignore_ascii_case("z") {
-        return Some(0);
+        return true;
     }
-    let sign = match zone.get(..1)? {
-        "+" => 1,
-        "-" => -1,
-        _ => return None,
+    let Some((hours, minutes)) = zone
+        .strip_prefix(['+', '-'])
+        .and_then(|offset| offset.split_once(':'))
+    else {
+        return false;
     };
-    let (hours, minutes) = zone.get(1..)?.split_once(':')?;
-    let hours = number(hours, 2, 2).filter(|hours| *hours <= 14)?;
-    let minutes = number(minutes, 2, 2).filter(|minutes| *minutes <= 59)?;
-    Some(sign * i64::from(hours * 60 + minutes))
+    number(hours, 2, 2).is_some_and(|hours| hours <= 14)
+        && number(minutes, 2, 2).is_some_and(|minutes| minutes <= 59)
 }
 
 fn is_leap(year: i32) -> bool {
@@ -264,28 +279,6 @@ fn days_from_civil(year: i32, month: u32, day: u32) -> i64 {
     let day_of_year = (153 * shifted + 2) / 5 + i64::from(day) - 1;
     let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
     era * 146_097 + day_of_era - 719_468
-}
-
-fn civil_from_days(days: i64) -> (i32, u32, u32) {
-    let shifted = days + 719_468;
-    let era = shifted.div_euclid(146_097);
-    let day_of_era = shifted - era * 146_097;
-    let year_of_era =
-        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let month_index = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * month_index + 2) / 5 + 1;
-    let month = if month_index < 10 {
-        month_index + 3
-    } else {
-        month_index - 9
-    };
-    let year = year_of_era + era * 400 + i64::from(month <= 2);
-    (
-        i32::try_from(year).unwrap_or(i32::MAX),
-        u32::try_from(month).unwrap_or(1),
-        u32::try_from(day).unwrap_or(1),
-    )
 }
 
 #[cfg(test)]

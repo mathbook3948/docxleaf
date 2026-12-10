@@ -22,21 +22,27 @@ fn word_pictures_format_as_word_shows_them() {
 }
 
 #[test]
-fn a_stored_offset_is_read_as_the_time_in_utc() {
-    assert_eq!(
-        shown("2026-10-22T12:05:00+11:00", "h:mm AM/PM d MMM"),
-        "1:05 AM 22 Oct"
-    );
-    assert_eq!(
-        shown("2026-10-22T22:05:00.250-05:00", "HH:mm d MMM"),
-        "03:05 23 Oct"
-    );
-    assert_eq!(
-        shown("2024-01-01T00:30:00+01:00", "d MMM yyyy H:mm"),
-        "31 Dec 2023 23:30"
-    );
-    assert_eq!(shown("2024-02-28T23:00:00-02:00", "d MMM"), "29 Feb");
-    assert_eq!(shown("2026-10-22T12:05:00", "h:mm AM/PM"), "12:05 PM");
+fn the_stored_time_is_read_as_written() {
+    assert_eq!(shown("2026-10-22T00:00:00+09:00", "d MMM"), "22 Oct");
+    assert_eq!(shown("2026-10-22T12:05:00-05:00", "h:mm AM/PM"), "12:05 PM");
+    assert_eq!(shown("2026-10-22T12:05:00.250Z", "HH:mm"), "12:05");
+    assert!(Moment::parse("2026-10-22T12:05:00+0900").is_none());
+}
+
+#[test]
+fn a_long_picture_is_read_in_one_pass() {
+    for picture in [
+        "x".repeat(4000),
+        ",".repeat(4000),
+        "d".repeat(4000),
+        "dx".repeat(2000),
+    ] {
+        SCANNED.with(|scanned| scanned.set(0));
+        let moment = Moment::parse("2026-10-22").unwrap();
+        let _ = moment.format(&picture, true);
+        let scanned = SCANNED.with(std::cell::Cell::get);
+        assert!(scanned <= picture.len(), "{scanned} for {}", picture.len());
+    }
 }
 
 #[test]

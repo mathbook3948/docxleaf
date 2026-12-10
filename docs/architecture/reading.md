@@ -183,11 +183,11 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A content control with a `dataBinding` shows the value its XPath selects in the bound data store instead of its stored content, as Word refreshes it when it opens the file, for plain-text, rich-text, untyped, drop-down, combo-box, date, and check box controls.
 - A rich-text or untyped control shows its value as plain text, as Word binds it.
 - A date control formats a stored date or date-time with its `w:dateFormat` in the picture language of the `DATE` field's `\@` switch, with `h` and `hh` counting 1 to 12 and `am/pm` written `AM` or `PM`.
-- A stored date-time with a `Z` or an offset is shown as the time in UTC, and one with no offset as written, so the output does not depend on the reader's time zone, where Word shows the machine's.
+- A stored date-time is shown at the time written, whatever its `Z` or offset says, which keeps the date its author meant and the output the same in every time zone, where Word converts it to the machine's zone.
 - A date control writes month and weekday names and `AM`/`PM` only in English, by its `w:lid` or else the document's default language, and keeps its stored content for any other language, which Word wrote in that language when it last saved.
 - A date picture of numbers only formats in any language.
 - A stored value that is not a date shows as written, and a date control with no `w:dateFormat` keeps its stored content.
-- A check box control is checked when its value is `true` or `1`, as Word reads it, and shows its `w14:checkedState` or `w14:uncheckedState` character, read through the symbol font tables for a symbol font, or else the ballot box glyphs.
+- A check box control is checked when its value is `true` or `1`, as Word reads it, and shows its `w14:checkedState` or `w14:uncheckedState` character, read through the symbol font tables for a symbol font, or else the ballot box glyphs, which also stand in for a private-use character outside a symbol font.
 - The data stores are the custom XML parts, keyed by the `itemID` of their properties part, and the core and extended document properties under the store IDs Word gives them.
 - A custom XML part with no readable properties part is still a store, which only a binding without a matching `storeItemID` can reach.
 - A `storeItemID` that names no readable store falls back to the first store the XPath fits, and a store that is not well formed is not read, as Word repairs such a file.

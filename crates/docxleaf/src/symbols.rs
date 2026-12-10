@@ -24,7 +24,7 @@ pub(crate) fn without_private_use(text: String) -> String {
     }
 }
 
-fn is_private_use(character: char) -> bool {
+pub(crate) fn is_private_use(character: char) -> bool {
     matches!(u32::from(character), 0xE000..=0xF8FF | 0xF_0000..=0x10_FFFF)
 }
 
