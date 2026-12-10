@@ -62,26 +62,31 @@ fn work(run: impl FnOnce()) -> usize {
     WORK.with(std::cell::Cell::get)
 }
 
-fn difat_loop(size: usize) -> Vec<u8> {
+fn difat_loop(size: usize, looping: bool) -> Vec<u8> {
     let mut file = compound("Contents", &vec![0; size]);
-    file[0x44..0x48].copy_from_slice(&3u32.to_le_bytes());
+    if looping {
+        file[0x44..0x48].copy_from_slice(&3u32.to_le_bytes());
+        let last = (3 + 1) * 512 + 508;
+        file[last..last + 4].copy_from_slice(&3u32.to_le_bytes());
+    }
     for index in 0..109 {
         file[0x4C + index * 4..0x50 + index * 4].copy_from_slice(&0u32.to_le_bytes());
     }
-    file[0x800 - 4..0x800].copy_from_slice(&3u32.to_le_bytes());
     file
+}
+
+fn read_work(file: &[u8]) -> usize {
+    work(|| {
+        let _ = stream(file, "Contents", usize::MAX);
+    })
 }
 
 #[test]
 fn a_difat_that_loops_costs_work_in_proportion_to_the_file() {
-    let small = difat_loop(12 * 1024);
-    let large = difat_loop(48 * 1024);
-    let small_work = work(|| {
-        let _ = stream(&small, "Contents", usize::MAX);
-    });
-    let large_work = work(|| {
-        let _ = stream(&large, "Contents", usize::MAX);
-    });
-    assert!(small_work > 20, "{small_work}");
-    assert!(large_work <= 5 * small_work, "{small_work} {large_work}");
+    let sectors = 12 * 1024 / 512;
+    let small = read_work(&difat_loop(12 * 1024, true));
+    assert!(small > read_work(&difat_loop(12 * 1024, false)));
+    assert!(small >= sectors, "{small}");
+    let large = read_work(&difat_loop(48 * 1024, true));
+    assert!(large <= 5 * small, "{small} {large}");
 }
