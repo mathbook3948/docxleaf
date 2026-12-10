@@ -6,8 +6,8 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ### Fixed
 
-- A paragraph without numbering that is indented to the text of the list item above it now continues that item, indented under it in Markdown, as Word shows a note under its bullet. Before, it ended the list and the items after it started a new one.
-- Blank paragraphs between list items no longer reset how the items nest.
+- A paragraph without numbering that is indented to the text of the list item above it now continues that item, indented under it in Markdown, unless the body text before the list was indented as far, as Word shows a note under its bullet. Before, it ended the list and the items after it started a new one.
+- Blank paragraphs between items of one list no longer reset how the items nest.
 - Items nested under a labelled item, such as `A.` under `I.`, are now indented to the parent's text so Markdown readers nest them, and a nested numbered list that starts above 1 opens after a blank line so it is read as a list.
 
 ## 0.1.5

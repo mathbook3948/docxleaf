@@ -3580,3 +3580,22 @@ fn a_nested_numbered_list_not_starting_at_one_opens_after_a_blank_line() {
 
     assert_eq!(listed(&body), "1. first\n\n   3. third\n");
 }
+
+#[test]
+fn a_paragraph_indented_only_as_far_as_the_body_before_the_list_ends_it() {
+    let body = [
+        indented(720, "intro"),
+        numbered(1, 0, "item"),
+        indented(720, "after"),
+        indented(720, "more"),
+    ];
+
+    assert_eq!(listed(&body), "intro\n\n- item\n\nafter\n\nmore\n");
+}
+
+#[test]
+fn a_different_list_after_an_empty_paragraph_starts_on_its_own() {
+    let body = [numbered(1, 0, "bullet"), p(""), numbered(2, 1, "third")];
+
+    assert_eq!(listed(&body), "- bullet\n3. third\n");
+}
