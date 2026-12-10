@@ -80,6 +80,7 @@ enum Piece<'t> {
     },
     Break,
     Atom(String),
+    Math(String),
     Display(String),
 }
 
@@ -1324,7 +1325,11 @@ fn flatten<'t>(
                 if *display && context.mode == Mode::Block && !in_link {
                     pieces.push(Piece::Display(latex.clone()));
                 } else {
-                    pieces.push(Piece::Atom(math_atom(latex, context.mode == Mode::Cell)));
+                    let atom = math_atom(latex, context.mode == Mode::Cell);
+                    if matches!(pieces.last(), Some(Piece::Math(_))) {
+                        push_text(" ", TextStyle::default(), pieces);
+                    }
+                    pieces.push(Piece::Math(atom));
                 }
             }
             Inline::Image { alt, target } => {
@@ -1384,7 +1389,7 @@ fn is_blank(piece: &Piece) -> bool {
     match piece {
         Piece::Break => true,
         Piece::Text { text, .. } => text.trim().is_empty(),
-        Piece::Atom(_) | Piece::Display(_) => false,
+        Piece::Atom(_) | Piece::Math(_) | Piece::Display(_) => false,
     }
 }
 
@@ -1426,7 +1431,7 @@ fn render_pieces(pieces: &[Piece<'_>], context: Context, line_start: bool) -> St
             match piece {
                 Piece::Break => continue,
                 Piece::Text { text, .. } if text.trim().is_empty() => continue,
-                Piece::Text { .. } | Piece::Atom(_) => {
+                Piece::Text { .. } | Piece::Atom(_) | Piece::Math(_) => {
                     out.push_str("\n\n");
                     out.push_str(&" ".repeat(context.indent));
                     at_line_start = true;
@@ -1489,7 +1494,7 @@ fn render_pieces(pieces: &[Piece<'_>], context: Context, line_start: bool) -> St
                     }
                 }
             }
-            Piece::Atom(atom) => {
+            Piece::Atom(atom) | Piece::Math(atom) => {
                 if atom.starts_with('[') && out.ends_with('!') {
                     out.pop();
                     out.push_str("\\!");

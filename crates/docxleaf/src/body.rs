@@ -75,6 +75,7 @@ const MAX_LIST_DEPTH: usize = 9;
 const MAX_GRID_COLUMNS: usize = 1024;
 const DEFAULT_LEVEL_INDENT: i64 = 720;
 const PRIVATE_USE: std::ops::RangeInclusive<u32> = 0xE000..=0xF8FF;
+const MAX_PREVIEW_LATEX: usize = 256;
 
 pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
     read_as(package, Mode::Main)
@@ -150,10 +151,15 @@ fn read_as(package: &mut Package<'_>, mode: Mode) -> Result<Document, Error> {
     } else {
         None
     };
+    let shown_bytes_left = package
+        .bytes_read()
+        .saturating_mul(SHOWN_PER_INPUT_BYTE)
+        .saturating_add(SHOWN_FLOOR);
     let mut reader = Reader {
         part: &document,
         chunks,
         binding,
+        shown_bytes_left,
         graphics: &graphics,
         rendered_graphics: HashSet::new(),
         equations,
@@ -248,40 +254,65 @@ fn load_graphics<'p>(
 fn load_equations<'p>(
     package: &mut Package<'_>,
     parts: impl Iterator<Item = &'p Part>,
-) -> HashMap<String, String> {
+) -> Equations {
     let max_depth = package.limits().max_depth;
-    let mut equations = HashMap::new();
-    let mut tried = HashSet::new();
+    let mut read = HashMap::new();
+    let mut previews = HashMap::new();
     for part in parts {
         if !part.has_name("OLEObject") {
             continue;
         }
         let mut objects = Vec::new();
         collect_ole_objects(part.root(), &mut objects);
-        for object in objects {
+        for (holder, object) in objects {
             let Some(name) = equation_part(part, object) else {
                 continue;
             };
-            if !tried.insert(name.clone()) {
-                continue;
+            if !read.contains_key(&name) {
+                let latex = package
+                    .part_bytes(&name)
+                    .ok()
+                    .flatten()
+                    .and_then(|bytes| cfb::stream(&bytes, "Equation Native", bytes.len()))
+                    .and_then(|native| math::equation(&native, max_depth));
+                read.insert(name.clone(), latex);
             }
-            let Ok(Some(bytes)) = package.part_bytes(&name) else {
+            let Some(Some(latex)) = read.get(&name) else {
                 continue;
             };
-            let latex = cfb::stream(&bytes, "Equation Native", bytes.len())
-                .and_then(|native| math::equation(&native, max_depth));
-            if let Some(latex) = latex {
-                equations.insert(name, latex);
+            if latex.len() > MAX_PREVIEW_LATEX {
+                continue;
+            }
+            for preview in vml_images(part, holder) {
+                if let Inline::Image {
+                    target: Some(ImageTarget::Part(image)),
+                    ..
+                } = preview
+                {
+                    let preview = previews.entry(image).or_insert_with(|| Some(latex.clone()));
+                    if preview.as_ref() != Some(latex) {
+                        *preview = None;
+                    }
+                }
             }
         }
     }
-    equations
+    Equations {
+        objects: read
+            .into_iter()
+            .filter_map(|(name, latex)| Some((name, latex?)))
+            .collect(),
+        previews: previews
+            .into_iter()
+            .filter_map(|(image, latex)| Some((image, latex?)))
+            .collect(),
+    }
 }
 
-fn collect_ole_objects<'e>(element: Element<'e>, objects: &mut Vec<Element<'e>>) {
+fn collect_ole_objects<'e>(element: Element<'e>, objects: &mut Vec<(Element<'e>, Element<'e>)>) {
     for child in element.elements() {
         if child.is(Ns::Office, "OLEObject") {
-            objects.push(child);
+            objects.push((element, child));
         } else {
             collect_ole_objects(child, objects);
         }
@@ -293,6 +324,11 @@ fn equation_part(part: &Part, object: Element<'_>) -> Option<String> {
         .attribute(Ns::None, "ProgID")
         .filter(|program| program.trim().starts_with("Equation."))?;
     part.embedding(object.attribute(Ns::R, "id")?)
+}
+
+struct Equations {
+    objects: HashMap<String, String>,
+    previews: HashMap<String, String>,
 }
 
 #[derive(Default)]
@@ -340,7 +376,6 @@ struct Binding {
     stores: Stores,
     bound: Option<Option<Vec<String>>>,
     repeating: usize,
-    shown_bytes_left: u64,
     language: Option<String>,
 }
 
@@ -381,10 +416,6 @@ fn load_binding(
         stores,
         bound: None,
         repeating: 0,
-        shown_bytes_left: package
-            .bytes_read()
-            .saturating_mul(SHOWN_PER_INPUT_BYTE)
-            .saturating_add(SHOWN_FLOOR),
         language: language.map(str::to_string),
     })))
 }
@@ -790,9 +821,10 @@ struct Reader<'r, 'e> {
     part: &'e Part,
     chunks: Chunks<'e>,
     binding: Option<Box<Binding>>,
+    shown_bytes_left: u64,
     graphics: &'e HashMap<String, Part>,
     rendered_graphics: HashSet<String>,
-    equations: HashMap<String, String>,
+    equations: Equations,
     styles: &'r Styles,
     numbering: &'r Numbering,
     counters: Counters,
@@ -1460,7 +1492,7 @@ impl<'e> Reader<'_, 'e> {
             }
             return None;
         };
-        if let Some(repeat) = expand(binding, sdt) {
+        if let Some(repeat) = expand(binding, &mut self.shown_bytes_left, sdt) {
             for index in 0..repeat.count {
                 let binding = self.binding.as_deref_mut()?;
                 let Some(item) = binding.stores.item(&repeat.items, index) else {
@@ -1480,7 +1512,7 @@ impl<'e> Reader<'_, 'e> {
         let repeats = usize::from(repeats(sdt));
         binding.repeating += repeats;
         let scope = if shows_text {
-            bind(binding, sdt)
+            bind(binding, &mut self.shown_bytes_left, sdt)
         } else {
             Scope::Unbound
         };
@@ -1788,7 +1820,8 @@ impl<'e> Reader<'_, 'e> {
             vml_images(self.part, element)
         };
         for image in images {
-            content.push(&mut self.fields, Piece::Inline(image));
+            let shown = self.preview_equation(image);
+            content.push(&mut self.fields, Piece::Inline(shown));
         }
         if !element.is(Ns::W, "drawing") {
             for text in text_paths(element) {
@@ -1811,7 +1844,29 @@ impl<'e> Reader<'_, 'e> {
     fn embedded_equation(&mut self, object: Element<'e>) -> Option<String> {
         let ole = object.child(Ns::Office, "OLEObject")?;
         let name = equation_part(self.part, ole)?;
-        self.equations.remove(&name)
+        self.equations.objects.remove(&name)
+    }
+
+    fn preview_equation(&mut self, image: Inline) -> Inline {
+        let latex = match &image {
+            Inline::Image {
+                target: Some(ImageTarget::Part(name)),
+                ..
+            } => self.equations.previews.get(name),
+            _ => None,
+        };
+        let Some(latex) = latex else {
+            return image;
+        };
+        let bytes = u64::try_from(latex.len()).unwrap_or(u64::MAX);
+        let Some(left) = self.shown_bytes_left.checked_sub(bytes) else {
+            return image;
+        };
+        self.shown_bytes_left = left;
+        Inline::Math {
+            latex: latex.clone(),
+            display: false,
+        }
     }
 
     fn graphic_blocks(&mut self, drawing: Element<'e>) -> Vec<Block> {
@@ -2267,7 +2322,7 @@ fn table_anchors(table: Element<'_>) -> Vec<Inline> {
     anchors
 }
 
-fn bind(binding: &mut Binding, sdt: Element<'_>) -> Scope {
+fn bind(binding: &mut Binding, shown_bytes_left: &mut u64, sdt: Element<'_>) -> Scope {
     if binding.repeating > 0 {
         return Scope::Unbound;
     }
@@ -2276,10 +2331,10 @@ fn bind(binding: &mut Binding, sdt: Element<'_>) -> Scope {
         return Scope::Unbound;
     };
     let bytes = u64::try_from(shown.len()).unwrap_or(u64::MAX);
-    let Some(left) = binding.shown_bytes_left.checked_sub(bytes) else {
+    let Some(left) = shown_bytes_left.checked_sub(bytes) else {
         return Scope::Unbound;
     };
-    binding.shown_bytes_left = left;
+    *shown_bytes_left = left;
     let lines = binding::displayed(&shown, multiline);
     Scope::Bound {
         outer: binding.bound.replace(Some(lines)),
@@ -2401,7 +2456,11 @@ struct Repeat<'e> {
     template: Element<'e>,
 }
 
-fn expand<'e>(binding: &mut Binding, sdt: Element<'e>) -> Option<Repeat<'e>> {
+fn expand<'e>(
+    binding: &mut Binding,
+    shown_bytes_left: &mut u64,
+    sdt: Element<'e>,
+) -> Option<Repeat<'e>> {
     if binding.repeating > 0 {
         return None;
     }
@@ -2427,7 +2486,7 @@ fn expand<'e>(binding: &mut Binding, sdt: Element<'e>) -> Option<Repeat<'e>> {
                 })
         })?;
     let cost = u64::from(count).saturating_mul(weight(template));
-    binding.shown_bytes_left = binding.shown_bytes_left.checked_sub(cost)?;
+    *shown_bytes_left = shown_bytes_left.checked_sub(cost)?;
     Some(Repeat {
         items,
         count,
