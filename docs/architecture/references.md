@@ -11,6 +11,7 @@ DOCX is defined by ECMA-376, but real files depend on how Word reads them, which
 - ECMA-376 Part 1 (WordprocessingML) and Part 2 (Open Packaging Conventions) are the primary source for every element docxleaf reads.
 - The element names that docxleaf treats as known WordprocessingML come from the `wml.xsd` schema of ECMA-376 Part 1, transitional, plus the few names that Word's saves of docx4j's unknown-elements probes (CR-076) show Word also accepts.
 - The PKWARE ZIP application note is the source for the archive reader, including ZIP64.
+- The MS-CFB specification is the source for reading streams out of embedded OLE objects, and the published MTEF format description from the makers of MathType is the source for the equations stored in them.
 - mammoth (BSD-2-Clause, JavaScript and Python) is consulted for how styles map to headings and lists, how alternate content and text boxes are chosen, and which run content is skipped.
 - Open XML PowerTools (MIT, C#) is consulted for how list numbers are counted and their labels formatted.
 - python-docx (MIT, Python) is consulted for how style inheritance and the package's relationships resolve.

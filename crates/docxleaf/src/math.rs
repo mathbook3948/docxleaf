@@ -1,6 +1,10 @@
 use crate::xml::Element;
 use crate::xml::Ns;
 
+mod mtef;
+
+pub(crate) use self::mtef::latex as equation;
+
 const FUNCTIONS: [&str; 32] = [
     "arccos", "arcsin", "arctan", "arg", "cos", "cosh", "cot", "coth", "csc", "deg", "det", "dim",
     "exp", "gcd", "hom", "inf", "ker", "lg", "lim", "liminf", "limsup", "ln", "log", "max", "min",

@@ -319,6 +319,13 @@ impl Part {
             .collect()
     }
 
+    pub(crate) fn embedding(&self, id: &str) -> Option<String> {
+        let relationship = self
+            .relationship(id, "oleObject")
+            .filter(|relationship| !relationship.external)?;
+        Some(resolve(&self.folder, &relationship.target))
+    }
+
     pub(crate) fn hyperlink(&self, id: &str) -> Option<&str> {
         self.relationship(id, "hyperlink")
             .map(|relationship| relationship.target.as_str())

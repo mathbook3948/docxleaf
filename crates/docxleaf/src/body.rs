@@ -9,6 +9,7 @@ use crate::anchors::is_anchor_name;
 use crate::binding;
 use crate::binding::Items;
 use crate::binding::Stores;
+use crate::cfb;
 use crate::dates;
 use crate::dates::Formatted;
 use crate::dates::Moment;
@@ -123,6 +124,16 @@ fn read_as(package: &mut Package<'_>, mode: Mode) -> Result<Document, Error> {
             .chain(&running_parts),
     )?;
 
+    let equations = load_equations(
+        package,
+        [&document]
+            .into_iter()
+            .chain(footnotes.as_ref())
+            .chain(endnotes.as_ref())
+            .chain(comments.as_ref())
+            .chain(&running_parts),
+    );
+
     let chunks = match mode {
         Mode::Main => load_chunks(package, &document)?,
         Mode::Chunk => Chunks::none(&document),
@@ -145,6 +156,7 @@ fn read_as(package: &mut Package<'_>, mode: Mode) -> Result<Document, Error> {
         binding,
         graphics: &graphics,
         rendered_graphics: HashSet::new(),
+        equations,
         styles: &styles,
         numbering: &numbering,
         counters: Counters::default(),
@@ -231,6 +243,56 @@ fn load_graphics<'p>(
         }
     }
     Ok(loaded)
+}
+
+fn load_equations<'p>(
+    package: &mut Package<'_>,
+    parts: impl Iterator<Item = &'p Part>,
+) -> HashMap<String, String> {
+    let max_depth = package.limits().max_depth;
+    let mut equations = HashMap::new();
+    let mut tried = HashSet::new();
+    for part in parts {
+        if !part.has_name("OLEObject") {
+            continue;
+        }
+        let mut objects = Vec::new();
+        collect_ole_objects(part.root(), &mut objects);
+        for object in objects {
+            let Some(name) = equation_part(part, object) else {
+                continue;
+            };
+            if !tried.insert(name.clone()) {
+                continue;
+            }
+            let Ok(Some(bytes)) = package.part_bytes(&name) else {
+                continue;
+            };
+            let latex = cfb::stream(&bytes, "Equation Native", bytes.len())
+                .and_then(|native| math::equation(&native, max_depth));
+            if let Some(latex) = latex {
+                equations.insert(name, latex);
+            }
+        }
+    }
+    equations
+}
+
+fn collect_ole_objects<'e>(element: Element<'e>, objects: &mut Vec<Element<'e>>) {
+    for child in element.elements() {
+        if child.is(Ns::Office, "OLEObject") {
+            objects.push(child);
+        } else {
+            collect_ole_objects(child, objects);
+        }
+    }
+}
+
+fn equation_part(part: &Part, object: Element<'_>) -> Option<String> {
+    object
+        .attribute(Ns::None, "ProgID")
+        .filter(|program| program.trim().starts_with("Equation."))?;
+    part.embedding(object.attribute(Ns::R, "id")?)
 }
 
 #[derive(Default)]
@@ -730,6 +792,7 @@ struct Reader<'r, 'e> {
     binding: Option<Box<Binding>>,
     graphics: &'e HashMap<String, Part>,
     rendered_graphics: HashSet<String>,
+    equations: HashMap<String, String>,
     styles: &'r Styles,
     numbering: &'r Numbering,
     counters: Counters,
@@ -1645,6 +1708,18 @@ impl<'e> Reader<'_, 'e> {
     }
 
     fn picture(&mut self, element: Element<'e>, content: &mut Content) {
+        if element.is(Ns::W, "object")
+            && let Some(latex) = self.embedded_equation(element)
+        {
+            content.push(
+                &mut self.fields,
+                Piece::Inline(Inline::Math {
+                    latex,
+                    display: false,
+                }),
+            );
+            return;
+        }
         let images = if element.is(Ns::W, "drawing") {
             drawing_images(self.part, element)
         } else {
@@ -1669,6 +1744,12 @@ impl<'e> Reader<'_, 'e> {
             content.floating.append(&mut blocks);
         }
         self.text_boxes(element, content);
+    }
+
+    fn embedded_equation(&mut self, object: Element<'e>) -> Option<String> {
+        let ole = object.child(Ns::Office, "OLEObject")?;
+        let name = equation_part(self.part, ole)?;
+        self.equations.remove(&name)
     }
 
     fn graphic_blocks(&mut self, drawing: Element<'e>) -> Vec<Block> {

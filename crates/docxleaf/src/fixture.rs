@@ -176,3 +176,90 @@ pub(crate) fn read(bytes: &[u8]) -> Result<Document, Error> {
     let mut package = Package::open(bytes, &Limits::default())?;
     crate::body::read(&mut package)
 }
+
+pub(crate) fn compound(name: &str, data: &[u8]) -> Vec<u8> {
+    const SECTOR: usize = 512;
+    const END: u32 = 0xFFFF_FFFE;
+    const FREE: u32 = 0xFFFF_FFFF;
+    let mini = data.len() < 4096;
+    let mut payload = data.to_vec();
+    let unit = if mini { 64 } else { SECTOR };
+    payload.resize(payload.len().div_ceil(unit).max(1) * unit, 0);
+    let mut file = vec![0u8; SECTOR];
+    file[..8].copy_from_slice(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]);
+    let put = |file: &mut Vec<u8>, at: usize, value: u32| {
+        file[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    };
+    file[0x18..0x1A].copy_from_slice(&0x3Eu16.to_le_bytes());
+    file[0x1A..0x1C].copy_from_slice(&3u16.to_le_bytes());
+    file[0x1C..0x1E].copy_from_slice(&0xFFFEu16.to_le_bytes());
+    file[0x1E..0x20].copy_from_slice(&9u16.to_le_bytes());
+    file[0x20..0x22].copy_from_slice(&6u16.to_le_bytes());
+    put(&mut file, 0x2C, 1);
+    put(&mut file, 0x30, 1);
+    put(&mut file, 0x38, 4096);
+    put(&mut file, 0x3C, if mini { 2 } else { END });
+    put(&mut file, 0x40, u32::from(mini));
+    put(&mut file, 0x44, END);
+    for index in 0..109 {
+        put(
+            &mut file,
+            0x4C + index * 4,
+            if index == 0 { 0 } else { FREE },
+        );
+    }
+    let data_sectors = payload.len().div_ceil(SECTOR);
+    let mut fat = vec![FREE; SECTOR / 4];
+    fat[0] = 0xFFFF_FFFD;
+    fat[1] = END;
+    fat[2] = END;
+    for index in 0..data_sectors {
+        fat[3 + index] = if index + 1 == data_sectors {
+            END
+        } else {
+            u32::try_from(4 + index).unwrap()
+        };
+    }
+    for value in fat {
+        file.extend_from_slice(&value.to_le_bytes());
+    }
+    let entry = |name: &str, kind: u8, start: u32, size: usize| {
+        let mut entry = vec![0u8; 128];
+        let units: Vec<u16> = name.encode_utf16().chain([0]).collect();
+        for (index, unit) in units.iter().enumerate() {
+            entry[index * 2..index * 2 + 2].copy_from_slice(&unit.to_le_bytes());
+        }
+        entry[0x40..0x42].copy_from_slice(&u16::try_from(units.len() * 2).unwrap().to_le_bytes());
+        entry[0x42] = kind;
+        entry[0x44..0x50].fill(0xFF);
+        entry[0x74..0x78].copy_from_slice(&start.to_le_bytes());
+        entry[0x78..0x7C].copy_from_slice(&u32::try_from(size).unwrap().to_le_bytes());
+        entry
+    };
+    let mut directory = entry(
+        "Root Entry",
+        5,
+        if mini { 3 } else { END },
+        if mini { payload.len() } else { 0 },
+    );
+    directory.extend(entry(name, 2, if mini { 0 } else { 3 }, data.len()));
+    directory.resize(SECTOR, 0);
+    file.extend(directory);
+    let mut mini_fat = vec![FREE; SECTOR / 4];
+    if mini {
+        let count = payload.len() / 64;
+        for (index, slot) in mini_fat.iter_mut().enumerate().take(count) {
+            *slot = if index + 1 == count {
+                END
+            } else {
+                u32::try_from(index + 1).unwrap()
+            };
+        }
+    }
+    for value in mini_fat {
+        file.extend_from_slice(&value.to_le_bytes());
+    }
+    file.extend(payload);
+    file.resize(SECTOR * (4 + data_sectors), 0);
+    file
+}
