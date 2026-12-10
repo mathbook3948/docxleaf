@@ -5,6 +5,9 @@ use std::slice;
 
 use crate::anchors;
 use crate::anchors::is_anchor_name;
+use crate::binding;
+use crate::binding::Store;
+use crate::binding::Stores;
 use crate::error::Error;
 use crate::html;
 use crate::math;
@@ -101,9 +104,24 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
     )?;
 
     let chunks = load_chunks(package, &document);
+    let bound = [&document]
+        .into_iter()
+        .chain(footnotes.as_ref())
+        .chain(endnotes.as_ref())
+        .chain(comments.as_ref())
+        .chain(&running_parts)
+        .any(|part| part.has_name("dataBinding"));
+    let stores = if bound {
+        load_stores(package)
+    } else {
+        Stores::default()
+    };
     let mut reader = Reader {
         part: &document,
         chunks,
+        stores: &stores,
+        bound: None,
+        repeating: 0,
         graphics: &graphics,
         rendered_graphics: HashSet::new(),
         styles: &styles,
@@ -211,6 +229,42 @@ impl Chunks<'_> {
             .and_then(|name| self.blocks.remove(name))
             .unwrap_or_default()
     }
+}
+
+struct Bound {
+    lines: Vec<String>,
+    shown: bool,
+}
+
+fn load_stores(package: &mut Package<'_>) -> Stores {
+    let mut stores = Stores::default();
+    let limits = package.limits().clone();
+    for (id, name) in package.data_store_parts() {
+        let Ok(Some(bytes)) = package.part_bytes(&name) else {
+            continue;
+        };
+        let id = match id {
+            Some(id) => id.to_string(),
+            None => {
+                let Some(properties) = package.data_store_properties(&name) else {
+                    continue;
+                };
+                let Ok(Some(properties)) = package.part_bytes(&properties) else {
+                    continue;
+                };
+                let Some(id) = Store::parse(&properties, &limits)
+                    .and_then(|store| store.item_id().map(str::to_string))
+                else {
+                    continue;
+                };
+                id
+            }
+        };
+        if let Some(store) = Store::parse(&bytes, &limits) {
+            stores.add(&id, store);
+        }
+    }
+    stores
 }
 
 fn load_chunks<'e>(package: &mut Package<'_>, document: &'e Part) -> Chunks<'e> {
@@ -529,6 +583,9 @@ struct ReferencedComment {
 struct Reader<'r, 'e> {
     part: &'e Part,
     chunks: Chunks<'e>,
+    stores: &'r Stores,
+    bound: Option<Bound>,
+    repeating: usize,
     graphics: &'e HashMap<String, Part>,
     rendered_graphics: HashSet<String>,
     styles: &'r Styles,
@@ -711,8 +768,20 @@ impl<'e> Reader<'_, 'e> {
                 }
             }
             "sdt" => {
+                let repeats = repeats(element);
+                self.repeating += usize::from(repeats);
+                let outer = self.bind(element);
                 for content in element.children_named(Ns::W, "sdtContent") {
                     self.collect_blocks(content, blocks);
+                }
+                self.repeating -= usize::from(repeats);
+                if let Some(lines) = self.unbind(outer) {
+                    let mut inlines = Vec::new();
+                    push_lines(&mut inlines, lines, TextStyle::default());
+                    blocks.push(Block::Paragraph(Paragraph {
+                        role: Role::Body,
+                        inlines,
+                    }));
                 }
             }
             "altChunk" => {
@@ -883,8 +952,15 @@ impl<'e> Reader<'_, 'e> {
                 (Ns::W, "hyperlink") => self.hyperlink(element, style, content),
                 (Ns::W, "fldSimple") => self.simple_field(element, style, content),
                 (Ns::W, "sdt") => {
+                    let repeats = repeats(element);
+                    self.repeating += usize::from(repeats);
+                    let outer = self.bind(element);
                     for inner in element.children_named(Ns::W, "sdtContent") {
                         self.inlines(inner, style, content);
+                    }
+                    self.repeating -= usize::from(repeats);
+                    if let Some(lines) = self.unbind(outer) {
+                        self.show_lines(lines, style.style, content);
                     }
                 }
                 (Ns::W, "ins" | "moveTo" | "smartTag" | "customXml" | "dir" | "bdo") => {
@@ -933,6 +1009,14 @@ impl<'e> Reader<'_, 'e> {
             return;
         }
         let style = self.run_style(&properties, &inherited, &character);
+        if let Some(bound) = self.bound.as_mut() {
+            if !bound.shown {
+                bound.shown = true;
+                let lines = mem::take(&mut bound.lines);
+                self.show_lines(lines, style, content);
+            }
+            return;
+        }
         let symbol_font = symbol_font_of(&properties);
         for element in run.elements() {
             self.run_part(element, style, symbol_font.as_deref(), content);
@@ -1090,6 +1174,61 @@ impl<'e> Reader<'_, 'e> {
         let resolved = self.styles.character(Some(id));
         self.character_runs.insert(id.to_string(), resolved);
         resolved
+    }
+
+    fn bind(&mut self, sdt: Element<'_>) -> Option<Option<Bound>> {
+        if self.stores.is_empty() || self.repeating > 0 {
+            return None;
+        }
+        let properties = sdt.child(Ns::W, "sdtPr")?;
+        let binding = properties.child(Ns::W, "dataBinding")?;
+        let text = properties.child(Ns::W, "text");
+        let list = properties
+            .child(Ns::W, "dropDownList")
+            .or_else(|| properties.child(Ns::W, "comboBox"));
+        if text.is_none() && list.is_none() {
+            return None;
+        }
+        let value = self.stores.value(
+            binding.attribute(Ns::W, "storeItemID"),
+            binding
+                .attribute(Ns::W, "prefixMappings")
+                .unwrap_or_default(),
+            binding.attribute(Ns::W, "xpath")?,
+        )?;
+        let shown = list
+            .and_then(|list| {
+                list.children_named(Ns::W, "listItem")
+                    .find(|item| item.attribute(Ns::W, "value") == Some(value))
+                    .and_then(|item| item.attribute(Ns::W, "displayText"))
+            })
+            .unwrap_or(value);
+        if shown.trim().is_empty() {
+            return None;
+        }
+        let multiline = text
+            .and_then(|text| text.attribute(Ns::W, "multiLine"))
+            .is_some_and(|value| matches!(value, "1" | "true" | "on"));
+        let lines = binding::displayed(shown, multiline);
+        Some(self.bound.replace(Bound {
+            lines,
+            shown: false,
+        }))
+    }
+
+    fn unbind(&mut self, outer: Option<Option<Bound>>) -> Option<Vec<String>> {
+        let outer = outer?;
+        let bound = mem::replace(&mut self.bound, outer)?;
+        (!bound.shown).then_some(bound.lines)
+    }
+
+    fn show_lines(&mut self, lines: Vec<String>, style: TextStyle, content: &mut Content) {
+        for (index, line) in lines.into_iter().enumerate() {
+            if index > 0 {
+                content.push(&mut self.fields, Piece::Inline(Inline::LineBreak));
+            }
+            content.text(&mut self.fields, line, style);
+        }
     }
 
     fn run_style(
@@ -1813,6 +1952,25 @@ fn table_anchors(table: Element<'_>) -> Vec<Inline> {
         anchors.extend(row.elements().filter_map(anchor_of));
     }
     anchors
+}
+
+fn repeats(sdt: Element<'_>) -> bool {
+    sdt.child(Ns::W, "sdtPr").is_some_and(|properties| {
+        properties.elements().any(|property| {
+            property.is(Ns::W15, "repeatingSection") || property.is(Ns::W15, "repeatingSectionItem")
+        })
+    })
+}
+
+fn push_lines(inlines: &mut Vec<Inline>, lines: Vec<String>, style: TextStyle) {
+    for (index, line) in lines.into_iter().enumerate() {
+        if index > 0 {
+            inlines.push(Inline::LineBreak);
+        }
+        if !line.is_empty() {
+            inlines.push(Inline::Text { text: line, style });
+        }
+    }
 }
 
 fn wrapped<'e>(parent: Element<'e>, name: &'e str) -> Vec<Element<'e>> {

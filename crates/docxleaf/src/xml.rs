@@ -364,6 +364,25 @@ impl Tree {
             .unwrap_or_default()
     }
 
+    pub(crate) fn has_name(&self, name: &str) -> bool {
+        let mut candidate = self
+            .name_ids
+            .get(&self.name_seed.hash(name))
+            .copied()
+            .unwrap_or(NONE);
+        while candidate != NONE {
+            if self.name_of(candidate) == name {
+                return true;
+            }
+            candidate = self
+                .name_next
+                .get(candidate as usize)
+                .copied()
+                .unwrap_or(NONE);
+        }
+        false
+    }
+
     fn intern(&mut self, name: &str, budget: &mut TreeBudget) -> Result<u32, Error> {
         let hash = self.name_seed.hash(name);
         let first = self.name_ids.get(&hash).copied();
@@ -913,7 +932,7 @@ fn requires_understood(resolver: &NamespaceResolver, requires: &str) -> bool {
     any
 }
 
-fn decode(bytes: &[u8]) -> Result<Cow<'_, str>, Error> {
+pub(crate) fn decode(bytes: &[u8]) -> Result<Cow<'_, str>, Error> {
     if let Some(rest) = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
         return utf8(rest);
     }

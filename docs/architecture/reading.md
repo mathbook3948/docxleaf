@@ -178,6 +178,15 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - Several `pPr` or `rPr` in one paragraph, run, or style apply as one properties element in order, each property taking its last statement, and `numPr` and `rFonts` merge their `numId`, `ilvl`, and font attributes the same way.
 - Style definitions and `docDefaults` follow the same repeated-property rule by analogy, since they share the schema types `CT_RPr` and `CT_PPr`, without direct Word evidence.
 - Every `sdtContent` of one control reads in order as one content, at block, row, cell, and run level.
+- A plain-text, drop-down, or combo-box content control with a `dataBinding` shows the value its XPath selects in the bound data store instead of its stored content, as Word refreshes it when it opens the file.
+- The data stores are the custom XML parts, keyed by the `itemID` of their properties part, and the core and extended document properties under the store IDs Word gives them.
+- A `storeItemID` that names no readable store falls back to the first store the XPath fits, and a store that is not well formed is not read, as Word repairs such a file.
+- The XPath read is an absolute path of named steps with an optional position, ending in an element, `text()`, or an attribute, and any other XPath leaves the stored content.
+- An empty or missing value leaves the stored content, which is then Word's placeholder or the last value Word saved.
+- A line break in the value is a break in a control marked `multiLine` and is dropped otherwise, and a drop-down or combo box shows the display text of the list item whose value matches.
+- The value replaces the text of the control's first run, in that run's formatting, and the control's other runs are left out.
+- Date and check box controls, rich text controls, and controls inside a Word 2013 repeating section keep their stored content.
+- The data stores are read only when some part has a `dataBinding`, so other documents pay nothing for them.
 - Several `txbxContent` in one VML text box read last to first, and several in one `wps:txbx` read only the last.
 - The order of `txbxContent` applies only to siblings under one parent, so shapes in a group read in document order.
 - An `altChunk` in the main document reads its HTML, XHTML, MHT, or plain-text part in place, as Word imports it when it opens the file, and a chunk of any other type, such as RTF or a nested DOCX, is skipped.
