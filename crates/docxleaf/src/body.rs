@@ -7,6 +7,7 @@ use std::slice;
 use crate::anchors;
 use crate::anchors::is_anchor_name;
 use crate::binding;
+use crate::binding::Items;
 use crate::binding::Stores;
 use crate::dates;
 use crate::dates::Formatted;
@@ -901,10 +902,8 @@ impl<'e> Reader<'_, 'e> {
                 }
             }
             "sdt" => {
-                let unshown = self.control(element, |reader| {
-                    for content in element.children_named(Ns::W, "sdtContent") {
-                        reader.collect_blocks(content, blocks);
-                    }
+                let unshown = self.control(element, |reader, content| {
+                    reader.collect_blocks(content, blocks)
                 });
                 if let Some(lines) = unshown {
                     let mut inlines = Vec::new();
@@ -1094,10 +1093,8 @@ impl<'e> Reader<'_, 'e> {
                 (Ns::W, "hyperlink") => self.hyperlink(element, style, content),
                 (Ns::W, "fldSimple") => self.simple_field(element, style, content),
                 (Ns::W, "sdt") => {
-                    let unshown = self.control(element, |reader| {
-                        for inner in element.children_named(Ns::W, "sdtContent") {
-                            reader.inlines(inner, style, content);
-                        }
+                    let unshown = self.control(element, |reader, inner| {
+                        reader.inlines(inner, style, content);
                     });
                     if let Some(lines) = unshown {
                         self.show_lines(lines, style.style, content);
@@ -1318,15 +1315,38 @@ impl<'e> Reader<'_, 'e> {
         resolved
     }
 
-    fn control(&mut self, sdt: Element<'e>, read: impl FnOnce(&mut Self)) -> Option<Vec<String>> {
+    fn control(
+        &mut self,
+        sdt: Element<'e>,
+        mut read: impl FnMut(&mut Self, Element<'e>),
+    ) -> Option<Vec<String>> {
         let Some(binding) = self.binding.as_deref_mut() else {
-            read(self);
+            for content in sdt.children_named(Ns::W, "sdtContent") {
+                read(self, content);
+            }
             return None;
         };
+        if let Some(repeat) = expand(binding, sdt) {
+            for index in 0..repeat.count {
+                let binding = self.binding.as_deref_mut()?;
+                let item = binding.stores.item(&repeat.items, index)?;
+                let outer = binding.stores.enter(&repeat.items, item);
+                for content in repeat.template.children_named(Ns::W, "sdtContent") {
+                    read(self, content);
+                }
+                self.binding
+                    .as_deref_mut()?
+                    .stores
+                    .leave(&repeat.items, outer);
+            }
+            return None;
+        }
         let repeats = usize::from(repeats(sdt));
         binding.repeating += repeats;
         let scope = bind(binding, sdt);
-        read(self);
+        for content in sdt.children_named(Ns::W, "sdtContent") {
+            read(self, content);
+        }
         let binding = self.binding.as_deref_mut()?;
         binding.repeating -= repeats;
         match scope {
@@ -1709,45 +1729,61 @@ impl<'e> Reader<'_, 'e> {
     }
 
     fn table_rows(&mut self, table: Element<'e>) -> Vec<Row> {
-        let mut rows: Vec<Row> = Vec::new();
-        let mut owners = MergeOwners::default();
-        for row in wrapped(table, "tr") {
-            let properties = row.child(Ns::W, "trPr");
-            if properties
-                .and_then(|properties| properties.child(Ns::W, "del"))
-                .is_some()
-            {
-                continue;
+        let mut rows = Rows::default();
+        self.collect_rows(table, &mut rows);
+        rows.rows
+    }
+
+    fn collect_rows(&mut self, parent: Element<'e>, rows: &mut Rows) {
+        for element in parent.elements() {
+            if element.is(Ns::W, "tr") {
+                self.row(element, rows);
+            } else if element.is(Ns::W, "sdt") {
+                self.control(element, |reader, content| {
+                    reader.collect_rows(content, rows)
+                });
+            } else if element.is(Ns::W, "customXml") || element.is(Ns::W, "ins") {
+                self.collect_rows(element, rows);
             }
-            let grid = |name: &str| {
-                properties
-                    .and_then(|properties| properties.child(Ns::W, name))
-                    .and_then(|grid| grid.attribute(Ns::W, "val"))
-                    .and_then(|value| value.trim().parse::<u32>().ok())
-                    .filter(|columns| *columns > 0)
-            };
-            let row_index = rows.len();
-            let mut cells: Vec<Cell> = Vec::new();
-            let mut column = 0usize;
-            if let Some(columns) = grid("gridBefore") {
-                owners.start(&mut cells, row_index, &mut column, empty_cell(columns));
-            }
-            for cell in wrapped(row, "tc") {
-                let Some((cell, continues)) = self.cell(cell) else {
-                    continue;
-                };
-                if continues && owners.continue_from(&mut rows, row_index, column) {
-                    column = column.saturating_add(columns_of(&cell));
-                } else {
-                    owners.start(&mut cells, row_index, &mut column, cell);
-                }
-            }
-            if let Some(columns) = grid("gridAfter") {
-                owners.start(&mut cells, row_index, &mut column, empty_cell(columns));
-            }
-            rows.push(Row { cells });
         }
-        rows
+    }
+
+    fn row(&mut self, row: Element<'e>, rows: &mut Rows) {
+        let Rows { rows, owners } = rows;
+        let properties = row.child(Ns::W, "trPr");
+        if properties
+            .and_then(|properties| properties.child(Ns::W, "del"))
+            .is_some()
+        {
+            return;
+        }
+        let grid = |name: &str| {
+            properties
+                .and_then(|properties| properties.child(Ns::W, name))
+                .and_then(|grid| grid.attribute(Ns::W, "val"))
+                .and_then(|value| value.trim().parse::<u32>().ok())
+                .filter(|columns| *columns > 0)
+        };
+        let row_index = rows.len();
+        let mut cells: Vec<Cell> = Vec::new();
+        let mut column = 0usize;
+        if let Some(columns) = grid("gridBefore") {
+            owners.start(&mut cells, row_index, &mut column, empty_cell(columns));
+        }
+        for cell in wrapped(row, "tc") {
+            let Some((cell, continues)) = self.cell(cell) else {
+                continue;
+            };
+            if continues && owners.continue_from(rows, row_index, column) {
+                column = column.saturating_add(columns_of(&cell));
+            } else {
+                owners.start(&mut cells, row_index, &mut column, cell);
+            }
+        }
+        if let Some(columns) = grid("gridAfter") {
+            owners.start(&mut cells, row_index, &mut column, empty_cell(columns));
+        }
+        rows.push(Row { cells });
     }
 
     fn cell(&mut self, cell: Element<'e>) -> Option<(Cell, bool)> {
@@ -1776,6 +1812,12 @@ impl<'e> Reader<'_, 'e> {
             continues,
         ))
     }
+}
+
+#[derive(Default)]
+struct Rows {
+    rows: Vec<Row>,
+    owners: MergeOwners,
 }
 
 #[derive(Default)]
@@ -2193,6 +2235,65 @@ fn check_box_glyph(check: Element<'_>, value: &str) -> char {
             is_document_char(*glyph) && !glyph.is_whitespace() && !symbols::is_private_use(*glyph)
         })
         .unwrap_or(fallback)
+}
+
+struct Repeat<'e> {
+    items: Items,
+    count: u32,
+    template: Element<'e>,
+}
+
+fn expand<'e>(binding: &mut Binding, sdt: Element<'e>) -> Option<Repeat<'e>> {
+    if binding.repeating > 0 {
+        return None;
+    }
+    let properties = sdt.child(Ns::W, "sdtPr")?;
+    properties.child(Ns::W15, "repeatingSection")?;
+    let data = properties.child(Ns::W15, "dataBinding")?;
+    let items = binding.stores.items(
+        data.attribute(Ns::W, "storeItemID"),
+        data.attribute(Ns::W, "prefixMappings").unwrap_or_default(),
+        data.attribute(Ns::W, "xpath")?,
+    )?;
+    let count = binding.stores.count(&items);
+    if count == 0 {
+        return None;
+    }
+    let template = sdt
+        .children_named(Ns::W, "sdtContent")
+        .flat_map(Element::elements)
+        .find(|element| {
+            element.is(Ns::W, "sdt")
+                && element.child(Ns::W, "sdtPr").is_some_and(|properties| {
+                    properties.child(Ns::W15, "repeatingSectionItem").is_some()
+                })
+        })?;
+    let cost = u64::from(count).saturating_mul(weight(template));
+    binding.shown_bytes_left = binding.shown_bytes_left.checked_sub(cost)?;
+    Some(Repeat {
+        items,
+        count,
+        template,
+    })
+}
+
+fn weight(element: Element<'_>) -> u64 {
+    let mut total = 0u64;
+    let mut pending = vec![element];
+    while let Some(element) = pending.pop() {
+        #[cfg(test)]
+        binding::worked(1);
+        total = total.saturating_add(1);
+        for child in element.children() {
+            match child {
+                Child::Element(child) => pending.push(child),
+                Child::Text(text) => {
+                    total = total.saturating_add(u64::try_from(text.len()).unwrap_or(u64::MAX));
+                }
+            }
+        }
+    }
+    total
 }
 
 fn repeats(sdt: Element<'_>) -> bool {

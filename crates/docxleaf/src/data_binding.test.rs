@@ -227,6 +227,152 @@ fn a_repeating_section_keeps_its_stored_items() {
     assert_eq!(docx(&body, ITEM), "Before **Stale**more after\n");
 }
 
+const ITEMS: &str = r#"<d:data xmlns:d="urn:data"><d:items><d:item><d:name>A</d:name><d:subs><d:sub>a1</d:sub><d:sub>a2</d:sub></d:subs></d:item><d:item><d:name>B</d:name><d:subs><d:sub>b1</d:sub></d:subs></d:item><d:item><d:name>C</d:name></d:item></d:items><d:none/></d:data>"#;
+
+fn section_binding(xpath: &str) -> String {
+    format!(
+        r#"<w15:dataBinding w:prefixMappings="xmlns:d='urn:data'" w:xpath="{xpath}" w:storeItemID="{STORE}"/>"#
+    )
+}
+
+fn section(xpath: &str, items: &str) -> String {
+    format!(
+        r#"<w:sdt><w:sdtPr>{}<w15:repeatingSection/></w:sdtPr><w:sdtContent>{items}</w:sdtContent></w:sdt>"#,
+        section_binding(xpath)
+    )
+}
+
+fn item(content: &str) -> String {
+    format!(
+        r#"<w:sdt><w:sdtPr><w15:repeatingSectionItem/></w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt>"#
+    )
+}
+
+fn named(xpath: &str, surface: &str) -> String {
+    format!(
+        r#"<w:p><w:r><w:t xml:space="preserve">Item: </w:t></w:r><w:sdt><w:sdtPr>{}<w:text/></w:sdtPr><w:sdtContent><w:r><w:t>{surface}</w:t></w:r></w:sdtContent></w:sdt></w:p>"#,
+        binding(STORE, xpath)
+    )
+}
+
+#[test]
+fn a_repeating_section_shows_its_first_item_once_per_bound_node() {
+    let body = section(
+        "/d:data[1]/d:items[1]/d:item",
+        &(item(&named("/d:data[1]/d:items[1]/d:item[1]/d:name[1]", "Stale"))
+            + &item(&named(
+                "/d:data[1]/d:items[1]/d:item[2]/d:name[1]",
+                "Second",
+            ))),
+    );
+    assert_eq!(docx(&body, ITEMS), "Item: A\n\nItem: B\n\nItem: C\n");
+}
+
+#[test]
+fn a_repeating_section_with_no_bound_node_keeps_its_stored_items() {
+    for xpath in [
+        "/d:data[1]/d:none[1]/d:item",
+        "/d:data[1]/d:missing[1]/d:item",
+    ] {
+        let body = section(
+            xpath,
+            &item(&named("/d:data[1]/d:items[1]/d:item[1]/d:name[1]", "Stale")),
+        );
+        assert_eq!(docx(&body, ITEMS), "Item: Stale\n", "{xpath}");
+    }
+}
+
+#[test]
+fn repeating_rows_follow_the_bound_nodes() {
+    let cell = |xpath: &str| {
+        format!(
+            r#"<w:tc><w:sdt><w:sdtPr>{}<w:text/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>Stale</w:t></w:r></w:p></w:sdtContent></w:sdt></w:tc>"#,
+            binding(STORE, xpath)
+        )
+    };
+    let row = format!(
+        "<w:tr>{}</w:tr>",
+        cell("/d:data[1]/d:items[1]/d:item[1]/d:name[1]")
+    );
+    let body = format!(
+        r#"<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Name</w:t></w:r></w:p></w:tc></w:tr>{}</w:tbl>"#,
+        section("/d:data[1]/d:items[1]/d:item[1]", &item(&row))
+    );
+    assert_eq!(
+        docx(&body, ITEMS),
+        "| Name |\n| --- |\n| A |\n| B |\n| C |\n"
+    );
+}
+
+#[test]
+fn nested_repeating_sections_follow_their_own_item() {
+    let inner = section(
+        "/d:data[1]/d:items[1]/d:item[1]/d:subs[1]/d:sub",
+        &item(&named(
+            "/d:data[1]/d:items[1]/d:item[1]/d:subs[1]/d:sub[1]",
+            "Stale",
+        )),
+    );
+    let body = section(
+        "/d:data[1]/d:items[1]/d:item",
+        &item(&(named("/d:data[1]/d:items[1]/d:item[1]/d:name[1]", "Stale") + &inner)),
+    );
+    assert_eq!(
+        docx(&body, ITEMS),
+        "Item: A\n\nItem: a1\n\nItem: a2\n\nItem: B\n\nItem: b1\n\nItem: C\n\nItem: Stale\n"
+    );
+}
+
+#[test]
+fn repeated_items_stay_within_the_size_of_the_input() {
+    let text = "x".repeat(64 * 1024);
+    let template = item(&format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"));
+    let few = format!(
+        r#"<d:data xmlns:d="urn:data"><d:items>{}</d:items></d:data>"#,
+        "<d:item/>".repeat(3)
+    );
+    let body = section("/d:data[1]/d:items[1]/d:item", &template);
+    assert_eq!(docx(&body, &few).matches(&text).count(), 3);
+    for items in [4096, 16384] {
+        let data = format!(
+            r#"<d:data xmlns:d="urn:data"><d:items>{}</d:items></d:data>"#,
+            "<d:item/>".repeat(items)
+        );
+        let body = body.repeat(4);
+        let input = body.len() + data.len();
+        let shown = docx(&body, &data);
+        assert!(
+            shown.len() < 6 * input + (1 << 20),
+            "{items}: {} of {input}",
+            shown.len()
+        );
+        assert!(shown.matches(&text).count() >= 4);
+    }
+}
+
+#[test]
+fn sections_past_the_budget_stay_linear() {
+    for size in [8, 4096] {
+        let template = item(&format!(
+            "<w:p><w:r><w:t>{}</w:t></w:r></w:p>",
+            "x".repeat(size)
+        ));
+        let work = |sections: usize| {
+            let data = format!(
+                r#"<d:data xmlns:d="urn:data"><d:items>{}</d:items></d:data>"#,
+                "<d:item/>".repeat(sections * 64)
+            );
+            let body = section("/d:data[1]/d:items[1]/d:item", &template).repeat(sections);
+            let before = crate::binding::work();
+            docx(&body, &data);
+            crate::binding::work() - before
+        };
+        let small = work(256);
+        let large = work(1024);
+        assert!(large <= 5 * small + 1024, "{size}: {small} -> {large}");
+    }
+}
+
 #[test]
 fn many_controls_bound_to_a_large_store_stay_linear() {
     let entries = 20_000;

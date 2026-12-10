@@ -195,7 +195,13 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - An empty or missing value leaves the stored content, which is then Word's placeholder or the last value Word saved.
 - A line break in the value is a break in a control marked `multiLine` and is dropped otherwise, and a drop-down or combo box shows the display text of the list item whose value matches.
 - The value replaces the text of the control's first run, in that run's formatting, and the control's other runs are left out.
-- Picture, building block, group, citation, bibliography, and equation controls, and controls inside a Word 2013 repeating section, keep their stored content.
+- Picture, building block, group, citation, bibliography, and equation controls keep their stored content.
+- A Word 2013 repeating section bound with `w15:dataBinding` shows its first `repeatingSectionItem` once for each element its XPath names, counting from the first sibling whatever position the last step gives, as Word rebuilds the section when it opens the file.
+- Inside the i-th copy, any binding whose path passes through the first item reads through the i-th item instead, so nested repeating sections follow their own item.
+- A repeating section whose XPath names no element keeps its stored items with their stored content, as Word leaves the last saved instance in place when the data holds none.
+- Repeating sections hold body content, runs in a paragraph, or table rows, and the other stored items and anything beside the items are left out of a rebuilt section.
+- Each store records how many same-named siblings each element has, so finding the number of items costs one lookup whatever the data holds.
+- A rebuilt section charges the number of items times the size of its first item, counted in nodes and text bytes, to the same allowance as bound values, and a section past what is left keeps its stored items.
 - The data stores are read only when some part has a `dataBinding`, so other documents pay nothing for them.
 - All stores share one path index, so a binding costs the same whatever the number of stores, and the stores count against `max_tree_bytes`.
 - The values bindings show add up to at most four times the bytes read from the package plus 1 MiB, and a control past that shows its stored content, so output stays linear in the input when many controls show one large value.
