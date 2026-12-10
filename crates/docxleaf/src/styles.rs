@@ -16,6 +16,8 @@ pub(crate) struct Styles {
     defaults: RunDef,
     default_paragraph: Option<String>,
     default_character: Option<String>,
+    default_table: Option<String>,
+    cascades: HashMap<String, RunDef>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -25,11 +27,14 @@ pub(crate) struct Toggles {
     strike: bool,
     caps: bool,
     small_caps: bool,
+    vanish: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct RunBase {
     pub(crate) style: TextStyle,
+    double_strike: bool,
+    look: bool,
     defaults: Toggles,
     paragraph: Toggles,
 }
@@ -38,6 +43,7 @@ pub(crate) struct RunBase {
 pub(crate) struct CharacterRun {
     pub(crate) link: bool,
     toggles: Toggles,
+    double_strike: Option<bool>,
     underline: Option<bool>,
     vertical: Option<Vertical>,
     code: Option<bool>,
@@ -74,10 +80,12 @@ struct RunDef {
     bold: Option<bool>,
     italic: Option<bool>,
     strike: Option<bool>,
+    double_strike: Option<bool>,
     underline: Option<bool>,
     highlight: Option<bool>,
     caps: Option<bool>,
     small_caps: Option<bool>,
+    vanish: Option<bool>,
     vertical: Option<Vertical>,
     font: Option<String>,
 }
@@ -88,37 +96,34 @@ pub(crate) fn toggle_is_on(element: Element<'_>) -> bool {
 
 impl RunDef {
     fn read(run: &Properties<'_>) -> Self {
-        let single = run.child("strike").map(toggle_is_on);
-        let double = run.child("dstrike").map(toggle_is_on);
         Self {
             bold: run.child("b").map(toggle_is_on),
             italic: run.child("i").map(toggle_is_on),
-            strike: match (single, double) {
-                (None, None) => None,
-                (single, double) => Some(single == Some(true) || double == Some(true)),
-            },
+            strike: run.child("strike").map(toggle_is_on),
+            double_strike: run.child("dstrike").map(toggle_is_on),
             underline: run.child("u").and_then(underline_of),
             highlight: run.child("highlight").and_then(highlight_of),
             caps: run.child("caps").map(toggle_is_on),
             small_caps: run.child("smallCaps").map(toggle_is_on),
+            vanish: run.child("vanish").map(toggle_is_on),
             vertical: run.child("vertAlign").and_then(vertical_of),
             font: font_of(run),
         }
     }
 
-    fn cascade(chain: &[&StyleDef]) -> Self {
-        let nearest =
-            |pick: fn(&RunDef) -> Option<bool>| chain.iter().find_map(|def| pick(&def.run));
+    fn under(&self, parent: &Self) -> Self {
         Self {
-            bold: nearest(|run| run.bold),
-            italic: nearest(|run| run.italic),
-            strike: nearest(|run| run.strike),
-            underline: nearest(|run| run.underline),
-            highlight: nearest(|run| run.highlight),
-            caps: nearest(|run| run.caps),
-            small_caps: nearest(|run| run.small_caps),
-            vertical: chain.iter().find_map(|def| def.run.vertical),
-            font: chain.iter().find_map(|def| def.run.font.clone()),
+            bold: self.bold.or(parent.bold),
+            italic: self.italic.or(parent.italic),
+            strike: self.strike.or(parent.strike),
+            double_strike: self.double_strike.or(parent.double_strike),
+            underline: self.underline.or(parent.underline),
+            highlight: self.highlight.or(parent.highlight),
+            caps: self.caps.or(parent.caps),
+            small_caps: self.small_caps.or(parent.small_caps),
+            vanish: self.vanish.or(parent.vanish),
+            vertical: self.vertical.or(parent.vertical),
+            font: self.font.clone().or_else(|| parent.font.clone()),
         }
     }
 
@@ -129,6 +134,7 @@ impl RunDef {
             strike: self.strike.unwrap_or(false),
             caps: self.caps.unwrap_or(false),
             small_caps: self.small_caps.unwrap_or(false),
+            vanish: self.vanish.unwrap_or(false),
         }
     }
 }
@@ -138,7 +144,19 @@ impl Toggles {
         Self {
             caps: self.caps,
             small_caps: self.small_caps,
+            vanish: self.vanish,
             ..Self::default()
+        }
+    }
+
+    fn switched_by(self, other: Self) -> Self {
+        Self {
+            bold: self.bold != other.bold,
+            italic: self.italic != other.italic,
+            strike: self.strike != other.strike,
+            caps: self.caps != other.caps,
+            small_caps: self.small_caps != other.small_caps,
+            vanish: self.vanish != other.vanish,
         }
     }
 
@@ -149,6 +167,7 @@ impl Toggles {
             strike: self.strike || other.strike,
             caps: self.caps || other.caps,
             small_caps: self.small_caps || other.small_caps,
+            vanish: self.vanish || other.vanish,
         }
     }
 
@@ -161,6 +180,7 @@ impl Toggles {
             strike: flip(self.strike, paragraph.strike, character.strike),
             caps: flip(self.caps, paragraph.caps, character.caps),
             small_caps: flip(self.small_caps, paragraph.small_caps, character.small_caps),
+            vanish: flip(self.vanish, paragraph.vanish, character.vanish),
         }
     }
 }
@@ -173,12 +193,45 @@ pub(crate) fn conveys_look(role: &Role) -> bool {
 }
 
 impl RunBase {
+    pub(crate) fn in_table(self, table: Toggles) -> Self {
+        let mut paragraph = self.paragraph.switched_by(table);
+        if self.look {
+            paragraph = paragraph.without_emphasis();
+        }
+        let toggles = self.defaults.either(paragraph);
+        let mut style = self.style;
+        style.bold = toggles.bold;
+        style.italic = toggles.italic;
+        style.strike = toggles.strike || self.double_strike;
+        style.caps = toggles.caps;
+        style.small_caps = toggles.small_caps;
+        Self {
+            style,
+            paragraph,
+            ..self
+        }
+    }
+
+    pub(crate) fn hides(&self, character: &CharacterRun) -> bool {
+        self.defaults
+            .toggled_by(self.paragraph, character.toggles)
+            .vanish
+    }
+
+    pub(crate) fn strikes(&self, character: &CharacterRun) -> (bool, bool) {
+        let toggles = self.defaults.toggled_by(self.paragraph, character.toggles);
+        (
+            toggles.strike,
+            character.double_strike.unwrap_or(self.double_strike),
+        )
+    }
+
     pub(crate) fn apply(&self, character: &CharacterRun) -> TextStyle {
         let toggles = self.defaults.toggled_by(self.paragraph, character.toggles);
         TextStyle {
             bold: toggles.bold,
             italic: toggles.italic,
-            strike: toggles.strike,
+            strike: toggles.strike || character.double_strike.unwrap_or(self.double_strike),
             caps: toggles.caps,
             small_caps: toggles.small_caps,
             underline: character.underline.unwrap_or(self.style.underline),
@@ -448,13 +501,53 @@ impl Styles {
             defaults,
             default_paragraph: default_of("paragraph"),
             default_character: default_of("character"),
+            default_table: default_of("table"),
+            cascades: HashMap::new(),
         };
+        styles.cascades = styles.resolve_cascades();
         let normal_font = styles
             .default_paragraph
             .as_deref()
             .and_then(|id| styles.font_of_chain(id));
         styles.base_font = normal_font.or_else(|| styles.defaults.font.clone());
         styles
+    }
+
+    fn resolve_cascades(&self) -> HashMap<String, RunDef> {
+        let mut resolved: HashMap<String, RunDef> = HashMap::with_capacity(self.by_id.len());
+        for start in self.by_id.keys() {
+            if resolved.contains_key(start) {
+                continue;
+            }
+            let mut path: Vec<&str> = Vec::new();
+            let mut next = Some(start.as_str());
+            while let Some(id) = next {
+                if path.len() >= MAX_CHAIN || path.contains(&id) || resolved.contains_key(id) {
+                    break;
+                }
+                let Some((key, def)) = self.by_id.get_key_value(id) else {
+                    break;
+                };
+                path.push(key.as_str());
+                next = def.based_on.as_deref();
+            }
+            let mut below = next
+                .and_then(|id| resolved.get(id))
+                .cloned()
+                .unwrap_or_default();
+            for id in path.into_iter().rev() {
+                let Some(def) = self.by_id.get(id) else {
+                    continue;
+                };
+                below = def.run.under(&below);
+                resolved.insert(id.to_string(), below.clone());
+            }
+        }
+        resolved
+    }
+
+    fn cascade(&self, style_id: &str) -> RunDef {
+        self.cascades.get(style_id).cloned().unwrap_or_default()
     }
 
     fn font_of_chain(&self, style_id: &str) -> Option<String> {
@@ -540,7 +633,7 @@ impl Styles {
         };
         let chain = self.chain(style_id);
         let link = self.is_link_style(style_id);
-        let cascade = RunDef::cascade(&chain);
+        let cascade = self.cascade(style_id);
         let code_named = chain
             .iter()
             .any(|def| def.name.as_deref().is_some_and(is_code_run_name));
@@ -548,33 +641,46 @@ impl Styles {
         CharacterRun {
             link,
             toggles: cascade.toggles(),
+            double_strike: cascade.double_strike,
             underline: if link { Some(false) } else { cascade.underline },
             vertical: cascade.vertical,
             code: if code_named { Some(true) } else { code_font },
         }
     }
 
+    pub(crate) fn table_toggles(&self, style_id: Option<&str>) -> Toggles {
+        style_id
+            .filter(|id| self.by_id.contains_key(*id))
+            .or(self.default_table.as_deref())
+            .map(|id| self.cascade(id).toggles())
+            .unwrap_or_default()
+    }
+
     pub(crate) fn paragraph_run(&self, style_id: Option<&str>, role: &Role) -> RunBase {
         let style_id = style_id
             .filter(|id| self.by_id.contains_key(*id))
             .or(self.default_paragraph.as_deref());
-        let chain = style_id.map_or_else(Vec::new, |id| self.chain(id));
-        let paragraph = RunDef::cascade(&chain);
+        let paragraph = style_id.map(|id| self.cascade(id)).unwrap_or_default();
+        let look = conveys_look(role);
         let (mut defaults, mut own) = (self.defaults.toggles(), paragraph.toggles());
-        let (mut underline, mut highlight) = (
+        let (mut underline, mut highlight, mut double_strike) = (
             paragraph.underline.or(self.defaults.underline),
             paragraph.highlight.or(self.defaults.highlight),
+            paragraph.double_strike.or(self.defaults.double_strike),
         );
-        if conveys_look(role) {
+        if look {
             (defaults, own) = (defaults.without_emphasis(), own.without_emphasis());
-            (underline, highlight) = (None, None);
+            (underline, highlight, double_strike) = (None, None, None);
         }
         let toggles = defaults.either(own);
+        let double_strike = double_strike.unwrap_or(false);
         RunBase {
+            double_strike,
+            look,
             style: TextStyle {
                 bold: toggles.bold,
                 italic: toggles.italic,
-                strike: toggles.strike,
+                strike: toggles.strike || double_strike,
                 caps: toggles.caps,
                 small_caps: toggles.small_caps,
                 underline: underline.unwrap_or(false),

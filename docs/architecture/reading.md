@@ -63,12 +63,16 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A paragraph whose style chain has a quote style name, `Quote`, `Intense Quote`, Word's `Block Text`, or LibreOffice's `Block Quotation` or `Quotations`, is a block quote, and consecutive quote paragraphs form one quote.
 - A paragraph is a line of code when its style chain has a known code style name, such as `HTML Preformatted` or `Source Code`, or a monospace font, and consecutive code lines form one fenced code block.
 - A run's formatting is resolved in this order: `docDefaults`, the paragraph style chain of the paragraph's style or the default paragraph style, the character style chain of its `rStyle` or the default character style, then its direct properties, and within one chain the nearest definition wins.
-- The toggles `b`, `i`, `strike`, `dstrike`, `caps`, and `smallCaps` combine the paragraph style and the character style by exclusive or, so a character style that sets `b` in a bold paragraph style turns bold off, a style value of false toggles nothing, and `docDefaults` and direct properties are absolute.
+- The toggles `b`, `i`, `strike`, `caps`, `smallCaps`, and `vanish` combine the table style, the paragraph style, and the character style by exclusive or, so a character style that sets `b` in a bold paragraph style turns bold off, a style value of false toggles nothing, and `docDefaults` and direct properties are absolute.
+- A table style takes part only through its own run properties, without its conditional formats for first rows or banded rows, and the innermost table's style applies to a nested table.
+- A table without a known `tblStyle` takes the default table style, the table style marked `w:default`.
+- The run properties of every style are resolved along its `basedOn` chain once when the styles load, so a document with many styles on deep chains pays for each style once.
+- `vanish` reached through any style level hides the run as a direct `vanish` does, as Word's printed text shows in docx4j's `toggle-w1` probes.
 - A `u`, `highlight`, or `vertAlign` whose `val` is missing or not exactly a value of its enumeration is ignored as if absent, so an inherited value stands, and the enumerations are case-sensitive.
 - A `u` whose `val` is one of the on/off words `true`, `false`, `1`, `0`, `on`, or `off` is `none`, as Word reads it.
 - A character style's `highlight` is not read, since Word shows none from it, while a paragraph style's and a run's own are.
 - Word's own saves of a direct `highlight` over a character style that has a `highlight` drop the direct one (probe H7 in highlight-char-styles and M6 in props-enum-styles), so those two probe pairs differ by Word's save loss, not by a docxleaf gap.
-- The non-toggles `u`, `highlight`, `vertAlign`, and the code font take the most specific level that sets them, so a character style overrides a paragraph style.
+- The non-toggles `dstrike`, `u`, `highlight`, `vertAlign`, and the code font take the most specific level that sets them, so a character style overrides a paragraph style.
 - A heading, title, quote, or code paragraph takes no bold, italic, underline, highlight, or strikethrough from `docDefaults` or its paragraph style, since its role already shows them, but it still takes caps, small caps, and `vertAlign`, and every character style and direct property still applies.
 - A run is an inline code span when its character style chain has a known code style name, such as `HTML Code` or `Verbatim Char`, or a monospace font, and a font the run sets itself decides instead.
 - A font slot that names a theme font is read as no font, since the theme decides it.

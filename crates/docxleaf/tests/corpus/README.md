@@ -86,3 +86,5 @@ After a change to the output, write the `.md` again with `cargo run --example to
 | `docx4j/extraction-probe-html.docx` | `docx4j-core-tests/src/test/resources/text-extraction/phase0/extraction-probe-html.docx` |
 | `docx4j/mc-txbx-block.docx` | `docx4j-core-tests/src/test/resources/mc-fun/mc-txbx-block.docx` |
 | `docx4j/revisions-base.docx` | `docx4j-core-tests/src/test/resources/revisions/editor/revisions/revisions-base.docx` |
+| `docx4j/tg1-styles.docx` | `docx4j-core-tests/src/test/resources/styles/toggle-w1/tg1-styles.docx` |
+| `docx4j/tg2-defaults.docx` | `docx4j-core-tests/src/test/resources/styles/toggle-w1/tg2-defaults.docx` |

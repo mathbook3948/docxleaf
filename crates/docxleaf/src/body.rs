@@ -41,6 +41,7 @@ use crate::styles::NumberingRef;
 use crate::styles::ParagraphFacts;
 use crate::styles::RunBase;
 use crate::styles::Styles;
+use crate::styles::Toggles;
 use crate::styles::conveys_look;
 use crate::styles::font_of;
 use crate::styles::highlight_of;
@@ -126,7 +127,10 @@ pub(crate) fn read(package: &mut Package<'_>) -> Result<Document, Error> {
         chapter: None,
         character_runs: HashMap::new(),
         plain_character_run: None,
-        paragraph_runs: HashMap::new(),
+        paragraph_runs: Default::default(),
+        table_toggles: HashMap::new(),
+        plain_table_toggles: None,
+        table_styles: Vec::new(),
         paragraph_facts: HashMap::new(),
     };
     let mut blocks = break_sections(reader.blocks(main.elements.iter().copied()), &sections);
@@ -183,6 +187,12 @@ fn load_graphics<'p>(
         }
     }
     Ok(loaded)
+}
+
+#[derive(Default)]
+struct ParagraphRuns {
+    plain: Option<RunBase>,
+    by_id: HashMap<String, RunBase>,
 }
 
 struct Chunks<'e> {
@@ -539,7 +549,10 @@ struct Reader<'r, 'e> {
     chapter: Option<(u8, String)>,
     character_runs: HashMap<String, CharacterRun>,
     plain_character_run: Option<CharacterRun>,
-    paragraph_runs: HashMap<(Option<String>, bool), RunBase>,
+    paragraph_runs: [ParagraphRuns; 2],
+    table_toggles: HashMap<String, Toggles>,
+    plain_table_toggles: Option<Toggles>,
+    table_styles: Vec<Toggles>,
     paragraph_facts: HashMap<String, ParagraphFacts>,
 }
 
@@ -909,10 +922,17 @@ impl<'e> Reader<'_, 'e> {
 
     fn run(&mut self, run: Element<'e>, inherited: RunBase, content: &mut Content) {
         let properties = run.properties("rPr");
-        if properties.child("vanish").is_some_and(toggle_is_on) {
+        let id = properties
+            .child("rStyle")
+            .and_then(|style| style.attribute(Ns::W, "val"));
+        let character = self.character_run(id);
+        let hidden = properties
+            .child("vanish")
+            .map_or_else(|| inherited.hides(&character), toggle_is_on);
+        if hidden {
             return;
         }
-        let style = self.run_style(&properties, &inherited);
+        let style = self.run_style(&properties, &inherited, &character);
         let symbol_font = symbol_font_of(&properties);
         for element in run.elements() {
             self.run_part(element, style, symbol_font.as_deref(), content);
@@ -1002,13 +1022,49 @@ impl<'e> Reader<'_, 'e> {
     }
 
     fn paragraph_run(&mut self, id: Option<&str>, role: &Role) -> RunBase {
-        let key = (id.map(str::to_string), conveys_look(role));
-        if let Some(cached) = self.paragraph_runs.get(&key) {
-            return *cached;
+        let base = self.plain_paragraph_run(id, role);
+        match self.table_styles.last() {
+            Some(table) => base.in_table(*table),
+            None => base,
         }
-        let resolved = self.styles.paragraph_run(id, role);
-        self.paragraph_runs.insert(key, resolved);
-        resolved
+    }
+
+    fn plain_paragraph_run(&mut self, id: Option<&str>, role: &Role) -> RunBase {
+        let styles = self.styles;
+        let slot = usize::from(conveys_look(role));
+        let Some(runs) = self.paragraph_runs.get_mut(slot) else {
+            return styles.paragraph_run(id, role);
+        };
+        match id {
+            Some(id) => {
+                if let Some(cached) = runs.by_id.get(id) {
+                    return *cached;
+                }
+                let resolved = styles.paragraph_run(Some(id), role);
+                runs.by_id.insert(id.to_string(), resolved);
+                resolved
+            }
+            None => *runs
+                .plain
+                .get_or_insert_with(|| styles.paragraph_run(None, role)),
+        }
+    }
+
+    fn table_toggles_of(&mut self, id: Option<&str>) -> Toggles {
+        let styles = self.styles;
+        match id {
+            Some(id) => {
+                if let Some(cached) = self.table_toggles.get(id) {
+                    return *cached;
+                }
+                let resolved = styles.table_toggles(Some(id));
+                self.table_toggles.insert(id.to_string(), resolved);
+                resolved
+            }
+            None => *self
+                .plain_table_toggles
+                .get_or_insert_with(|| styles.table_toggles(None)),
+        }
     }
 
     fn paragraph_facts(&mut self, id: &str) -> ParagraphFacts {
@@ -1036,12 +1092,13 @@ impl<'e> Reader<'_, 'e> {
         resolved
     }
 
-    fn run_style(&mut self, properties: &Properties<'_>, inherited: &RunBase) -> TextStyle {
-        let id = properties
-            .child("rStyle")
-            .and_then(|style| style.attribute(Ns::W, "val"));
-        let character = self.character_run(id);
-        let mut style = inherited.apply(&character);
+    fn run_style(
+        &mut self,
+        properties: &Properties<'_>,
+        inherited: &RunBase,
+        character: &CharacterRun,
+    ) -> TextStyle {
+        let mut style = inherited.apply(character);
         let toggle = |name: &'static str| properties.child(name).map(toggle_is_on);
         if let Some(bold) = toggle("b") {
             style.bold = bold;
@@ -1049,10 +1106,8 @@ impl<'e> Reader<'_, 'e> {
         if let Some(italic) = toggle("i") {
             style.italic = italic;
         }
-        match (toggle("strike"), toggle("dstrike")) {
-            (None, None) => {}
-            (single, double) => style.strike = single == Some(true) || double == Some(true),
-        }
+        let (single, double) = inherited.strikes(character);
+        style.strike = toggle("strike").unwrap_or(single) || toggle("dstrike").unwrap_or(double);
         if !character.link
             && let Some(underline) = properties.child("u").and_then(underline_of)
         {
@@ -1389,6 +1444,19 @@ impl<'e> Reader<'_, 'e> {
     }
 
     fn table(&mut self, table: Element<'e>) -> Table {
+        let style = table
+            .child(Ns::W, "tblPr")
+            .and_then(|properties| properties.child(Ns::W, "tblStyle"))
+            .and_then(|style| style.attribute(Ns::W, "val"))
+            .map(str::trim);
+        let toggles = self.table_toggles_of(style);
+        self.table_styles.push(toggles);
+        let rows = self.table_rows(table);
+        self.table_styles.pop();
+        Table { rows }
+    }
+
+    fn table_rows(&mut self, table: Element<'e>) -> Vec<Row> {
         let mut rows: Vec<Row> = Vec::new();
         let mut owners = MergeOwners::default();
         for row in wrapped(table, "tr") {
@@ -1427,7 +1495,7 @@ impl<'e> Reader<'_, 'e> {
             }
             rows.push(Row { cells });
         }
-        Table { rows }
+        rows
     }
 
     fn cell(&mut self, cell: Element<'e>) -> Option<(Cell, bool)> {

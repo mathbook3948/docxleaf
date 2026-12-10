@@ -145,3 +145,136 @@ fn a_break_directly_in_a_cell_does_not_lead_a_paragraph_outside_it() {
 
     assert!(!markdown(body).contains("page 2"));
 }
+
+const HIDING_STYLES: &str = r#"<w:docDefaults><w:rPrDefault><w:rPr/></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:styleId="PV"><w:name w:val="PV"/><w:rPr><w:vanish/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="PVChild"><w:name w:val="PVChild"/><w:basedOn w:val="PV"/><w:rPr><w:vanish/></w:rPr></w:style><w:style w:type="character" w:styleId="CV"><w:name w:val="CV"/><w:rPr><w:vanish/></w:rPr></w:style><w:style w:type="character" w:styleId="CD"><w:name w:val="CD"/><w:rPr><w:dstrike/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="PD"><w:name w:val="PD"/><w:rPr><w:dstrike/></w:rPr></w:style><w:style w:type="table" w:styleId="TV"><w:name w:val="TV"/><w:rPr><w:vanish/></w:rPr></w:style>"#;
+
+fn styled_paragraph(paragraph_style: &str, run_properties: &str, text: &str) -> String {
+    let style = if paragraph_style.is_empty() {
+        String::new()
+    } else {
+        format!(r#"<w:pPr><w:pStyle w:val="{paragraph_style}"/></w:pPr>"#)
+    };
+    format!(
+        "<w:p>{style}{}{}{}</w:p>",
+        run(r#"<w:vanish w:val="0"/>"#, "["),
+        run(run_properties, text),
+        run(r#"<w:vanish w:val="0"/>"#, "]")
+    )
+}
+
+fn hiding(body: &str) -> String {
+    markdown_with(body, &[("styles", HIDING_STYLES)])
+}
+
+#[test]
+fn vanish_from_a_style_hides_the_run() {
+    let body = styled_paragraph("", r#"<w:rStyle w:val="CV"/>"#, "char")
+        + &styled_paragraph("PV", "", "para")
+        + &styled_paragraph("PVChild", "", "chain");
+    assert_eq!(hiding(&body), "\\[\\]\n\n\\[\\]\n\n\\[\\]\n");
+}
+
+#[test]
+fn vanish_in_two_style_levels_cancels_out() {
+    let body = styled_paragraph("PV", r#"<w:rStyle w:val="CV"/>"#, "both");
+    assert_eq!(hiding(&body), "\\[both\\]\n");
+}
+
+#[test]
+fn direct_vanish_sets_the_run_outright() {
+    let body = styled_paragraph("PV", r#"<w:vanish w:val="0"/>"#, "shown")
+        + &styled_paragraph("", "<w:vanish/>", "hidden");
+    assert_eq!(hiding(&body), "\\[shown\\]\n\n\\[\\]\n");
+}
+
+#[test]
+fn vanish_on_in_the_defaults_is_not_switched_off_by_styles() {
+    let styles = HIDING_STYLES.replace(
+        "<w:rPrDefault><w:rPr/></w:rPrDefault>",
+        "<w:rPrDefault><w:rPr><w:vanish/></w:rPr></w:rPrDefault>",
+    );
+    let body = styled_paragraph("PV", r#"<w:rStyle w:val="CV"/>"#, "styles")
+        + &styled_paragraph("", r#"<w:vanish w:val="0"/>"#, "direct");
+    assert_eq!(
+        markdown_with(&body, &[("styles", &styles)]),
+        "\\[\\]\n\n\\[direct\\]\n"
+    );
+}
+
+#[test]
+fn a_table_style_is_a_toggle_level_of_its_own() {
+    let table = |paragraph: &str| {
+        format!(
+            r#"<w:tbl><w:tblPr><w:tblStyle w:val="TV"/></w:tblPr><w:tr><w:tc>{paragraph}</w:tc></w:tr></w:tbl>"#
+        )
+    };
+    let body =
+        table(&styled_paragraph("", "", "table")) + &table(&styled_paragraph("PV", "", "both"));
+    assert_eq!(
+        hiding(&body),
+        "| \\[\\] |\n| --- |\n\n| \\[both\\] |\n| --- |\n"
+    );
+}
+
+#[test]
+fn double_strike_is_not_a_toggle() {
+    let body = styled_paragraph("PD", r#"<w:rStyle w:val="CD"/>"#, "both")
+        + &styled_paragraph("", r#"<w:rStyle w:val="CD"/><w:dstrike w:val="0"/>"#, "off");
+    assert_eq!(hiding(&body), "~~\\[both\\]~~\n\n\\[off\\]\n");
+}
+
+#[test]
+fn a_table_without_a_style_takes_the_default_table_style() {
+    let styles = HIDING_STYLES.replace(
+        r#"<w:style w:type="table" w:styleId="TV">"#,
+        r#"<w:style w:type="table" w:default="1" w:styleId="TV">"#,
+    );
+    let body = format!(
+        "<w:tbl><w:tr><w:tc>{}</w:tc></w:tr></w:tbl>",
+        styled_paragraph("", "", "cell")
+    );
+    assert_eq!(
+        markdown_with(&body, &[("styles", &styles)]),
+        "| \\[\\] |\n| --- |\n"
+    );
+}
+
+#[test]
+fn a_nested_table_takes_only_its_own_style() {
+    let body = format!(
+        r#"<w:tbl><w:tblPr><w:tblStyle w:val="TV"/></w:tblPr><w:tr><w:tc>{}<w:tbl><w:tr><w:tc>{}</w:tc></w:tr></w:tbl></w:tc></w:tr></w:tbl>"#,
+        styled_paragraph("", "", "outer"),
+        styled_paragraph("", "", "inner")
+    );
+    assert!(hiding(&body).contains("\\[inner\\]"));
+    assert!(!hiding(&body).contains("outer"));
+}
+
+#[test]
+fn many_deep_table_styles_resolve_once_each() {
+    let base: String = (0..64)
+        .map(|index| {
+            format!(
+                r#"<w:style w:type="table" w:styleId="B{index}"><w:basedOn w:val="B{}"/><w:rPr><w:b/></w:rPr></w:style>"#,
+                index + 1
+            )
+        })
+        .collect();
+    let tables = 4000;
+    let own: String = (0..tables)
+        .map(|index| {
+            format!(
+                r#"<w:style w:type="table" w:styleId="T{index}"><w:basedOn w:val="B0"/></w:style>"#
+            )
+        })
+        .collect();
+    let body: String = (0..tables)
+        .map(|index| {
+            format!(
+                r#"<w:tbl><w:tblPr><w:tblStyle w:val="T{index}"/></w:tblPr><w:tr><w:tc><w:p><w:r><w:t>x</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"#
+            )
+        })
+        .collect();
+    let text = markdown_with(&body, &[("styles", &(base + &own))]);
+    assert_eq!(text.matches("**x**").count(), tables);
+}
