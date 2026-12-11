@@ -82,6 +82,7 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - A text box's text is its range of the text box story, and it shows after the paragraph that holds the anchor of its shape, as DOCX text boxes do.
 - A text box whose shape sits inside a group belongs to the group's top shape, found by walking the drawing's shape groups once, since only top shapes have anchors in the text.
 - The pictures and WordArt of the shapes inside a group show after the group's own where the group is first anchored, once however many anchors name the group.
+- An anchor that names a shape inside a group rather than the group's top shape shows only that shape.
 - Every text box of a group shows after the group's anchor, in the order of the text box story.
 - A text box whose shape has no anchor still shows, at the end of the document, so its text is never lost, while one whose anchor sits in hidden or deleted text stays hidden with it.
 - Each text box is built at most once however many anchors name its shape, in the main text and the headers alike.

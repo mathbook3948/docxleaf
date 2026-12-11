@@ -1604,6 +1604,54 @@ fn pictures_inside_a_group_show_once_where_the_group_is_anchored() {
     );
 }
 
+fn nested_groups(depth: usize, siblings: usize, next: &mut u32) -> Vec<u8> {
+    let mut members = Vec::new();
+    for _ in 0..=siblings {
+        members.extend(shape(*next));
+        *next += 1;
+    }
+    if depth > 0 {
+        members.extend(nested_groups(depth - 1, siblings, next));
+    }
+    record(0x0F, 0xF003, &members)
+}
+
+#[test]
+fn deep_and_wide_shape_groups_stay_linear() {
+    let work_for = |depth: usize, siblings: usize| -> usize {
+        let (mut word, mut table) = story_streams(&Stories {
+            main: "Group\u{8}\r",
+            ..Stories::default()
+        });
+        let shapes = Shapes {
+            texts: 112,
+            anchors_at: 80,
+            boxes: &[],
+            anchors: &[(5, 2000)],
+        };
+        place_shapes(&mut word, &mut table, &shapes);
+        let mut next = 2000;
+        let mut children = shape(1024);
+        for _ in 0..siblings {
+            children.extend(nested_groups(depth, siblings, &mut next));
+        }
+        let mut drawings = record(0x0F, 0xF000, &[]);
+        drawings.push(0);
+        drawings.extend(record(0x0F, 0xF002, &record(0x0F, 0xF003, &children)));
+        point_at(&mut word, &mut table, 100, &drawings);
+        let file = word_file(&word, &table);
+        let before = work();
+        let _ = crate::to_markdown(&file).unwrap();
+        work() - before
+    };
+    let small = work_for(30, 10);
+    let large = work_for(30, 20);
+    assert!(large <= 5 * small + 1000, "{small} {large}");
+    let shallow = work_for(15, 10);
+    let deep = work_for(60, 10);
+    assert!(deep <= 5 * shallow + 1000, "{shallow} {deep}");
+}
+
 #[test]
 fn localized_field_names_read_by_their_field_type() {
     let main = "\u{13} LIEN \"https://e.com/\" \u{14}site\u{15} and \u{13} LIEN \"https://f.com/\" \u{14}plain\u{15}\r";
