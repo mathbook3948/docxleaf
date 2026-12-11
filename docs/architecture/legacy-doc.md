@@ -36,6 +36,7 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - A character toggle that says same as style or opposite of style is taken against the style the run sits on, as Word applies it.
 - A character style applies over the paragraph style, so a toggle the character style turns to opposite of style switches off what the paragraph style turned on, as DOCX toggles do between styles.
 - The toggles of a style chain compose into one change per style, worked out once, so applying a character style costs the same however long its chain is.
+- A symbol character names its font and character code in its run, and reads through the same `Symbol` and `Wingdings` tables as a DOCX `w:sym`, or as the code itself outside the private use area, so the placeholder Word stores in the text never shows.
 - Bold, italic, single and double strike, underline, highlight, superscript, subscript, all caps, and small caps map to the same text style as in DOCX, and all caps is shown as upper case.
 - Hidden text and text marked deleted by a tracked change are left out, so a document reads with its changes accepted.
 - A heading or title drops the bold, italic, and strike of its paragraph style, as it does in a DOCX file, while direct formatting still shows.
@@ -54,6 +55,7 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - Even pages use their own headers and footers when the document properties say pages face each other, as DOCX `evenAndOddHeaders` does.
 - Header story bounds are cut to the header story and never go back, as note bounds are, so a table whose entries overlap or repeat cannot build the same text twice.
 - A `PAGE`, `NUMPAGES`, or `SECTIONPAGES` field reads as a live page field with the same instruction parsing as DOCX, so each page shows its own number instead of the result Word saved.
+- A page field whose characters are hidden or deleted shows no number, as its saved result would not show.
 - A `HYPERLINK` field, or a `REF`, `PAGEREF`, or `NOTEREF` field with `\h`, becomes a link around its result, with the same instruction parsing as DOCX, so a table of contents entry drops its page number as it does there.
 - A link whose result spans a paragraph or page break shows its result as plain text, since a Markdown link cannot hold a break, and a link field inside another link's result shows only its result, since Markdown links cannot nest.
 - Field instructions keep only document characters, so a control character in an instruction can never reach a link target.

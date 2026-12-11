@@ -18,6 +18,8 @@ use crate::model::SectionStart;
 use crate::model::TextStyle;
 use crate::numbering::Counters;
 use crate::numbering::Numbering;
+use crate::symbols;
+use crate::xml::is_document_char;
 
 use super::boxes::TextBoxes;
 use super::characters::Characters;
@@ -46,6 +48,7 @@ pub(super) struct Context<'d> {
     pub(super) shown: &'d RefCell<Shown>,
     pub(super) objects: &'d Objects<'d>,
     pub(super) fields: &'d FieldKinds,
+    pub(super) fonts: &'d [String],
     pub(super) bookmarks: &'d [(u32, String)],
     pub(super) paragraphs: &'d Paragraphs,
     pub(super) characters: &'d Characters<'d>,
@@ -171,7 +174,7 @@ pub(super) fn story(
             '\u{15}' => {
                 if let Some(mut field) = builder.fields.pop() {
                     if field.instruction.is_some() {
-                        builder.decide(&mut field);
+                        builder.decide(&mut field, *position);
                     }
                     if let Some(link) = field.link.take() {
                         builder.close_link(link);
@@ -286,7 +289,10 @@ impl Builder<'_, '_> {
         let Some(mut field) = self.fields.pop() else {
             return;
         };
-        if field.instruction.is_some() && !self.decide(&mut field) && !self.equation(position) {
+        if field.instruction.is_some()
+            && !self.decide(&mut field, position)
+            && !self.equation(position)
+        {
             field.shown = true;
             self.hidden -= 1;
         }
@@ -314,7 +320,7 @@ impl Builder<'_, '_> {
         true
     }
 
-    fn decide(&mut self, field: &mut Field) -> bool {
+    fn decide(&mut self, field: &mut Field, position: u32) -> bool {
         let Some(mut instruction) = field.instruction.take() else {
             return false;
         };
@@ -322,7 +328,7 @@ impl Builder<'_, '_> {
             instruction = named(&instruction, kind);
         }
         if let Some(page) = page_field(&instruction) {
-            if self.hidden == 1 {
+            if self.hidden == 1 && self.look_at(position).shown() {
                 self.inline(page);
             }
             return true;
@@ -427,6 +433,13 @@ impl Builder<'_, '_> {
             self.inline(Inline::LineBreak);
             return;
         }
+        let character = match look.symbol() {
+            Some((font, code)) => match self.symbol(font, code) {
+                Some(symbol) => symbol,
+                None => return,
+            },
+            None => character,
+        };
         let character = match character {
             '\u{1e}' => '-',
             '\t' => '\t',
@@ -474,6 +487,17 @@ impl Builder<'_, '_> {
             .look(run, paragraph, &|character| styles.change(character));
         self.look = Some((key, look));
         look
+    }
+
+    fn symbol(&self, font: u16, code: u16) -> Option<char> {
+        let code = u32::from(code);
+        let font = self.context.fonts.get(usize::from(font));
+        if let Some(found) = font.and_then(|font| symbols::to_unicode(font, code)) {
+            return Some(found);
+        }
+        char::from_u32(code).filter(|character| {
+            is_document_char(*character) && !('\u{E000}'..='\u{F8FF}').contains(character)
+        })
     }
 
     fn heading(&self, facts: &Facts) -> Option<u8> {

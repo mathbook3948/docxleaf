@@ -1521,6 +1521,44 @@ fn localized_field_names_read_by_their_field_type() {
 }
 
 #[test]
+fn symbol_characters_read_through_their_font() {
+    let text = "5 ( and ( and (\r";
+    let mu: &[u8] = &[0x09, 0x6A, 1, 0, 0x6D, 0xF0];
+    let unknown: &[u8] = &[0x09, 0x6A, 9, 0, 0x41, 0x00];
+    let private: &[u8] = &[0x09, 0x6A, 0, 0, 0x41, 0xF0];
+    let runs: [(usize, &[u8]); 6] = [
+        (2, mu),
+        (3, &[]),
+        (8, unknown),
+        (9, &[]),
+        (14, private),
+        (15, &[]),
+    ];
+    let (mut word, mut table) = word_streams(&[formatted(text, 0, &runs)], &styles(), &[]);
+    let mut fonts = vec![2, 0, 0, 0];
+    for name in ["Times New Roman", "Symbol"] {
+        let mut entry = vec![0u8; 39];
+        entry.extend(name.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
+        fonts.push(u8::try_from(entry.len()).unwrap());
+        fonts.extend(entry);
+    }
+    point_at(&mut word, &mut table, 30, &fonts);
+    assert_eq!(
+        crate::to_markdown(&word_file(&word, &table)).unwrap(),
+        "5 μ and A and\n"
+    );
+}
+
+#[test]
+fn a_hidden_page_field_shows_no_number() {
+    let text = "Page \u{13} PAGE \u{14}9\u{15}\r";
+    let hidden: &[u8] = &[0x3C, 0x08, 1];
+    let runs: [(usize, &[u8]); 2] = [(5, hidden), (13, &[])];
+    let file = word_97(&[formatted(text, 0, &runs)], &styles(), &[]);
+    assert_eq!(crate::to_markdown(&file).unwrap(), "Page\n");
+}
+
+#[test]
 fn every_text_box_of_a_group_follows_its_anchor() {
     let file = with_text_boxes(
         "Before\u{8}after\rLast\r",
