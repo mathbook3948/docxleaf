@@ -260,7 +260,7 @@ fn count(paragraphs: &[WordParagraph<'_>]) -> usize {
 fn count_with(paragraphs: &[WordParagraph<'_>]) -> usize {
     let file = word_97(paragraphs, &styles(), &[]);
     let before = work();
-    let document = read(&file, &Limits::default()).unwrap();
+    let document = read(&file, &Limits::default(), false).unwrap();
     let _ = crate::markdown::render(&document);
     work() - before
 }
@@ -353,15 +353,15 @@ fn a_stream_past_the_limits_is_refused() {
         max_part_bytes: 1000,
         ..Limits::default()
     };
-    let error = read(&file, &part).err().unwrap();
+    let error = read(&file, &part, false).err().unwrap();
     assert_eq!(error.kind(), ErrorKind::LimitExceeded);
     let total = Limits {
         max_total_bytes: 2100,
         ..Limits::default()
     };
-    let error = read(&file, &total).err().unwrap();
+    let error = read(&file, &total, false).err().unwrap();
     assert_eq!(error.kind(), ErrorKind::LimitExceeded);
-    assert!(read(&file, &Limits::default()).is_ok());
+    assert!(read(&file, &Limits::default(), false).is_ok());
 }
 
 fn listed<'s>(text: &'s str, sprms: &'s [u8]) -> WordParagraph<'s> {
@@ -737,7 +737,7 @@ fn many_notes_stay_linear() {
         let notes = vec!["\u{2} n\r"; count];
         let file = with_notes(&main, &notes, &[]);
         let before = work();
-        let document = read(&file, &Limits::default()).unwrap();
+        let document = read(&file, &Limits::default(), false).unwrap();
         assert_eq!(document.notes.len(), count);
         let _ = crate::markdown::render(&document);
         work() - before
@@ -871,7 +871,7 @@ fn overlapping_header_stories_are_built_once() {
     table.extend(plc);
     word[154 + 22 * 4..158 + 22 * 4].copy_from_slice(&at.to_le_bytes());
     word[158 + 22 * 4..162 + 22 * 4].copy_from_slice(&size.to_le_bytes());
-    let document = read(&word_file(&word, &table), &Limits::default()).unwrap();
+    let document = read(&word_file(&word, &table), &Limits::default(), false).unwrap();
     assert_eq!(document.running.len(), 1);
     assert_eq!(document.sections.len(), 1000);
 }
@@ -1053,7 +1053,7 @@ fn many_shape_anchors_stay_linear() {
             .collect();
         let file = with_text_boxes(&main, &[(1025, "Box\r")], &anchors, &[&groups]);
         let before = work();
-        let document = read(&file, &Limits::default()).unwrap();
+        let document = read(&file, &Limits::default(), false).unwrap();
         let _ = crate::markdown::render(&document);
         work() - before
     };
@@ -1090,6 +1090,126 @@ fn text_box_ranges_that_go_back_share_no_text() {
     file[at..at + honest.len()].copy_from_slice(&hostile);
     let output = crate::to_markdown(&file).unwrap().len();
     assert!(output <= 2 * file.len(), "{output} {}", file.len());
+}
+
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\nfake";
+
+fn blip_entry(blip: &[u8]) -> Vec<u8> {
+    let mut entry = vec![0u8; 36];
+    entry[20..24].copy_from_slice(&u32::try_from(blip.len()).unwrap().to_le_bytes());
+    entry.extend_from_slice(blip);
+    record(0x0062, 0xF007, &entry)
+}
+
+fn described_shape(id: u32, picture: Option<u32>, alt: &str) -> Vec<u8> {
+    let mut fsp = id.to_le_bytes().to_vec();
+    fsp.extend_from_slice(&[0; 4]);
+    let text: Vec<u8> = alt
+        .encode_utf16()
+        .chain([0])
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let mut table = Vec::new();
+    let mut count = 1u16;
+    if let Some(picture) = picture {
+        table.extend_from_slice(&0x4104u16.to_le_bytes());
+        table.extend_from_slice(&picture.to_le_bytes());
+        count += 1;
+    }
+    table.extend_from_slice(&0x8381u16.to_le_bytes());
+    table.extend_from_slice(&u32::try_from(text.len()).unwrap().to_le_bytes());
+    table.extend(text);
+    let mut body = record(0x02, 0xF00A, &fsp);
+    body.extend(record(0x03 | (count << 4), 0xF00B, &table));
+    record(0x0F, 0xF004, &body)
+}
+
+fn png_blip() -> Vec<u8> {
+    let mut body = vec![0u8; 17];
+    body.extend_from_slice(PNG);
+    record(0x6E00, 0xF01E, &body)
+}
+
+fn inline_picture(alt: &str) -> Vec<u8> {
+    let mut rest = described_shape(1, None, alt);
+    rest.extend(blip_entry(&png_blip()));
+    let mut picture = vec![0u8; 0x44];
+    picture[4..6].copy_from_slice(&0x44u16.to_le_bytes());
+    picture.extend(rest);
+    let length = u32::try_from(picture.len()).unwrap();
+    picture[..4].copy_from_slice(&length.to_le_bytes());
+    picture
+}
+
+fn with_pictures(
+    paragraphs: &[WordParagraph<'_>],
+    data: &[u8],
+    floating: Option<(u32, &str)>,
+) -> Vec<u8> {
+    let (mut word, mut table) = word_streams(paragraphs, &styles(), &[]);
+    if let Some((cp, alt)) = floating {
+        let mut spa = cp.to_le_bytes().to_vec();
+        spa.extend_from_slice(&u32::MAX.to_le_bytes());
+        let mut entry = [0u8; 26];
+        entry[..4].copy_from_slice(&1025u32.to_le_bytes());
+        spa.extend_from_slice(&entry);
+        point_at(&mut word, &mut table, 80, &spa);
+        let store = record(0x0F | (1 << 4), 0xF001, &blip_entry(&png_blip()));
+        let mut drawings = record(0x0F, 0xF000, &store);
+        drawings.push(0);
+        let children = described_shape(1025, Some(1), alt);
+        drawings.extend(record(0x0F, 0xF002, &record(0x0F, 0xF003, &children)));
+        point_at(&mut word, &mut table, 100, &drawings);
+    }
+    compound_streams(&[("WordDocument", &word), ("1Table", &table), ("Data", data)])
+}
+
+fn picture_run(offset: u32) -> Vec<u8> {
+    let mut sprms = vec![0x03, 0x6A];
+    sprms.extend_from_slice(&offset.to_le_bytes());
+    sprms.extend_from_slice(&[0x55, 0x08, 1]);
+    sprms
+}
+
+#[test]
+fn pictures_show_with_their_alternative_text() {
+    let mut data = vec![0u8; 16];
+    data.extend(inline_picture("A cat"));
+    let run = picture_run(16);
+    let runs: [(usize, &[u8]); 2] = [(4, &run), (5, &[])];
+    let paragraphs = [formatted("See \u{1} here\r", 0, &runs), body("Then\u{8}\r")];
+    let file = with_pictures(&paragraphs, &data, Some((15, "A dog")));
+    assert_eq!(
+        crate::to_markdown(&file).unwrap(),
+        "See ![A cat]() here\n\nThen![A dog]()\n"
+    );
+    let embedded =
+        crate::to_markdown_with(&file, &crate::Options::default().embed_images(true)).unwrap();
+    assert_eq!(
+        embedded,
+        "See ![A cat][image-1] here\n\nThen![A dog][image-2]\n\n\
+         [image-1]: data:image/png;base64,iVBORw0KGgpmYWtl\n\
+         [image-2]: data:image/png;base64,iVBORw0KGgpmYWtl\n"
+    );
+}
+
+#[test]
+fn one_picture_named_many_times_stays_linear() {
+    let alt = "a".repeat(2000);
+    let picture = inline_picture(&alt);
+    let run = picture_run(0);
+    for count in [500usize, 2000] {
+        let text = "\u{1}".repeat(count) + "\r";
+        let runs: [(usize, &[u8]); 1] = [(0, &run)];
+        let file = with_pictures(&[formatted(&text, 0, &runs)], &picture, None);
+        let markdown = crate::to_markdown(&file).unwrap();
+        assert!(
+            markdown.len() <= 2 * file.len(),
+            "{} {}",
+            markdown.len(),
+            file.len()
+        );
+    }
 }
 
 #[test]
@@ -1133,4 +1253,44 @@ fn many_anchors_to_a_group_of_many_boxes_stay_linear() {
     let small = count(500);
     let large = count(2000);
     assert!(large <= 5 * small, "{small} {large}");
+}
+
+fn metafile_bomb(zeros: usize, claimed: u32) -> Vec<u8> {
+    let raw = miniz_oxide::deflate::compress_to_vec_zlib(&vec![0u8; zeros], 10);
+    let mut body = vec![0u8; 16 + 34];
+    body[16..20].copy_from_slice(&claimed.to_le_bytes());
+    body.extend(raw);
+    let blip = record(0x3D40, 0xF01A, &body);
+    let mut picture = vec![0u8; 0x44];
+    picture[4..6].copy_from_slice(&0x44u16.to_le_bytes());
+    picture.extend(blip_entry(&blip));
+    let length = u32::try_from(picture.len()).unwrap();
+    picture[..4].copy_from_slice(&length.to_le_bytes());
+    picture
+}
+
+#[test]
+fn pictures_inflate_no_more_than_the_byte_limit_in_all() {
+    let bomb = metafile_bomb(8 << 20, 1 << 20);
+    let limit: u64 = 6 << 20;
+    let mut data = Vec::new();
+    let mut runs = Vec::new();
+    let mut text = String::new();
+    for index in 0..16 {
+        runs.push((index, picture_run(u32::try_from(data.len()).unwrap())));
+        data.extend_from_slice(&bomb);
+        text.push('\u{1}');
+    }
+    text.push('\r');
+    let runs: Vec<(usize, &[u8])> = runs.iter().map(|(at, run)| (*at, run.as_slice())).collect();
+    let file = with_pictures(&[formatted(&text, 0, &runs)], &data, None);
+    let limits = Limits {
+        max_total_bytes: limit,
+        ..Limits::default()
+    };
+    let options = crate::Options::default().embed_images(true).limits(limits);
+    let before = work();
+    let _ = crate::to_markdown_with(&file, &options);
+    let inflated = u64::try_from(work() - before).unwrap();
+    assert!(inflated <= limit, "{inflated}");
 }

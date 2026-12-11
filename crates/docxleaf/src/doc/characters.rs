@@ -19,6 +19,9 @@ const UNDERLINE: u16 = 0x2A3E;
 const POSITION: u16 = 0x2A48;
 const HIGHLIGHT: u16 = 0x2A0C;
 const STYLE: u16 = 0x4A30;
+const PICTURE: u16 = 0x6A03;
+const SPECIAL: u16 = 0x0855;
+const OBJECT: u16 = 0x080A;
 const SAME_AS_STYLE: u8 = 0x80;
 const OPPOSITE_OF_STYLE: u8 = 0x81;
 
@@ -34,6 +37,9 @@ pub(super) struct Look {
     hidden: bool,
     deleted: bool,
     vertical: Vertical,
+    picture: Option<u32>,
+    special: bool,
+    object: bool,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -88,6 +94,9 @@ pub(super) struct Change {
     underline: Option<bool>,
     highlight: Option<bool>,
     vertical: Option<Vertical>,
+    picture: Option<u32>,
+    special: Option<bool>,
+    object: Option<bool>,
 }
 
 impl Change {
@@ -109,6 +118,9 @@ impl Change {
                 DELETED => change.deleted = Some(value != 0),
                 UNDERLINE => change.underline = Some(value != 0),
                 HIGHLIGHT => change.highlight = Some(value != 0),
+                PICTURE => change.picture = u32_at(operand, 0).or(change.picture),
+                SPECIAL => change.special = Some(value != 0),
+                OBJECT => change.object = Some(value != 0),
                 POSITION => {
                     change.vertical = Some(match value {
                         1 => Vertical::Superscript,
@@ -134,6 +146,9 @@ impl Change {
             underline: later.underline.or(self.underline),
             highlight: later.highlight.or(self.highlight),
             vertical: later.vertical.or(self.vertical),
+            picture: later.picture.or(self.picture),
+            special: later.special.or(self.special),
+            object: later.object.or(self.object),
         }
     }
 
@@ -149,6 +164,9 @@ impl Change {
             underline: self.underline.unwrap_or(look.underline),
             highlight: self.highlight.unwrap_or(look.highlight),
             vertical: self.vertical.unwrap_or(look.vertical),
+            picture: self.picture.or(look.picture),
+            special: self.special.unwrap_or(look.special),
+            object: self.object.unwrap_or(look.object),
         }
     }
 }
@@ -165,6 +183,10 @@ impl Look {
 
     pub(super) fn shown(&self) -> bool {
         !self.hidden && !self.deleted
+    }
+
+    pub(super) fn picture(&self) -> Option<u32> {
+        self.picture.filter(|_| self.special && !self.object)
     }
 
     pub(super) fn caps(&self) -> bool {

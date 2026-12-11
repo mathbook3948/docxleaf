@@ -18,13 +18,22 @@ pub(crate) struct Document {
     pub(crate) pictures: Vec<Picture>,
 }
 
-/// A picture part that the Markdown embeds as a data URI.
+/// A picture that the Markdown embeds as a data URI.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Picture {
-    /// The part name in the package.
-    pub(crate) part: String,
+    /// Where its bytes are.
+    pub(crate) source: PictureSource,
     /// The MIME type of its data URI.
     pub(crate) mime: &'static str,
+}
+
+/// Where the bytes of a [`Picture`] are.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum PictureSource {
+    /// A part in the package, by name, read when the Markdown is written.
+    Part(String),
+    /// The bytes themselves, as a `.doc` file stores them.
+    Bytes(Vec<u8>),
 }
 
 /// Where an image's picture is.
