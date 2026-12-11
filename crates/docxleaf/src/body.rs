@@ -2674,7 +2674,7 @@ fn is_form_choice(instruction: &str) -> bool {
     })
 }
 
-fn page_field(instruction: &str) -> Option<Inline> {
+pub(crate) fn page_field(instruction: &str) -> Option<Inline> {
     let word = instruction.split_whitespace().next()?;
     let (value, default) = if word.eq_ignore_ascii_case("PAGE") {
         (PageValue::Page, PageFormat::Section)

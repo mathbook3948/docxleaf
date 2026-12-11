@@ -1,5 +1,6 @@
 use std::mem;
 
+use crate::body::page_field;
 use crate::grid::Nest;
 use crate::lists::Lists;
 use crate::lists::OpenList;
@@ -106,27 +107,34 @@ pub(super) fn story(
             },
             '\u{13}' => {
                 if closed.begins.get(begins).copied().unwrap_or(false) {
-                    builder.fields.push(false);
+                    builder.fields.push(Field::default());
                     builder.hidden += 1;
                 }
                 begins += 1;
             }
             '\u{14}' => {
-                if closed.separators.get(separators).copied().unwrap_or(false)
-                    && let Some(shown) = builder.fields.last_mut()
-                    && !*shown
-                {
-                    *shown = true;
-                    builder.hidden -= 1;
+                if closed.separators.get(separators).copied().unwrap_or(false) {
+                    builder.separate();
                 }
                 separators += 1;
             }
             '\u{15}' => {
-                if builder.fields.pop() == Some(false) {
-                    builder.hidden -= 1;
+                if let Some(mut field) = builder.fields.pop() {
+                    if field.instruction.is_some() {
+                        builder.decide(&mut field);
+                    }
+                    if !field.shown {
+                        builder.hidden -= 1;
+                    }
                 }
             }
-            _ if builder.hidden > 0 => {}
+            _ if builder.hidden > 0 => {
+                if let Some(field) = builder.fields.last_mut()
+                    && let Some(instruction) = field.instruction.as_mut()
+                {
+                    instruction.push(*character);
+                }
+            }
             other => builder.character(other, *position),
         }
     }
@@ -173,6 +181,20 @@ fn closed_fields(characters: &[char]) -> Fields {
 
 type LookKey = (Option<usize>, u16, bool);
 
+struct Field {
+    shown: bool,
+    instruction: Option<String>,
+}
+
+impl Default for Field {
+    fn default() -> Self {
+        Self {
+            shown: false,
+            instruction: Some(String::new()),
+        }
+    }
+}
+
 struct Builder<'c, 'd> {
     context: &'c Context<'d>,
     look: Option<(LookKey, Look)>,
@@ -185,7 +207,7 @@ struct Builder<'c, 'd> {
     inlines: Vec<Inline>,
     text: String,
     text_style: TextStyle,
-    fields: Vec<bool>,
+    fields: Vec<Field>,
     hidden: usize,
     references: Vec<Reference>,
     notes: usize,
@@ -193,6 +215,27 @@ struct Builder<'c, 'd> {
 }
 
 impl Builder<'_, '_> {
+    fn separate(&mut self) {
+        let Some(mut field) = self.fields.pop() else {
+            return;
+        };
+        if field.instruction.is_some() && !self.decide(&mut field) {
+            field.shown = true;
+            self.hidden -= 1;
+        }
+        self.fields.push(field);
+    }
+
+    fn decide(&mut self, field: &mut Field) -> bool {
+        let Some(page) = field.instruction.take().and_then(|text| page_field(&text)) else {
+            return false;
+        };
+        if self.hidden == 1 {
+            self.inline(page);
+        }
+        true
+    }
+
     fn reference(&mut self, reference: Reference) {
         let inline = match reference {
             Reference::Note(..) => {

@@ -101,9 +101,17 @@ fn paragraphs_and_headings_read_from_styles() {
 #[test]
 fn a_field_shows_its_result() {
     let text = markdown(&[body(
-        "Page \u{13} PAGE \u{14}7\u{15} of \u{13} NUMPAGES \u{15}.\r",
+        "See \u{13} REF x \u{14}there\u{15}, \u{13} AUTHOR \u{15}.\r",
     )]);
-    assert_eq!(text, "Page 7 of .\n");
+    assert_eq!(text, "See there, .\n");
+}
+
+#[test]
+fn page_fields_count_pages() {
+    let text = markdown(&[body(
+        "Page \u{13} PAGE \u{14}7\u{15} of \u{13} NUMPAGES \\* ROMAN \u{15}\u{13} PAGE \u{14}x\u{14}y\u{15}.\r",
+    )]);
+    assert_eq!(text, "Page 1 of I1.\n");
 }
 
 #[test]
@@ -116,9 +124,9 @@ fn control_characters_are_dropped() {
 fn an_unclosed_field_hides_nothing() {
     let text = markdown(&[
         body("Before \u{13} REF x \u{14}shown\r"),
-        body("\u{13} PAGE \u{14}2\u{15} after\r"),
+        body("\u{13} AUTHOR \u{14}Ann\u{15} after\r"),
     ]);
-    assert_eq!(text, "Before  REF x shown\n\n2 after\n");
+    assert_eq!(text, "Before  REF x shown\n\nAnn after\n");
 }
 
 #[test]
@@ -136,7 +144,7 @@ fn many_sections_sharing_their_properties_stay_linear() {
         plc.extend(std::iter::repeat_n(0u8, sections * 12));
         let before = work();
         let read = sections::Sections::read(&word, &plc, (0, u32::try_from(plc.len()).unwrap()));
-        assert_eq!(read.model().len(), sections);
+        assert_eq!(read.model(&[]).len(), sections);
         work() - before
     };
     let small = count(1000);
@@ -549,7 +557,7 @@ fn many_runs_stay_linear() {
 }
 
 fn with_notes(main: &str, footnotes: &[&str], endnotes: &[&str]) -> Vec<u8> {
-    with_stories(main, footnotes, endnotes, &[])
+    with_stories(main, footnotes, endnotes, &[], &[], &[])
 }
 
 fn with_stories(
@@ -557,23 +565,43 @@ fn with_stories(
     footnotes: &[&str],
     endnotes: &[&str],
     comments: &[(u16, &str)],
+    headers: &[&str],
+    sections: &[(u32, &[u8])],
 ) -> Vec<u8> {
+    let (word, table) = story_streams(main, footnotes, endnotes, comments, headers, sections);
+    word_file(&word, &table)
+}
+
+fn story_streams(
+    main: &str,
+    footnotes: &[&str],
+    endnotes: &[&str],
+    comments: &[(u16, &str)],
+    headers: &[&str],
+    sections: &[(u32, &[u8])],
+) -> (Vec<u8>, Vec<u8>) {
     let comment_texts: Vec<&str> = comments.iter().map(|(_, text)| *text).collect();
+    let mut header_texts: Vec<&str> = headers.to_vec();
+    if !headers.is_empty() {
+        header_texts.push("\r");
+    }
     let mut paragraphs = vec![body(main)];
     paragraphs.extend(
         footnotes
             .iter()
+            .chain(&header_texts)
             .chain(&comment_texts)
             .chain(endnotes)
             .map(|text| body(text)),
     );
     paragraphs.push(body("\r"));
-    let (mut word, mut table) = word_streams(&paragraphs, &styles(), &[]);
+    let (mut word, mut table) = word_streams(&paragraphs, &styles(), sections);
     let length = |text: &str| u32::try_from(text.encode_utf16().count()).unwrap();
     let total = |texts: &[&str]| texts.iter().map(|text| length(text)).sum::<u32>();
     let lengths = [
         (3, length(main)),
         (4, total(footnotes)),
+        (5, total(&header_texts)),
         (7, total(&comment_texts)),
         (8, total(endnotes)),
     ];
@@ -641,6 +669,14 @@ fn with_stories(
             starts.iter().flat_map(|cp| cp.to_le_bytes()).collect(),
         );
     }
+    if !headers.is_empty() {
+        let mut starts = vec![0u32];
+        for header in headers {
+            starts.push(starts.last().unwrap() + length(header));
+        }
+        starts.push(starts.last().unwrap() + 1);
+        point(22, starts.iter().flat_map(|cp| cp.to_le_bytes()).collect());
+    }
     let long = "a".repeat(4000);
     let mut owners = Vec::new();
     for name in ["Ann", "Bo", &long, "B\u{e}o\u{1f}"] {
@@ -648,7 +684,7 @@ fn with_stories(
         owners.extend(name.encode_utf16().flat_map(u16::to_le_bytes));
     }
     point(72, owners);
-    word_file(&word, &table)
+    (word, table)
 }
 
 #[test]
@@ -730,6 +766,8 @@ fn comments_show_beside_their_text_with_their_authors() {
         &["\u{2} Note\r"],
         &[],
         &[(1, "\u{5} Second\r"), (7, "\u{5}Unknown\r")],
+        &[],
+        &[],
     );
     assert_eq!(
         crate::to_markdown(&file).unwrap(),
@@ -741,7 +779,7 @@ fn comments_show_beside_their_text_with_their_authors() {
 fn one_long_author_is_not_repeated_past_the_file() {
     let main = "x\u{5}".repeat(2000) + "\r";
     let comments = vec![(2, "\u{5}c\r"); 2000];
-    let file = with_stories(&main, &[], &[], &comments);
+    let file = with_stories(&main, &[], &[], &comments, &[], &[]);
     let text = crate::to_markdown(&file).unwrap();
     assert!(
         text.len() <= 2 * file.len(),
@@ -753,9 +791,54 @@ fn one_long_author_is_not_repeated_past_the_file() {
 
 #[test]
 fn control_characters_in_an_author_are_dropped() {
-    let file = with_stories("One\u{5}\r", &[], &[], &[(3, "\u{5} Text\r")]);
+    let file = with_stories("One\u{5}\r", &[], &[], &[(3, "\u{5} Text\r")], &[], &[]);
     assert_eq!(
         crate::to_markdown(&file).unwrap(),
         "One[^c1]\n\n[^c1]: **Bo**: Text\n"
     );
+}
+
+#[test]
+fn headers_and_footers_show_on_their_pages() {
+    let mut headers = vec![""; 6];
+    headers.extend([
+        "",
+        "Odd head\r",
+        "",
+        "Page \u{13} PAGE \u{14}9\u{15}\r",
+        "First\r",
+        "",
+    ]);
+    let title_page: &[u8] = &[0x0A, 0x30, 1];
+    let file = with_stories("One\u{c}Two\r", &[], &[], &[], &headers, &[(8, title_page)]);
+    assert_eq!(
+        crate::to_markdown(&file).unwrap(),
+        "<!-- page 1 -->\n\n<!-- header -->\n\nFirst\n\n<!-- /header -->\n\nOne\n\n\
+         <!-- page 2 -->\n\n<!-- header -->\n\nOdd head\n\n<!-- /header -->\n\nTwo\n\n\
+         <!-- footer -->\n\nPage 2\n\n<!-- /footer -->\n"
+    );
+}
+
+#[test]
+fn overlapping_header_stories_are_built_once() {
+    let header = "h".repeat(500) + "\r";
+    let mut headers = vec![""; 6];
+    headers.extend(["", header.as_str()]);
+    let sections: Vec<(u32, &[u8])> = (1..=1000).map(|end| (end, &[][..])).collect();
+    let main = "x".repeat(999) + "\r";
+    let (mut word, mut table) = story_streams(&main, &[], &[], &[], &headers, &sections);
+    let end = u32::try_from(header.len()).unwrap();
+    let mut plc: Vec<u8> = Vec::new();
+    for index in 0..6 + 6 * 1000 + 2 {
+        let cp = if index >= 7 && index % 2 == 1 { end } else { 0 };
+        plc.extend_from_slice(&u32::to_le_bytes(cp));
+    }
+    let at = u32::try_from(table.len()).unwrap();
+    let size = u32::try_from(plc.len()).unwrap();
+    table.extend(plc);
+    word[154 + 22 * 4..158 + 22 * 4].copy_from_slice(&at.to_le_bytes());
+    word[158 + 22 * 4..162 + 22 * 4].copy_from_slice(&size.to_le_bytes());
+    let document = read(&word_file(&word, &table), &Limits::default()).unwrap();
+    assert_eq!(document.running.len(), 1);
+    assert_eq!(document.sections.len(), 1000);
 }

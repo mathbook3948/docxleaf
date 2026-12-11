@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use crate::model::Section;
 use crate::model::SectionStart;
+use crate::model::Slots;
 
 use super::properties::Sprms;
 use super::slice;
@@ -11,10 +12,17 @@ use super::u32_at;
 const SED: usize = 12;
 const NO_SEPX: u32 = 0xFFFF_FFFF;
 const BREAK_KIND: u16 = 0x3009;
+const TITLE_PAGE: u16 = 0x300A;
+
+#[derive(Clone, Copy, Default)]
+struct Shape {
+    start: SectionStart,
+    title_page: bool,
+}
 
 #[derive(Default)]
 pub(super) struct Sections {
-    ends: Vec<(u32, SectionStart)>,
+    ends: Vec<(u32, Shape)>,
 }
 
 impl Sections {
@@ -24,7 +32,7 @@ impl Sections {
         };
         let count = plc.len().saturating_sub(4) / (4 + SED);
         let mut ends = Vec::with_capacity(count);
-        let mut starts = HashMap::new();
+        let mut shapes = HashMap::new();
         for index in 0..count {
             #[cfg(test)]
             super::worked(1);
@@ -34,8 +42,8 @@ impl Sections {
             ) else {
                 break;
             };
-            let start = *starts.entry(sepx).or_insert_with(|| start_of(word, sepx));
-            ends.push((end, start));
+            let shape = *shapes.entry(sepx).or_insert_with(|| shape_of(word, sepx));
+            ends.push((end, shape));
         }
         ends.sort_by_key(|(end, _)| *end);
         Self { ends }
@@ -46,26 +54,41 @@ impl Sections {
         self.ends
             .get(index)
             .filter(|(end, _)| *end == cp)
-            .map(|_| self.ends.get(index + 1).map(|(_, start)| *start))
+            .map(|_| self.ends.get(index + 1).map(|(_, shape)| shape.start))
     }
 
-    pub(super) fn model(&self) -> Vec<Section> {
-        let mut sections: Vec<Section> = self
-            .ends
-            .iter()
-            .map(|(_, start)| Section {
-                start: *start,
-                ..Section::default()
+    pub(super) fn count(&self) -> usize {
+        self.ends.len().max(1)
+    }
+
+    pub(super) fn model(&self, running: &[RunningSlots]) -> Vec<Section> {
+        (0..self.count())
+            .map(|index| {
+                let shape = self
+                    .ends
+                    .get(index)
+                    .map(|(_, shape)| *shape)
+                    .unwrap_or_default();
+                let slots = running.get(index).copied().unwrap_or_default();
+                Section {
+                    start: shape.start,
+                    title_page: shape.title_page,
+                    headers: slots.headers,
+                    footers: slots.footers,
+                    ..Section::default()
+                }
             })
-            .collect();
-        if sections.is_empty() {
-            sections.push(Section::default());
-        }
-        sections
+            .collect()
     }
 }
 
-fn start_of(word: &[u8], sepx: u32) -> SectionStart {
+#[derive(Clone, Copy, Default)]
+pub(super) struct RunningSlots {
+    pub(super) headers: Slots,
+    pub(super) footers: Slots,
+}
+
+fn shape_of(word: &[u8], sepx: u32) -> Shape {
     let grpprl = usize::try_from(sepx)
         .ok()
         .filter(|_| sepx != NO_SEPX)
@@ -74,18 +97,25 @@ fn start_of(word: &[u8], sepx: u32) -> SectionStart {
             word.get(at + 2..(at + 2).checked_add(size)?)
         })
         .unwrap_or_default();
-    let mut start = SectionStart::NextPage;
+    let mut shape = Shape {
+        start: SectionStart::NextPage,
+        title_page: false,
+    };
     for (code, operand) in Sprms::new(grpprl) {
         #[cfg(test)]
         super::worked(1);
-        if code == BREAK_KIND {
-            start = match operand.first() {
-                Some(0 | 1) => SectionStart::Continuous,
-                Some(3) => SectionStart::EvenPage,
-                Some(4) => SectionStart::OddPage,
-                _ => SectionStart::NextPage,
-            };
+        match code {
+            BREAK_KIND => {
+                shape.start = match operand.first() {
+                    Some(0 | 1) => SectionStart::Continuous,
+                    Some(3) => SectionStart::EvenPage,
+                    Some(4) => SectionStart::OddPage,
+                    _ => SectionStart::NextPage,
+                };
+            }
+            TITLE_PAGE => shape.title_page = operand.first().is_some_and(|value| *value != 0),
+            _ => {}
         }
     }
-    start
+    shape
 }

@@ -13,6 +13,7 @@ mod characters;
 mod lists;
 mod properties;
 mod references;
+mod running;
 mod sections;
 mod text;
 
@@ -25,7 +26,11 @@ const FIB_BASE: usize = 32;
 const MAIN_LENGTH: usize = 3;
 const STORIES: usize = 8;
 const FOOTNOTE_STORY: usize = 1;
+const HEADER_STORY: usize = 2;
 const COMMENT_STORY: usize = 4;
+const HEADER_STORIES: usize = 22;
+const DOCUMENT_PROPERTIES: usize = 62;
+const FACING_PAGES: u8 = 0x01;
 const ENDNOTE_STORY: usize = 5;
 const COMMENT_REFERENCES: usize = 8;
 const COMMENT_TEXTS: usize = 10;
@@ -116,13 +121,23 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits) -> Result<Document, Error> {
             }
         }
     }
+    let (running, slots) = running::read(
+        &table,
+        fib.pair(HEADER_STORIES),
+        (fib.story_start(HEADER_STORY), fib.lengths[HEADER_STORY]),
+        sections.count(),
+        |range| build::story(&context, range, None).blocks,
+    );
+    let even_and_odd_headers = slice(&table, fib.pair(DOCUMENT_PROPERTIES))
+        .and_then(<[u8]>::first)
+        .is_some_and(|flags| flags & FACING_PAGES != 0);
     Ok(Document {
         blocks: main.blocks,
         notes,
         comments,
-        running: Vec::new(),
-        sections: sections.model(),
-        even_and_odd_headers: false,
+        running,
+        sections: sections.model(&slots),
+        even_and_odd_headers,
         pictures: Vec::new(),
     })
 }
