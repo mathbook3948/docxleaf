@@ -187,7 +187,7 @@ impl Fib {
         notes::Plcs {
             references: self.pair(references),
             texts: self.pair(texts),
-            story: self.story_start(story),
+            story: (self.story_start(story), self.lengths[story]),
         }
     }
 }
@@ -219,6 +219,18 @@ fn stream(bytes: &[u8], name: &str, limits: &Limits, total: &mut u64) -> Result<
 
 fn damaged() -> Error {
     Error::new(ErrorKind::CompoundFile, "the .doc file is damaged")
+}
+
+fn bounds(plc: &[u8], (start, length): (u32, u32)) -> Vec<u32> {
+    let mut reached = 0;
+    plc.as_chunks::<4>()
+        .0
+        .iter()
+        .map(|cp| {
+            reached = u32::from_le_bytes(*cp).min(length).max(reached);
+            start.saturating_add(reached)
+        })
+        .collect()
 }
 
 fn slice(bytes: &[u8], (start, length): (u32, u32)) -> Option<&[u8]> {

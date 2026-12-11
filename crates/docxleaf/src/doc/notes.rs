@@ -29,12 +29,7 @@ impl Notes {
                 }
             }
             let texts = super::slice(table, plcs.texts).unwrap_or_default();
-            let starts: Vec<u32> = texts
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .map_while(|cp| u32::from_le_bytes(*cp).checked_add(plcs.story))
-                .collect();
+            let starts = super::bounds(texts, plcs.story);
             match kind {
                 NoteKind::Footnote => notes.footnotes = starts,
                 NoteKind::Endnote => notes.endnotes = starts,
@@ -63,5 +58,5 @@ impl Notes {
 pub(super) struct Plcs {
     pub(super) references: (u32, u32),
     pub(super) texts: (u32, u32),
-    pub(super) story: u32,
+    pub(super) story: (u32, u32),
 }

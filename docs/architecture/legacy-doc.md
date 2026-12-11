@@ -43,7 +43,7 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - The text of every story, from the main text through the header text boxes, is read once from the piece table, and each story is built from its own range of character positions.
 - A footnote or endnote reference shows where its reference position falls in the main text, and the note's text is the range of the note story that the note's entry gives.
 - Notes are numbered in the order their references show, as in DOCX, and a reference left out with hidden text, a deleted change, or a field instruction leaves its note out too.
-- Each note story range is built once, so the notes cost no more than their text.
+- Each note's bounds are cut to its story and never go back, so note ranges cannot overlap or reach into another story, and building every note costs no more than the note story's text.
 - Comments, headers and footers, text boxes, links, bookmarks, and pictures of `.doc` files are not read yet.
 
 ## Open

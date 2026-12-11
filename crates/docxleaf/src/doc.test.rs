@@ -646,3 +646,32 @@ fn many_notes_stay_linear() {
     let large = work_for(800);
     assert!(large <= 5 * small + 1000, "{small} {large}");
 }
+
+#[test]
+fn note_ranges_that_go_back_build_no_text_twice() {
+    let count = 400;
+    let main = "x\u{2}".repeat(count) + "\r";
+    let long = format!("\u{2} {}\r", "long words ".repeat(count));
+    let mut notes = vec!["\u{2} n\r"; count];
+    notes[0] = &long;
+    let mut file = with_notes(&main, &notes, &[]);
+    let length = |text: &str| u32::try_from(text.encode_utf16().count()).unwrap();
+    let mut starts = vec![0u32];
+    for note in &notes {
+        starts.push(starts.last().unwrap() + length(note));
+    }
+    starts.push(starts.last().unwrap() + 1);
+    let total = starts[count];
+    let honest: Vec<u8> = starts.iter().flat_map(|cp| cp.to_le_bytes()).collect();
+    let hostile: Vec<u8> = (0..starts.len())
+        .map(|index| if index % 2 == 0 { 0 } else { total })
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    let at = file
+        .windows(honest.len())
+        .position(|window| window == honest.as_slice())
+        .unwrap();
+    file[at..at + honest.len()].copy_from_slice(&hostile);
+    let output = crate::to_markdown(&file).unwrap().len();
+    assert!(output <= 2 * file.len(), "{output} {}", file.len());
+}
