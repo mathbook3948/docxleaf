@@ -41,6 +41,7 @@ const VERTICAL_MERGE: u16 = 0xD62B;
 const HORIZONTAL_MERGE: u16 = 0x5624;
 const CHANGE_TABS: u16 = 0xC615;
 const HUGE_PAPX: u16 = 0x6646;
+const MAX_PRC_DATA: usize = 0x3FA2;
 const LONG_OPERAND: u8 = 255;
 
 #[derive(Clone, Copy, Default)]
@@ -247,27 +248,39 @@ pub(super) fn pages<'w>(word: &'w [u8], table: &[u8], plc: (u32, u32)) -> Vec<&'
 
 struct Huge<'d> {
     data: &'d [u8],
-    read: HashMap<(u32, u16), (Facts, RowShape)>,
+    read: HashMap<u32, (Facts, RowShape, bool)>,
     budget: usize,
 }
 
 impl Huge<'_> {
     fn facts(&mut self, offset: u32, style: u16) -> Option<(Facts, RowShape)> {
-        if let Some(known) = self.read.get(&(offset, style)) {
-            return Some(known.clone());
+        let (mut facts, shape, styled) = match self.read.get(&offset) {
+            Some(known) => known.clone(),
+            None => {
+                let read = self.read(offset)?;
+                self.read.insert(offset, read.clone());
+                read
+            }
+        };
+        if !styled {
+            facts.style = style;
         }
+        Some((facts, shape))
+    }
+
+    fn read(&mut self, offset: u32) -> Option<(Facts, RowShape, bool)> {
         let at = usize::try_from(offset).ok()?;
-        let length = usize::from(u16_at(self.data, at)?);
+        let length = i16::from_le_bytes([*self.data.get(at)?, *self.data.get(at + 1)?]);
+        let length = usize::try_from(length)
+            .ok()
+            .filter(|length| *length <= MAX_PRC_DATA)?;
         let sprms = self.data.get(at + 2..at.checked_add(2 + length)?)?;
         self.budget = self.budget.checked_sub(length)?;
-        let mut facts = Facts {
-            style,
-            ..Facts::default()
-        };
+        let mut facts = Facts::default();
         let mut shape = RowShape::default();
         facts.apply(sprms, Some(&mut shape));
-        self.read.insert((offset, style), (facts, shape.clone()));
-        Some((facts, shape))
+        let styled = Sprms::new(sprms).any(|(code, _)| code == STYLE);
+        Some((facts, shape, styled))
     }
 }
 

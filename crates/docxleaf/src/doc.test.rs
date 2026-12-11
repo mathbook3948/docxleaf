@@ -180,6 +180,25 @@ fn large_paragraph_properties_read_from_the_data_stream() {
 }
 
 #[test]
+fn large_paragraph_properties_keep_the_style_of_each_paragraph() {
+    let mut data = vec![0u8; 6];
+    data.extend_from_slice(&[3, 0, 0x03, 0x24, 1]);
+    data.extend_from_slice(&[0xFF, 0xFF, 0x0A, 0x26, 0]);
+    let shared = huge(6);
+    let negative = huge(11);
+    let paragraphs = [
+        styled("Head\r", 1, &shared),
+        styled("Body\r", 0, &shared),
+        styled("Odd\r", 1, &negative),
+    ];
+    let file = with_pictures(&paragraphs, &data, None);
+    assert_eq!(
+        crate::to_markdown(&file).unwrap(),
+        "# Head\n\nBody\n\nOdd\n"
+    );
+}
+
+#[test]
 fn large_paragraph_properties_cost_no_more_than_the_data_stream() {
     let count = |paragraphs: usize| -> (usize, usize) {
         let data: Vec<u8> = IN_TABLE.repeat(paragraphs * 10);

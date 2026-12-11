@@ -41,6 +41,7 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - A paragraph is a list item when its own list index or its style chain's names a list instance, with the level from the same place.
 - A paragraph whose properties start with `sprmPHugePapx` takes them from the `PrcData` at that offset of the `Data` stream, as Word stores properties too large for a page, such as those of a wide row's end mark.
 - Each such offset is read once, and all of them together read no more bytes than the `Data` stream holds, so pointers into overlapping ranges cost no more than the stream.
+- A `PrcData` is read only when its signed size is between 0 and 0x3FA2, and only its first step is followed, so a chain through `sprmPTableProps` is not read.
 - A `sprmPIstd` inside a paragraph's properties applies its style anew, so it clears the list, level, indent, outline level, and page break set before it, which is how Word records the new state after a tracked paragraph change (`sprmPWall`).
 - The outline level a `sprmPIstd` clears comes back from the style itself, which for the built-in heading styles 1 to 9 gives the same level the specification assigns to their style index.
 - List instances and their lists become the same numbering model as DOCX numbering, with Word's number formats mapped to their DOCX names, so labels, restarts, and start overrides are computed the same way.
