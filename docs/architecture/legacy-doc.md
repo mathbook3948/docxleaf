@@ -99,6 +99,8 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - An embedded MathType or Equation Editor 3.0 object is found by the object id on the run of its field separator, and reads as inline LaTeX from the object's `Equation Native` stream with the same reader as DOCX, while the picture Word saved for it stays hidden.
 - An equation object anchored in hidden text or a tracked deletion stays hidden together with its saved picture, and is not read, so a later shown reference to the same object still shows it.
 - An equation object is read at most once, and its stream size is charged to a budget the size of the file, so a document that names many objects cannot read more than the file holds.
+- A later reference to an equation object already read shows the same LaTeX, charged to the same budget, so an object never shows as an equation in one place and its picture in another.
+- A `META` stream whose data does not start with a Windows metafile header is not embedded, so a damaged stream never goes out labelled as a metafile.
 - The compound file's directory is indexed once, so each object storage is found without walking the whole tree again.
 - An object that is not an equation, or that cannot be read, keeps the result Word saved for it.
 - Equations stored as OLE1 packages in `.doc` files are not read yet, since their MTEF version 2 data has no published description, so they show the picture Word saved.

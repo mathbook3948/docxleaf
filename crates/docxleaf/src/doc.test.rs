@@ -1384,7 +1384,7 @@ fn equation_objects_read_as_latex() {
     ]);
     assert_eq!(
         crate::to_markdown(&file).unwrap(),
-        "Area $x^{2}$ and again and paint\n"
+        "Area $x^{2}$ and $x^{2}$ and paint\n"
     );
 }
 
@@ -1544,7 +1544,7 @@ fn objects_outside_fields_show_their_equation_or_saved_picture() {
     let (word, table) = word_streams(&[formatted(text, 0, &runs)], &styles(), &[]);
     let native = equation_native();
     let mut metafile = vec![8, 0, 0, 0, 0, 0, 0, 0];
-    metafile.extend_from_slice(b"WMF!");
+    metafile.extend_from_slice(&[1, 0, 9, 0, 0, 3]);
     let file = compound_streams(&[
         ("WordDocument", &word),
         ("1Table", &table),
@@ -1559,8 +1559,19 @@ fn objects_outside_fields_show_their_equation_or_saved_picture() {
         crate::to_markdown_with(&file, &crate::Options::default().embed_images(true)).unwrap();
     assert_eq!(
         embedded,
-        "A $x^{2}$ B ![][image-1] C ![]()\n\n[image-1]: data:image/wmf;base64,V01GIQ==\n"
+        "A $x^{2}$ B ![][image-1] C ![]()\n\n[image-1]: data:image/wmf;base64,AQAJAAAD\n"
     );
+    let mut broken = vec![8, 0, 0, 0, 0, 0, 0, 0];
+    broken.extend_from_slice(b"WMF!");
+    let file = compound_streams(&[
+        ("WordDocument", &word),
+        ("1Table", &table),
+        ("ObjectPool/_7/Equation Native", &native),
+        ("ObjectPool/_8/\u{3}META", &broken),
+    ]);
+    let embedded =
+        crate::to_markdown_with(&file, &crate::Options::default().embed_images(true)).unwrap();
+    assert_eq!(embedded, "A $x^{2}$ B ![]() C ![]()\n");
 }
 
 #[test]
