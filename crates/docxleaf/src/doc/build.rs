@@ -1,6 +1,9 @@
 use std::mem;
 
 use crate::grid::Nest;
+use crate::lists::Lists;
+use crate::lists::OpenList;
+use crate::lists::default_indent;
 use crate::model::Block;
 use crate::model::Inline;
 use crate::model::Paragraph;
@@ -9,6 +12,8 @@ use crate::model::Role;
 use crate::model::Section;
 use crate::model::SectionStart;
 use crate::model::TextStyle;
+use crate::numbering::Counters;
+use crate::numbering::Numbering;
 
 use super::properties::Facts;
 use super::properties::Paragraphs;
@@ -17,17 +22,24 @@ use super::sections::Sections;
 use super::text::Text;
 
 const MAX_HEADING: u8 = 6;
+const MAX_LIST_LEVEL: u8 = 8;
+const LAST_LIST: u16 = 0x07FE;
 
 pub(super) fn blocks(
     text: &Text,
     paragraphs: &Paragraphs,
     styles: &Styles,
+    numbering: &Numbering,
     sections: &Sections,
     deepest: usize,
 ) -> (Vec<Block>, Vec<Section>) {
     let mut builder = Builder {
         paragraphs,
         styles,
+        numbering,
+        counters: Counters::default(),
+        lists: Lists::default(),
+        table_depth: 0,
         deepest,
         blocks: Vec::new(),
         nest: Nest::default(),
@@ -124,6 +136,10 @@ fn closed_fields(characters: &[char]) -> Fields {
 struct Builder<'d> {
     paragraphs: &'d Paragraphs,
     styles: &'d Styles,
+    numbering: &'d Numbering,
+    counters: Counters,
+    lists: Lists,
+    table_depth: usize,
     deepest: usize,
     blocks: Vec<Block>,
     nest: Nest,
@@ -169,6 +185,10 @@ impl Builder<'_> {
         } else {
             0
         };
+        if level != self.table_depth {
+            self.lists.close();
+            self.table_depth = level;
+        }
         let role = self.role(&facts);
         let page_break = facts
             .page_break
@@ -177,13 +197,15 @@ impl Builder<'_> {
             if page_break {
                 self.nest.place(Block::PageBreak, 0, &mut self.blocks, &[]);
             }
+            let mut shown = false;
             for (index, inlines) in segments.into_iter().enumerate() {
                 if index > 0 {
                     self.nest
                         .place(Block::ManualPageBreak, 0, &mut self.blocks, &[]);
                 }
-                self.place(role.clone(), inlines, 0);
+                shown |= self.place(role.clone(), inlines, 0);
             }
+            self.ended(&role, shown);
             return;
         }
         let inlines: Vec<Inline> = segments.into_iter().flatten().collect();
@@ -195,7 +217,8 @@ impl Builder<'_> {
                 !facts.inner_row_end && (facts.inner_cell || cell_mark),
             )
         };
-        self.place(role, inlines, level);
+        let shown = self.place(role.clone(), inlines, level);
+        self.ended(&role, shown);
         if row_end {
             let shape = run.and_then(|run| run.shape.as_ref());
             self.nest.end_row(level, &mut self.blocks, &[], shape);
@@ -204,17 +227,26 @@ impl Builder<'_> {
         }
     }
 
-    fn place(&mut self, role: Role, inlines: Vec<Inline>, level: usize) {
+    fn ended(&mut self, role: &Role, shown: bool) {
+        if shown {
+            self.lists.end(role);
+        } else {
+            self.lists.skip();
+        }
+    }
+
+    fn place(&mut self, role: Role, inlines: Vec<Inline>, level: usize) -> bool {
         let empty = inlines.iter().all(|inline| match inline {
             Inline::Text { text, .. } => text.trim().is_empty(),
             _ => false,
         });
         if empty {
             self.nest.reach(level, &mut self.blocks, &[]);
-            return;
+            return false;
         }
         let paragraph = Block::Paragraph(Paragraph { role, inlines });
         self.nest.place(paragraph, level, &mut self.blocks, &[]);
+        true
     }
 
     fn end_section(&mut self, next: Option<SectionStart>) {
@@ -231,12 +263,53 @@ impl Builder<'_> {
         }
     }
 
-    fn role(&self, facts: &Facts) -> Role {
+    fn role(&mut self, facts: &Facts) -> Role {
         let style = self.styles.role(facts.style);
-        match facts.outline.map(|level| level + 1).or(style.heading) {
-            Some(level) if level <= MAX_HEADING => Role::Heading { level, label: None },
-            _ if style.title => Role::Title,
-            _ => Role::Body,
-        }
+        let heading = facts
+            .outline
+            .map(|level| level + 1)
+            .or(style.heading)
+            .filter(|level| *level <= MAX_HEADING)
+            .map(|level| Role::Heading { level, label: None });
+        let plain = if style.title { Role::Title } else { Role::Body };
+        let level = facts.level.or(style.level).unwrap_or(0);
+        let marker = facts
+            .list
+            .or(style.list)
+            .and_then(list_index)
+            .filter(|_| level <= MAX_LIST_LEVEL)
+            .map(|list| list.to_string())
+            .and_then(|list| {
+                let marker = self.counters.next(self.numbering, &list, level)?;
+                Some((list, marker))
+            });
+        let own_indent = facts.indent.map(i64::from);
+        let style_indent = style.indent.map(i64::from);
+        let numbered = marker.map(|(list, marker)| {
+            let indent = own_indent
+                .or_else(|| self.numbering.indent(&list, level))
+                .or(style_indent)
+                .unwrap_or_else(|| default_indent(level));
+            let list = self.numbering.list_of(&list).unwrap_or(&list).to_string();
+            (
+                marker,
+                OpenList {
+                    indent,
+                    list,
+                    level,
+                },
+            )
+        });
+        let indent = own_indent.or(style_indent).unwrap_or(0);
+        self.lists.role(heading, plain, numbered, indent)
     }
+}
+
+fn list_index(value: u16) -> Option<u16> {
+    let index = if value.cast_signed() < 0 {
+        value.wrapping_neg()
+    } else {
+        value
+    };
+    (1..=LAST_LIST).contains(&index).then_some(index)
 }

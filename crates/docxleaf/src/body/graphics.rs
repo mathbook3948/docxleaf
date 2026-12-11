@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::collections::HashMap;
 
-use super::MAX_LIST_DEPTH;
+use crate::lists::MAX_LIST_DEPTH;
 use crate::model::Block;
 use crate::model::Cell;
 use crate::model::Inline;

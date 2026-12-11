@@ -17,6 +17,9 @@ use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::flat;
 use crate::html;
+use crate::lists::Lists;
+use crate::lists::OpenList;
+use crate::lists::default_indent;
 use crate::math;
 use crate::model::Block;
 use crate::model::Cell;
@@ -71,9 +74,7 @@ use self::locate::MainBody;
 mod graphics;
 mod locate;
 
-const MAX_LIST_DEPTH: usize = 9;
 const MAX_GRID_COLUMNS: usize = 1024;
-const DEFAULT_LEVEL_INDENT: i64 = 720;
 const PRIVATE_USE: std::ops::RangeInclusive<u32> = 0xE000..=0xF8FF;
 const MAX_PREVIEW_LATEX: usize = 256;
 
@@ -855,87 +856,6 @@ struct LeadingBreak<'e> {
     depth: usize,
 }
 
-#[derive(Default)]
-struct Lists {
-    open: Vec<OpenList>,
-    base: i64,
-    body_indent: i64,
-    indent: i64,
-    gap: bool,
-}
-
-impl Lists {
-    fn continued(&mut self, indent: i64) -> Option<u8> {
-        self.indent = indent;
-        if indent <= self.base.max(0) {
-            return None;
-        }
-        let position = self.open.iter().rposition(|open| open.indent <= indent)?;
-        u8::try_from(position).ok()
-    }
-
-    fn depth(&mut self, item: OpenList) -> u8 {
-        if self.gap && !self.open.iter().any(|open| open.list == item.list) {
-            self.open.clear();
-        }
-        if self.open.is_empty() {
-            self.base = self.body_indent;
-        }
-        while self
-            .open
-            .last()
-            .is_some_and(|open| open.is_deeper_than(&item))
-        {
-            self.open.pop();
-        }
-        let full = self.open.len() >= MAX_LIST_DEPTH;
-        match self.open.last_mut() {
-            Some(open) if open.is_level_of(&item) => *open = item,
-            _ if !full => self.open.push(item),
-            _ => {}
-        }
-        u8::try_from(self.open.len().saturating_sub(1)).unwrap_or(u8::MAX)
-    }
-
-    fn end(&mut self, role: &Role) {
-        self.gap = false;
-        match role {
-            Role::Body => {
-                self.open.clear();
-                self.body_indent = self.indent;
-            }
-            Role::Continuation { depth } => self.open.truncate(usize::from(*depth) + 1),
-            _ => {}
-        }
-    }
-
-    fn close(&mut self) {
-        self.open.clear();
-        self.body_indent = 0;
-    }
-
-    fn skip(&mut self) {
-        self.gap = !self.open.is_empty();
-    }
-}
-
-struct OpenList {
-    indent: i64,
-    list: String,
-    level: u8,
-}
-
-impl OpenList {
-    fn is_deeper_than(&self, item: &Self) -> bool {
-        self.indent > item.indent
-            || (self.indent == item.indent && self.list == item.list && self.level > item.level)
-    }
-
-    fn is_level_of(&self, item: &Self) -> bool {
-        self.indent == item.indent && (self.list != item.list || self.level == item.level)
-    }
-}
-
 struct Field {
     instruction: String,
     in_result: bool,
@@ -1202,49 +1122,46 @@ impl<'e> Reader<'_, 'e> {
                 .next(self.numbering, &reference.num_id, reference.level)
                 .map(|marker| (reference, marker))
         });
-        match (heading, marker) {
+        let numbered = match (&heading, marker) {
             (None, Some((reference, marker))) => {
                 let indent = properties
                     .child("ind")
                     .and_then(left_indent)
                     .or_else(|| self.numbering.indent(&reference.num_id, reference.level))
                     .unwrap_or_else(|| default_indent(reference.level));
-                Role::ListItem {
-                    depth: self.lists.depth(OpenList {
-                        indent,
-                        list: self
-                            .numbering
-                            .list_of(&reference.num_id)
-                            .unwrap_or(reference.num_id.as_str())
-                            .to_string(),
-                        level: reference.level,
-                    }),
+                let list = self
+                    .numbering
+                    .list_of(&reference.num_id)
+                    .unwrap_or(reference.num_id.as_str())
+                    .to_string();
+                Some((
                     marker,
-                }
+                    OpenList {
+                        indent,
+                        list,
+                        level: reference.level,
+                    },
+                ))
             }
-            (Some(Role::Heading { level, .. }), Some((_, marker))) => {
-                self.chapter = chapter_label(&marker).map(|label| (level, label));
-                self.lists.close();
-                Role::Heading {
-                    level,
-                    label: shown_label(&marker),
-                }
+            (Some(Role::Heading { level, .. }), Some((reference, marker))) => {
+                self.chapter = chapter_label(&marker).map(|label| (*level, label));
+                Some((
+                    marker,
+                    OpenList {
+                        indent: 0,
+                        list: reference.num_id,
+                        level: reference.level,
+                    },
+                ))
             }
-            (None, _) if plain == Role::Body => {
-                let indent = properties
-                    .child("ind")
-                    .and_then(left_indent)
-                    .or(style.indent)
-                    .unwrap_or(0);
-                self.lists
-                    .continued(indent)
-                    .map_or(plain, |depth| Role::Continuation { depth })
-            }
-            (heading, _) => {
-                self.lists.close();
-                heading.unwrap_or(plain)
-            }
-        }
+            _ => None,
+        };
+        let indent = properties
+            .child("ind")
+            .and_then(left_indent)
+            .or(style.indent)
+            .unwrap_or(0);
+        self.lists.role(heading, plain, numbered, indent)
     }
 
     fn inlines(&mut self, parent: Element<'e>, style: RunBase, content: &mut Content) {
@@ -2078,15 +1995,6 @@ fn columns_of(cell: &Cell) -> usize {
     usize::try_from(cell.columns).unwrap_or(usize::MAX)
 }
 
-fn shown_label(marker: &Marker) -> Option<String> {
-    let label = match marker {
-        Marker::Bullet => return None,
-        Marker::Number(number) => format!("{number}."),
-        Marker::Label(label) => label.trim().to_string(),
-    };
-    (!label.is_empty()).then_some(label)
-}
-
 fn chapter_label(marker: &Marker) -> Option<String> {
     let label = match marker {
         Marker::Bullet => return None,
@@ -2192,10 +2100,6 @@ fn direct_numbering(
             ..reference
         }),
     }
-}
-
-fn default_indent(level: u8) -> i64 {
-    DEFAULT_LEVEL_INDENT.saturating_mul(i64::from(level).saturating_add(1))
 }
 
 fn section_start(section: Element<'_>) -> SectionStart {

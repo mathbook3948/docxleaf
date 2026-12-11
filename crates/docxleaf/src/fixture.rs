@@ -347,12 +347,96 @@ pub(crate) struct WordParagraph<'s> {
     pub(crate) sprms: &'s [u8],
 }
 
+pub(crate) struct WordLevel<'s> {
+    pub(crate) format: u8,
+    pub(crate) start: u32,
+    pub(crate) text: &'s str,
+    pub(crate) indent: i16,
+}
+
+pub(crate) struct WordList<'s> {
+    pub(crate) id: u32,
+    pub(crate) levels: &'s [WordLevel<'s>],
+    pub(crate) starts: &'s [(u8, u32)],
+}
+
 pub(crate) fn word_97(
     paragraphs: &[WordParagraph<'_>],
     styles: &[WordStyle<'_>],
     sections: &[(u32, &[u8])],
 ) -> Vec<u8> {
-    let (word, table) = word_streams(paragraphs, styles, sections);
+    word_97_with_lists(paragraphs, styles, sections, &[])
+}
+
+pub(crate) fn word_97_with_lists(
+    paragraphs: &[WordParagraph<'_>],
+    styles: &[WordStyle<'_>],
+    sections: &[(u32, &[u8])],
+    lists: &[WordList<'_>],
+) -> Vec<u8> {
+    let (mut word, mut table) = word_streams(paragraphs, styles, sections);
+    let mut definitions = i16::try_from(lists.len()).unwrap().to_le_bytes().to_vec();
+    for list in lists {
+        definitions.extend_from_slice(&list.id.to_le_bytes());
+        definitions.extend_from_slice(&[0; 4]);
+        for _ in 0..9 {
+            definitions.extend_from_slice(&0x0FFFu16.to_le_bytes());
+        }
+        definitions.push(u8::from(list.levels.len() == 1));
+        definitions.push(0);
+    }
+    let headers = definitions.len();
+    for list in lists {
+        let count = if list.levels.len() == 1 { 1 } else { 9 };
+        for index in 0..count {
+            let fallback = WordLevel {
+                format: 0,
+                start: 1,
+                text: "",
+                indent: 0,
+            };
+            let level = list.levels.get(index).unwrap_or(&fallback);
+            let mut fixed = [0u8; 28];
+            fixed[..4].copy_from_slice(&level.start.to_le_bytes());
+            fixed[4] = level.format;
+            fixed[25] = 4;
+            definitions.extend_from_slice(&fixed);
+            definitions.extend_from_slice(&[0x0F, 0x84]);
+            definitions.extend_from_slice(&level.indent.to_le_bytes());
+            let units: Vec<u16> = level.text.encode_utf16().collect();
+            definitions.extend_from_slice(&u16::try_from(units.len()).unwrap().to_le_bytes());
+            for unit in units {
+                definitions.extend_from_slice(&unit.to_le_bytes());
+            }
+        }
+    }
+    let mut instances = u32::try_from(lists.len()).unwrap().to_le_bytes().to_vec();
+    for list in lists {
+        instances.extend_from_slice(&list.id.to_le_bytes());
+        instances.extend_from_slice(&[0; 8]);
+        instances.push(u8::try_from(list.starts.len()).unwrap());
+        instances.extend_from_slice(&[0; 3]);
+    }
+    for list in lists {
+        instances.extend_from_slice(&u32::MAX.to_le_bytes());
+        for (level, start) in list.starts {
+            instances.extend_from_slice(&start.to_le_bytes());
+            instances.extend_from_slice(&(u32::from(*level) | 0x10).to_le_bytes());
+        }
+    }
+    let blob = 154;
+    let mut point = |slot: usize, data: Vec<u8>, length: usize| {
+        let at = u32::try_from(table.len()).unwrap();
+        word[blob + slot * 4..blob + slot * 4 + 4].copy_from_slice(&at.to_le_bytes());
+        word[blob + slot * 4 + 4..blob + slot * 4 + 8]
+            .copy_from_slice(&u32::try_from(length).unwrap().to_le_bytes());
+        table.extend(data);
+    };
+    if !lists.is_empty() {
+        point(146, definitions, headers);
+        let length = instances.len();
+        point(148, instances, length);
+    }
     word_file(&word, &table)
 }
 

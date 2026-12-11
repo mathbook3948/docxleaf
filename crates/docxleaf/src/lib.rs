@@ -30,6 +30,7 @@ mod flat;
 mod grid;
 mod html;
 mod limits;
+mod lists;
 mod markdown;
 mod math;
 mod model;

@@ -6,7 +6,7 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ### Added
 
-- The binary `.doc` files of Word 97 to 2003 now read into Markdown through `to_markdown` and `to_markdown_with`, with their paragraphs, headings, tables with nested tables and merged cells, page and section breaks, line breaks, and field results. Their lists, notes, headers and footers, formatting, links, and text boxes are not read yet. A `.doc` from Word 95 or earlier, a password-protected one, and a damaged one still fail with `ErrorKind::CompoundFile`.
+- The binary `.doc` files of Word 97 to 2003 now read into Markdown through `to_markdown` and `to_markdown_with`, with their paragraphs, headings, bulleted and numbered lists with the labels Word shows, tables with nested tables and merged cells, page and section breaks, line breaks, and field results. Their notes, headers and footers, formatting, links, and text boxes are not read yet. A `.doc` from Word 95 or earlier, a password-protected one, and a damaged one still fail with `ErrorKind::CompoundFile`.
 
 ## 0.1.6
 
