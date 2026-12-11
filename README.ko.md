@@ -119,13 +119,13 @@ End.
 - **페이지:** 파일에 새 페이지가 기록된 위치에 표시를 넣고, 그 페이지의 헤더, 푸터와 `PAGE`, `NUMPAGES` 필드 값을 채웁니다.
 - **그 밖의 요소:** LaTeX로 바꾼 수식, 텍스트 상자, 목록으로 바꾼 SmartArt, 데이터 표로 바꾼 차트, 대체 텍스트와 경로로 표시한 이미지, 루비(후리가나), 유니코드로 바꾼 `Symbol`, `Wingdings` 폰트 문자.
 - **변경 내용 추적**은 모두 수락한 상태로 읽고, 숨긴 텍스트는 뺍니다.
-- **예전 `.doc` 파일**(Word 97~2003)도 같은 함수로 읽습니다. 지금은 본문, 제목, 목록, 표, 글자 서식, 각주, 미주, 메모, 머리글과 바닥글, 링크와 책갈피, 텍스트 상자, 그림, LaTeX 수식, 페이지와 구역 나눔, 필드 값까지 읽습니다.
+- **예전 `.doc` 파일**(Word 97~2003)도 같은 함수로 읽고, Word 6과 Word 95 파일도 읽습니다. 지금은 본문, 제목, 목록, 표, 글자 서식, 각주, 미주, 메모, 머리글과 바닥글, 링크와 책갈피, 텍스트 상자, 그림, LaTeX 수식, 페이지와 구역 나눔, 필드 값까지 읽습니다.
 
 색, 폰트, 크기, 레이아웃은 일부러 뺍니다. 이미지 파일도 기본으로는 넣지 않고, `Options::embed_images(true)`를 켰을 때만 넣습니다. 이때 그림마다 한 번씩 문서 끝에 `data:` URI로 정의하고, 본문에서는 `![alt][image-1]`처럼 참조합니다. 언어 모델이나 직접 만든 렌더러에서 쓰라고 만든 기능이라 GitHub 미리보기에서는 이미지가 보이지 않습니다. 무엇을 어떻게 변환하는지는 [docs/architecture/reading.md](https://github.com/mathbook3948/docxleaf/blob/main/docs/architecture/reading.md)에 모두 정리되어 있습니다.
 
 ## 출처를 알 수 없는 파일
 
-DOCX 파일은 신뢰할 수 없는 입력으로 다룹니다. docxleaf는 어떤 파일에서도 패닉하지 않고, 크기를 부풀리도록 만든 파일이라도 처리 시간과 출력 크기가 파일 크기에 비례합니다. `Limits`로 압축 해제량, 파싱한 XML이 차지하는 메모리, XML 중첩 깊이를 제한하며, 직접 정한 한도는 `Options`에 담아 `to_markdown_with`에 넘기면 됩니다. 실패하면 `Error`의 `ErrorKind`로 암호가 걸린 파일인지, Word 95 이전의 `.doc`인지 같은 원인을 알 수 있습니다. `upload` 예제가 이 둘을 보여 주고, `--embed-images` 플래그로 `Options::embed_images`를 켤 수 있습니다.
+DOCX 파일은 신뢰할 수 없는 입력으로 다룹니다. docxleaf는 어떤 파일에서도 패닉하지 않고, 크기를 부풀리도록 만든 파일이라도 처리 시간과 출력 크기가 파일 크기에 비례합니다. `Limits`로 압축 해제량, 파싱한 XML이 차지하는 메모리, XML 중첩 깊이를 제한하며, 직접 정한 한도는 `Options`에 담아 `to_markdown_with`에 넘기면 됩니다. 실패하면 `Error`의 `ErrorKind`로 암호가 걸린 파일인지, Word 6보다 오래된 `.doc`인지 같은 원인을 알 수 있습니다. `upload` 예제가 이 둘을 보여 주고, `--embed-images` 플래그로 `Options::embed_images`를 켤 수 있습니다.
 
 ```sh
 cargo run --example upload -- report.docx

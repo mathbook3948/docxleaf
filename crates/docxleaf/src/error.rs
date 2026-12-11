@@ -7,7 +7,7 @@ pub enum ErrorKind {
     /// The bytes are not a ZIP archive.
     NotZip,
     /// The bytes are an OLE compound file that docxleaf cannot read: a password-protected DOCX or
-    /// `.doc` file, a `.doc` file from Word 95 or earlier, or a damaged `.doc` file.
+    /// `.doc` file, a `.doc` file older than Word 6, or a damaged `.doc` file.
     CompoundFile,
     /// The ZIP archive is damaged, or uses a feature that DOCX files do not, such as encryption.
     BadZip,

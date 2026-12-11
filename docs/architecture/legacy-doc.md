@@ -10,7 +10,15 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 
 - A file is read as a `.doc` when it is a compound file whose root storage holds a `WordDocument` stream, and every other input goes to the DOCX reader as before.
 - Streams are looked up only among the children of the root storage, so the streams of an embedded document in `ObjectPool` are never taken for the main ones.
-- A file whose FIB version is below Word 97's, as Word 6 and Word 95 save, fails with `CompoundFile` and says so, and so does a file marked encrypted.
+- A file whose FIB version is below Word 6's fails with `CompoundFile` and says so, and so does a file marked encrypted.
+- A Word 6 or Word 95 file, whose FIB version is 101 to 192, is first rewritten into the Word 97 layout and then read by the same reader, so both formats share every later rule.
+- The rewrite adds UTF-16 text, a piece table, formatted disk pages, a style sheet, a font table, section properties, and bookmark names in the Word 97 layout, and copies the field, footnote, and bookmark position tables, whose layout is the same in both.
+- The rewrite is linear in the stream, since each byte of text becomes one UTF-16 unit and each property group is translated once, and all it adds is charged to `max_total_bytes` with the streams.
+- Word 6 text is 8-bit and is read in the code page of its run's font, taken from the run, then its character style, then its paragraph style.
+- A font's character set picks the code page, such as Windows-1251 for Cyrillic, and the default set falls back to the document language, or to Mac Roman for a file saved on a Macintosh.
+- A Word 6 symbol font's characters go through the same symbol tables as Word 97's symbol characters.
+- A Word 6 file flagged as holding 16-bit text, as East Asian versions saved, keeps its text as UTF-16.
+- Word 6 property codes are one byte, and the ones the reader uses are translated to their Word 97 codes: style, page break before, indent, table and row marks, the table definition with its merges, character style, bold, italic, strike, caps, small caps, hidden, underline, superscript and subscript, deleted, special and object characters, symbol characters, and section break kind and title page, and the others are dropped.
 - A file that cannot be read whole, such as one whose piece table runs outside its streams, fails with `CompoundFile` as damaged rather than showing part of its text.
 - Each stream is bounded by `max_part_bytes`, and the streams read together by `max_total_bytes`, failing with `LimitExceeded` past either.
 - The main text comes from the piece table, with compressed pieces read in Windows-1252 and the rest in UTF-16 with surrogate pairs joined.
@@ -92,5 +100,8 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 ## Open
 
 - Reading OLE1 equation packages of `.doc` files.
+- Word 6 and Word 95 headers and footers, text boxes, pictures, comments, and their numbered paragraphs (autonumbered `ANLD` lists).
+- Character properties stored on pieces of the piece table (`Prc`), in both Word 6 and Word 97 files.
+- Word 6 East Asian double-byte text stored as 8-bit text.
 
 [MS-DOC]: https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-doc/ccd7b486-7881-484c-a137-51170af7cc22

@@ -25,6 +25,7 @@ mod references;
 mod running;
 mod sections;
 mod text;
+mod word6;
 
 const WORD_DOCUMENT: &str = "WordDocument";
 const DATA: &str = "Data";
@@ -103,11 +104,24 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, embed: bool) -> Result<Documen
     let compound = Compound::open(bytes).ok_or_else(damaged)?;
     let mut total = 0u64;
     let word = stream(&compound, WORD_DOCUMENT, limits, &mut total)?;
-    let fib = Fib::read(&word)?;
-    let table = stream(&compound, fib.table, limits, &mut total)?;
-    let data = match compound.find(&[DATA]) {
-        Some(_) => stream(&compound, DATA, limits, &mut total)?,
-        None => Vec::new(),
+    let (word, table, data, fib) = if word6::is_word6(&word) {
+        if u16_at(&word, 0x0A).ok_or_else(damaged)? & ENCRYPTED != 0 {
+            return Err(encrypted());
+        }
+        let upgraded = word6::upgrade(&word).ok_or_else(damaged)?;
+        let added = upgraded.word.len().saturating_sub(word.len())
+            + upgraded.table.len()
+            + upgraded.data.len();
+        charge(&mut total, u64::try_from(added).unwrap_or(u64::MAX), limits)?;
+        (upgraded.word, upgraded.table, upgraded.data, upgraded.fib)
+    } else {
+        let fib = Fib::read(&word)?;
+        let table = stream(&compound, fib.table, limits, &mut total)?;
+        let data = match compound.find(&[DATA]) {
+            Some(_) => stream(&compound, DATA, limits, &mut total)?,
+            None => Vec::new(),
+        };
+        (word, table, data, fib)
     };
     let objects = objects::Objects::new(&compound, bytes.len(), limits.max_depth);
     let text = text::read(&word, &table, &fib).ok_or_else(damaged)?;
@@ -259,7 +273,7 @@ impl Fib {
         if version < FIRST_TABLE_FORMAT {
             return Err(Error::new(
                 ErrorKind::CompoundFile,
-                "the file is a Word 6 or Word 95 document, which docxleaf does not read",
+                "the file is a Word document older than Word 6, which docxleaf does not read",
             ));
         }
         if ident != IDENT {
@@ -267,10 +281,7 @@ impl Fib {
         }
         let flags = u16_at(word, 0x0A).ok_or_else(damaged)?;
         if flags & ENCRYPTED != 0 {
-            return Err(Error::new(
-                ErrorKind::CompoundFile,
-                "the .doc file is password-protected",
-            ));
+            return Err(encrypted());
         }
         let shorts = usize::from(u16_at(word, FIB_BASE).ok_or_else(damaged)?);
         let longs_at = FIB_BASE + 2 + shorts * 2;
@@ -348,6 +359,12 @@ fn stream(
             ),
         ));
     }
+    charge(total, size, limits)?;
+    let max = usize::try_from(size).unwrap_or(usize::MAX);
+    compound.read(index, max).ok_or_else(damaged)
+}
+
+fn charge(total: &mut u64, size: u64, limits: &Limits) -> Result<(), Error> {
     *total = total.saturating_add(size);
     if *total > limits.max_total_bytes {
         return Err(Error::new(
@@ -358,8 +375,14 @@ fn stream(
             ),
         ));
     }
-    let max = usize::try_from(size).unwrap_or(usize::MAX);
-    compound.read(index, max).ok_or_else(damaged)
+    Ok(())
+}
+
+fn encrypted() -> Error {
+    Error::new(
+        ErrorKind::CompoundFile,
+        "the .doc file is password-protected",
+    )
 }
 
 fn damaged() -> Error {
