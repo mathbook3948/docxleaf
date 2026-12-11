@@ -45,6 +45,8 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - A negative list index names the same instance as its absolute value, and a level of 12 keeps the paragraph out of its list's numbering.
 - A numbered paragraph's indent is its own, then its level's, then its style's, so list nesting follows indentation as it does for DOCX.
 - A run takes its character properties from the character run of the formatted disk pages that covers it, over its character style and then its paragraph style.
+- A piece of the piece table that names a property group of the `Clx` applies that group over the character and paragraph properties of the text it holds, as fast saves record edits, and a paragraph takes it from the piece of its mark.
+- A single-property modifier of a piece applies its one property the same way, with Word 97's index turned into its property code by the table in [MS-DOC], and Word 6's naming the code itself.
 - A character toggle that says same as style or opposite of style is taken against the style the run sits on, as Word applies it.
 - A character style applies over the paragraph style, so a toggle the character style turns to opposite of style switches off what the paragraph style turned on, as DOCX toggles do between styles.
 - The toggles of a style chain compose into one change per style, worked out once, so applying a character style costs the same however long its chain is.
@@ -102,7 +104,6 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 
 - Reading OLE1 equation packages of `.doc` files.
 - Word 6 and Word 95 text boxes, pictures, comments, and their numbered paragraphs (autonumbered `ANLD` lists).
-- Character properties stored on pieces of the piece table (`Prc`), in both Word 6 and Word 97 files.
 - Word 6 East Asian double-byte text stored as 8-bit text.
 
 [MS-DOC]: https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-doc/ccd7b486-7881-484c-a137-51170af7cc22

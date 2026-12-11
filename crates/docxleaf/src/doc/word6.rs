@@ -279,23 +279,33 @@ pub(super) fn upgrade(word: &[u8]) -> Option<Upgraded> {
     }
     let flags = u16_at(word, FLAGS)?;
     let width = if flags & WIDE != 0 { 2 } else { 1 };
-    let pieces = if flags & COMPLEX != 0 {
+    let (groups, pieces) = if flags & COMPLEX != 0 {
         old_pieces(part(CLX))?
     } else {
         let start = u32_at(word, TEXT_START)?;
         let end = u32_at(word, TEXT_END)?.max(start);
-        vec![(0, end - start, start)]
+        let piece = Piece {
+            first: 0,
+            last: end - start,
+            fc: start,
+            modifier: 0,
+        };
+        (Vec::new(), vec![piece])
     };
     let size = u32::try_from(word.len()).ok()?;
     let high = pieces
         .iter()
-        .map(|(first, last, fc)| fc.saturating_add((last - first).saturating_mul(width)))
+        .map(|piece| {
+            piece
+                .fc
+                .saturating_add((piece.last - piece.first).saturating_mul(width))
+        })
         .max()
         .unwrap_or(0)
         .min(size);
     let low = pieces
         .iter()
-        .map(|(_, _, fc)| *fc)
+        .map(|piece| piece.fc)
         .min()
         .unwrap_or(0)
         .min(high);
@@ -335,7 +345,7 @@ pub(super) fn upgrade(word: &[u8]) -> Option<Upgraded> {
         table.extend_from_slice(bytes);
         blob[index] = (start, u32::try_from(bytes.len()).unwrap_or(0));
     };
-    put(&mut table, CLX, &clx(&pieces, map));
+    put(&mut table, CLX, &clx(&groups, &pieces, map));
     put(&mut table, STYLES, &style_sheet(&sheet, page));
     put(&mut table, FONTS, &font_table(&fonts));
     let runs: Vec<(u32, u32, Vec<u8>)> = characters
@@ -473,12 +483,21 @@ fn old_runs(word: &[u8], plc: (u32, u32), paragraphs: bool) -> Vec<OldRun<'_>> {
     runs
 }
 
-fn old_pieces(clx: &[u8]) -> Option<Vec<(u32, u32, u32)>> {
+struct Piece {
+    first: u32,
+    last: u32,
+    fc: u32,
+    modifier: u16,
+}
+
+fn old_pieces(clx: &[u8]) -> Option<(Vec<&[u8]>, Vec<Piece>)> {
     let mut at = 0;
+    let mut groups = Vec::new();
     while clx.get(at) == Some(&1) {
         #[cfg(test)]
         super::worked(1);
         let size = usize::from(u16_at(clx, at + 1)?);
+        groups.push(clx.get(at + 3..at.checked_add(3)?.checked_add(size)?)?);
         at = at.checked_add(3)?.checked_add(size)?;
     }
     if clx.get(at) != Some(&2) {
@@ -495,25 +514,64 @@ fn old_pieces(clx: &[u8]) -> Option<Vec<(u32, u32, u32)>> {
         let first = u32_at(plc, index * 4)?.max(reached);
         let last = u32_at(plc, (index + 1) * 4)?.max(first);
         reached = last;
-        let fc = u32_at(plc, (count + 1) * 4 + index * PIECE + 2)? & FC_MASK;
-        pieces.push((first, last, fc));
+        let entry = (count + 1) * 4 + index * PIECE;
+        pieces.push(Piece {
+            first,
+            last,
+            fc: u32_at(plc, entry + 2)? & FC_MASK,
+            modifier: u16_at(plc, entry + 6)?,
+        });
     }
-    Some(pieces)
+    Some((groups, pieces))
 }
 
-fn clx(pieces: &[(u32, u32, u32)], map: impl Fn(u32) -> u32) -> Vec<u8> {
+fn clx(groups: &[&[u8]], pieces: &[Piece], map: impl Fn(u32) -> u32) -> Vec<u8> {
+    let cap = usize::from(i16::MAX.unsigned_abs());
+    let mut prcs: Vec<Vec<u8>> = Vec::new();
+    let mut add = |sprms: Vec<u8>| -> Option<u16> {
+        let index = u16::try_from(prcs.len()).ok()?;
+        (!sprms.is_empty()).then(|| prcs.push(sprms))?;
+        Some(index)
+    };
+    let placed: Vec<Option<u16>> = groups
+        .iter()
+        .map(|group| add(translate(group, cap)))
+        .collect();
+    let modifiers: Vec<u16> = pieces
+        .iter()
+        .map(|piece| {
+            #[cfg(test)]
+            super::worked(1);
+            let [low, value] = piece.modifier.to_le_bytes();
+            let group = if low & 1 != 0 {
+                placed
+                    .get(usize::from(piece.modifier >> 1))
+                    .copied()
+                    .flatten()
+            } else {
+                add(translate(&[low >> 1, value], cap))
+            };
+            group.map_or(0, |group| (group << 1) | 1)
+        })
+        .collect();
+    let mut clx = Vec::new();
+    for prc in prcs {
+        clx.push(1);
+        clx.extend_from_slice(&u16::try_from(prc.len()).unwrap_or(0).to_le_bytes());
+        clx.extend(prc);
+    }
     let mut plc = Vec::with_capacity((pieces.len() + 1) * 4 + pieces.len() * PIECE);
-    for (first, _, _) in pieces {
-        plc.extend_from_slice(&first.to_le_bytes());
+    for piece in pieces {
+        plc.extend_from_slice(&piece.first.to_le_bytes());
     }
-    let end = pieces.last().map_or(0, |(_, last, _)| *last);
+    let end = pieces.last().map_or(0, |piece| piece.last);
     plc.extend_from_slice(&end.to_le_bytes());
-    for (_, _, fc) in pieces {
+    for (piece, modifier) in pieces.iter().zip(modifiers) {
         plc.extend_from_slice(&[0, 0]);
-        plc.extend_from_slice(&map(*fc).to_le_bytes());
-        plc.extend_from_slice(&[0, 0]);
+        plc.extend_from_slice(&map(piece.fc).to_le_bytes());
+        plc.extend_from_slice(&modifier.to_le_bytes());
     }
-    let mut clx = vec![2];
+    clx.push(2);
     clx.extend_from_slice(&u32::try_from(plc.len()).unwrap_or(0).to_le_bytes());
     clx.extend(plc);
     clx

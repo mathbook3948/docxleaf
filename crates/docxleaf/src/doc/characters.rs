@@ -282,6 +282,7 @@ impl<'w> Characters<'w> {
     pub(super) fn look(
         &self,
         index: Option<usize>,
+        modifier: &[u8],
         paragraph: Look,
         styles: &impl Fn(u16) -> Change,
         role_shows_emphasis: bool,
@@ -290,13 +291,15 @@ impl<'w> Characters<'w> {
             .and_then(|index| self.runs.get(index))
             .map_or(&[][..], |run| run.sprms);
         let character = Sprms::new(sprms)
+            .chain(Sprms::new(modifier))
             .filter(|(code, _)| *code == STYLE)
             .filter_map(|(_, operand)| u16_at(operand, 0))
             .last();
         let change = character
             .map(styles)
             .unwrap_or_default()
-            .then(Change::read(sprms));
+            .then(Change::read(sprms))
+            .then(Change::read(modifier));
         let look = change.over(paragraph);
         if role_shows_emphasis {
             change.own_emphasis(look)

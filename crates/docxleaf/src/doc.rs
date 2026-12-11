@@ -18,6 +18,7 @@ mod build;
 mod characters;
 mod fields;
 mod lists;
+mod modifiers;
 mod objects;
 mod pictures;
 mod properties;
@@ -129,6 +130,7 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, embed: bool) -> Result<Documen
     let shown = RefCell::new(pictures::Shown::new(table.len().saturating_add(data.len())));
     let paragraphs = properties::Paragraphs::read(&word, &table, &data, fib.pair(PARAGRAPH_BINS));
     let characters = characters::Characters::read(&word, &table, fib.pair(CHARACTER_BINS));
+    let modifiers = modifiers::Modifiers::read(slice(&table, fib.pair(CLX)).unwrap_or_default());
     let styles = properties::Styles::read(&table, fib.pair(STYLE_SHEET));
     let sections = sections::Sections::read(&word, &table, fib.pair(SECTIONS));
     let numbering = lists::numbering(&table, fib.pair(LISTS), fib.pair(LIST_INSTANCES));
@@ -166,6 +168,7 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, embed: bool) -> Result<Documen
         bookmarks: &bookmarks,
         paragraphs: &paragraphs,
         characters: &characters,
+        modifiers: &modifiers,
         styles: &styles,
         numbering: &numbering,
         sections: &sections,
