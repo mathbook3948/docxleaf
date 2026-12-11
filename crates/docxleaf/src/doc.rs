@@ -43,6 +43,9 @@ const MAIN_SHAPES: usize = 80;
 const DRAWINGS: usize = 100;
 const TEXT_BOX_TEXTS: usize = 112;
 const TEXT_BOX_STORY: usize = 6;
+const HEADER_TEXT_BOX_TEXTS: usize = 116;
+const HEADER_TEXT_BOX_STORY: usize = 7;
+const HEADER_SHAPES: usize = 82;
 const BOOKMARK_STARTS: usize = 44;
 const DOCUMENT_PROPERTIES: usize = 62;
 const FACING_PAGES: u8 = 0x01;
@@ -129,9 +132,25 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, embed: bool) -> Result<Documen
     };
     let boxes = boxes::TextBoxes::read(
         &table,
-        fib.pair(TEXT_BOX_TEXTS),
-        (fib.story_start(TEXT_BOX_STORY), fib.lengths[TEXT_BOX_STORY]),
-        fib.pair(MAIN_SHAPES),
+        &boxes::Places {
+            texts: fib.pair(TEXT_BOX_TEXTS),
+            story: (fib.story_start(TEXT_BOX_STORY), fib.lengths[TEXT_BOX_STORY]),
+            shapes: fib.pair(MAIN_SHAPES),
+            anchored: 0,
+        },
+        fib.pair(DRAWINGS),
+    );
+    let header_boxes = boxes::TextBoxes::read(
+        &table,
+        &boxes::Places {
+            texts: fib.pair(HEADER_TEXT_BOX_TEXTS),
+            story: (
+                fib.story_start(HEADER_TEXT_BOX_STORY),
+                fib.lengths[HEADER_TEXT_BOX_STORY],
+            ),
+            shapes: fib.pair(HEADER_SHAPES),
+            anchored: fib.story_start(HEADER_STORY),
+        },
         fib.pair(DRAWINGS),
     );
     let mut main = build::story(
@@ -140,10 +159,6 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, embed: bool) -> Result<Documen
         Some(&references),
         Some(&boxes),
     );
-    for range in boxes.untaken() {
-        let mut blocks = build::story(&context, range, None, None).blocks;
-        main.blocks.append(&mut blocks);
-    }
     let mut notes = Vec::new();
     let mut comments = Vec::new();
     let mut author_budget = table.len();
@@ -171,8 +186,12 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, embed: bool) -> Result<Documen
         fib.pair(HEADER_STORIES),
         (fib.story_start(HEADER_STORY), fib.lengths[HEADER_STORY]),
         sections.count(),
-        |range| build::story(&context, range, None, None).blocks,
+        |range| build::story(&context, range, None, Some(&header_boxes)).blocks,
     );
+    for range in boxes.untaken().into_iter().chain(header_boxes.untaken()) {
+        let mut blocks = build::story(&context, range, None, None).blocks;
+        main.blocks.append(&mut blocks);
+    }
     let even_and_odd_headers = slice(&table, fib.pair(DOCUMENT_PROPERTIES))
         .and_then(<[u8]>::first)
         .is_some_and(|flags| flags & FACING_PAGES != 0);

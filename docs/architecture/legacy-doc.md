@@ -62,8 +62,11 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - A text box whose shape sits inside a group belongs to the group's top shape, found by walking the drawing's shape groups once, since only top shapes have anchors in the text.
 - Every text box of a group shows after the group's anchor, in the order of the text box story.
 - A text box whose shape has no anchor still shows, at the end of the document, so its text is never lost, while one whose anchor sits in hidden or deleted text stays hidden with it.
-- The first anchor of a shape that the text passes takes all of its text boxes, shown or hidden, so each text box is built at most once and later anchors of the shape cost nothing.
-- Text box bounds are cut to the text box story and never go back, as note bounds are, so text boxes cannot share text.
+- Each text box is built at most once however many anchors name its shape, in the main text and the headers alike.
+- A group that holds several text boxes shows all of them where the group is anchored, in the order of the text box story.
+- Header and footer shapes come from their own shape table and text box story, and their anchors count from the start of the header story, so a header shows its pictures, text boxes, and WordArt as the main text does.
+- A WordArt shape, such as a watermark, shows its text as a paragraph after the paragraph that holds its anchor, as the DOCX text path of a VML shape does, and that text shares the alternative text budget.
+- Text box bounds are cut to their text box story and never go back, as note bounds are, so text boxes cannot share text.
 - An inline picture is a picture character whose run points into the `Data` stream, and a floating picture is a shape anchored in the text whose properties name a picture in the drawing's picture store.
 - A picture shows as an image with the description its shape gives as alternative text, and with no target unless `embed_images` is on, since a `.doc` file has no part names to point at.
 - With `embed_images`, PNG, JPEG, TIFF, and bitmap pictures embed as they are stored, bitmaps with a file header added, and EMF and WMF pictures embed after inflating, each picture once however often it shows.
@@ -76,10 +79,10 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - An equation object is read at most once, and its stream size is charged to a budget the size of the file, so a document that names many objects cannot read more than the file holds.
 - The compound file's directory is indexed once, so each object storage is found without walking the whole tree again.
 - An object that is not an equation, or that cannot be read, keeps the result Word saved for it.
-- Header text boxes, header pictures, pictures inside shape groups, and equations stored as OLE1 packages in `.doc` files are not read yet.
+- Pictures inside shape groups, the saved pictures of embedded objects that are not in a field, and equations stored as OLE1 packages in `.doc` files are not read yet.
 
 ## Open
 
-- Reading header text boxes, header pictures, pictures inside shape groups, and OLE1 equation packages of `.doc` files.
+- Reading pictures inside shape groups, the saved pictures of embedded objects that are not in a field, and OLE1 equation packages of `.doc` files.
 
 [MS-DOC]: https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-doc/ccd7b486-7881-484c-a137-51170af7cc22
