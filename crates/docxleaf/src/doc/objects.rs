@@ -7,6 +7,8 @@ use crate::math;
 
 const POOL: &str = "ObjectPool";
 const EQUATION: &str = "Equation Native";
+const PREVIEW: &str = "\u{3}META";
+const METAFILE_PICTURE: usize = 8;
 
 pub(super) struct Objects<'c> {
     compound: &'c Compound<'c>,
@@ -43,5 +45,16 @@ impl<'c> Objects<'c> {
 
     fn native(&self, id: u32) -> Option<usize> {
         self.compound.find(&[POOL, &format!("_{id}"), EQUATION])
+    }
+
+    pub(super) fn preview(&self, id: u32, limit: usize) -> Option<Vec<u8>> {
+        let storage = format!("_{id}");
+        let index = self.compound.find(&[POOL, &storage, PREVIEW])?;
+        let size = usize::try_from(self.compound.size(index)?).ok()?;
+        if size > limit {
+            return None;
+        }
+        let metafile = self.compound.read(index, size)?;
+        Some(metafile.get(METAFILE_PICTURE..)?.to_vec())
     }
 }

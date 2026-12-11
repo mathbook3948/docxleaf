@@ -9,6 +9,7 @@ use crate::model::ImageTarget;
 use crate::model::Inline;
 use crate::model::PictureSource;
 
+use super::objects::Objects;
 use super::u16_at;
 use super::u32_at;
 
@@ -38,6 +39,7 @@ const UID: usize = 16;
 const DEFLATE: u8 = 0;
 const BITMAP_FILE_HEADER: usize = 14;
 const MAX_NESTING: usize = 64;
+const OBJECT: char = 'o';
 
 #[derive(Clone, Default)]
 pub(super) struct Shape {
@@ -100,6 +102,10 @@ impl Shown {
         self.budget -= alt.len();
         alt.to_string()
     }
+}
+
+pub(super) fn object_key(id: u32) -> String {
+    format!("{OBJECT}{id}")
 }
 
 impl Blip {
@@ -405,6 +411,7 @@ fn described(text: &[u8]) -> String {
 
 pub(super) struct Embedding<'s> {
     pub(super) streams: [&'s [u8]; 3],
+    pub(super) objects: &'s Objects<'s>,
     pub(super) embed: bool,
     pub(super) budget: usize,
 }
@@ -434,8 +441,23 @@ fn visit(
                     continue;
                 }
                 let index = *known.entry(key).or_insert_with_key(|key| {
-                    let blip = Blip::from_key(key)?;
-                    let found = picture(blip, embedding.streams, &mut embedding.budget)?;
+                    let found = match key.strip_prefix(OBJECT) {
+                        Some(id) => {
+                            let bytes = embedding
+                                .objects
+                                .preview(id.parse().ok()?, embedding.budget)?;
+                            embedding.budget = embedding.budget.saturating_sub(bytes.len());
+                            Picture {
+                                bytes,
+                                mime: "image/wmf",
+                            }
+                        }
+                        None => picture(
+                            Blip::from_key(key)?,
+                            embedding.streams,
+                            &mut embedding.budget,
+                        )?,
+                    };
                     pictures.push(model::Picture {
                         source: PictureSource::Bytes(found.bytes),
                         mime: found.mime,

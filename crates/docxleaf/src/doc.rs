@@ -211,6 +211,7 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, embed: bool) -> Result<Documen
         &mut document,
         pictures::Embedding {
             streams: [&word, &table, &data],
+            objects: &objects,
             embed,
             budget,
         },

@@ -72,17 +72,17 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - With `embed_images`, PNG, JPEG, TIFF, and bitmap pictures embed as they are stored, bitmaps with a file header added, and EMF and WMF pictures embed after inflating, each picture once however often it shows.
 - Embedded pictures share what is left of `max_total_bytes` after the streams, and a picture that does not fit shows with no target.
 - A compressed metafile is charged the size its header claims before it inflates, inflates no further than that, and keeps the charge when inflating fails, so pictures together never inflate more than `max_total_bytes`.
-- A picture character of an embedded object is skipped, since its run names an object storage rather than a picture.
+- A picture character whose run names an object storage is an embedded object outside a field, and reads as its equation when it is one, or else as the picture Word saved in the storage's `META` stream, a Windows metafile, embedded with `embed_images` within the same budget.
 - Alternative text shows only while the text shown so far fits in the bytes of the table and `Data` streams, so one picture named many times cannot multiply the output.
 - An embedded MathType or Equation Editor 3.0 object is found by the object id on the run of its field separator, and reads as inline LaTeX from the object's `Equation Native` stream with the same reader as DOCX, while the picture Word saved for it stays hidden.
 - An equation object anchored in hidden text or a tracked deletion stays hidden together with its saved picture, and is not read, so a later shown reference to the same object still shows it.
 - An equation object is read at most once, and its stream size is charged to a budget the size of the file, so a document that names many objects cannot read more than the file holds.
 - The compound file's directory is indexed once, so each object storage is found without walking the whole tree again.
 - An object that is not an equation, or that cannot be read, keeps the result Word saved for it.
-- Pictures inside shape groups, the saved pictures of embedded objects that are not in a field, and equations stored as OLE1 packages in `.doc` files are not read yet.
+- Pictures inside shape groups and equations stored as OLE1 packages in `.doc` files are not read yet.
 
 ## Open
 
-- Reading pictures inside shape groups, the saved pictures of embedded objects that are not in a field, and OLE1 equation packages of `.doc` files.
+- Reading pictures inside shape groups and OLE1 equation packages of `.doc` files.
 
 [MS-DOC]: https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-doc/ccd7b486-7881-484c-a137-51170af7cc22

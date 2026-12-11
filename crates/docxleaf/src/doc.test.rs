@@ -1432,6 +1432,46 @@ fn one_word_art_named_many_times_stays_linear() {
 }
 
 #[test]
+fn objects_outside_fields_show_their_equation_or_saved_picture() {
+    let text = "A \u{1} B \u{1} C \u{1}\r";
+    let objects: Vec<usize> = text
+        .encode_utf16()
+        .enumerate()
+        .filter(|(_, unit)| *unit == 1)
+        .map(|(at, _)| at)
+        .collect();
+    let (equation, drawn, missing) = (object_run(7), object_run(8), object_run(9));
+    let runs: [(usize, &[u8]); 6] = [
+        (objects[0], &equation),
+        (objects[0] + 1, &[]),
+        (objects[1], &drawn),
+        (objects[1] + 1, &[]),
+        (objects[2], &missing),
+        (objects[2] + 1, &[]),
+    ];
+    let (word, table) = word_streams(&[formatted(text, 0, &runs)], &styles(), &[]);
+    let native = equation_native();
+    let mut metafile = vec![8, 0, 0, 0, 0, 0, 0, 0];
+    metafile.extend_from_slice(b"WMF!");
+    let file = compound_streams(&[
+        ("WordDocument", &word),
+        ("1Table", &table),
+        ("ObjectPool/_7/Equation Native", &native),
+        ("ObjectPool/_8/\u{3}META", &metafile),
+    ]);
+    assert_eq!(
+        crate::to_markdown(&file).unwrap(),
+        "A $x^{2}$ B ![]() C ![]()\n"
+    );
+    let embedded =
+        crate::to_markdown_with(&file, &crate::Options::default().embed_images(true)).unwrap();
+    assert_eq!(
+        embedded,
+        "A $x^{2}$ B ![][image-1] C ![]()\n\n[image-1]: data:image/wmf;base64,V01GIQ==\n"
+    );
+}
+
+#[test]
 fn every_text_box_of_a_group_follows_its_anchor() {
     let file = with_text_boxes(
         "Before\u{8}after\rLast\r",
