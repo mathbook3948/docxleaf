@@ -1,8 +1,11 @@
 use super::*;
+use crate::fixture::WordLevel;
+use crate::fixture::WordList;
 use crate::fixture::WordParagraph;
 use crate::fixture::WordStyle;
 use crate::fixture::compound_streams;
 use crate::fixture::word_97;
+use crate::fixture::word_97_with_lists;
 use crate::fixture::word_file;
 use crate::fixture::word_streams;
 
@@ -335,4 +338,70 @@ fn a_stream_past_the_limits_is_refused() {
     let error = read(&file, &total).err().unwrap();
     assert_eq!(error.kind(), ErrorKind::LimitExceeded);
     assert!(read(&file, &Limits::default()).is_ok());
+}
+
+fn listed<'s>(text: &'s str, sprms: &'s [u8]) -> WordParagraph<'s> {
+    styled(text, 0, sprms)
+}
+
+#[test]
+fn lists_show_their_labels_and_nest_by_level() {
+    let numbers = [
+        WordLevel {
+            format: 0,
+            start: 1,
+            text: "\u{0}.",
+            indent: 720,
+        },
+        WordLevel {
+            format: 4,
+            start: 1,
+            text: "\u{0}.\u{1})",
+            indent: 1440,
+        },
+    ];
+    let bullets = [WordLevel {
+        format: 0x17,
+        start: 1,
+        text: "\u{f0b7}",
+        indent: 720,
+    }];
+    let lists = [
+        WordList {
+            id: 7,
+            levels: &numbers,
+            starts: &[],
+        },
+        WordList {
+            id: 9,
+            levels: &bullets,
+            starts: &[],
+        },
+        WordList {
+            id: 7,
+            levels: &numbers,
+            starts: &[(0, 5)],
+        },
+    ];
+    let first = [0x0B, 0x46, 1, 0, 0x0A, 0x26, 0];
+    let nested = [0x0B, 0x46, 1, 0, 0x0A, 0x26, 1];
+    let bullet = [0x0B, 0x46, 2, 0];
+    let restarted = [0x0B, 0x46, 3, 0, 0x0A, 0x26, 0];
+    let negative = [0x0B, 0x46, 0xFE, 0xFF, 0x0A, 0x26, 0];
+    let skipped = [0x0B, 0x46, 1, 0, 0x0A, 0x26, 0x0C];
+    let paragraphs = [
+        listed("One\r", &first),
+        listed("Inner\r", &nested),
+        listed("Two\r", &first),
+        body("Between\r"),
+        listed("Dot\r", &bullet),
+        listed("Five\r", &restarted),
+        listed("Again\r", &negative),
+        listed("Plain\r", &skipped),
+    ];
+    let file = word_97_with_lists(&paragraphs, &styles(), &[], &lists);
+    assert_eq!(
+        crate::to_markdown(&file).unwrap(),
+        "1. One\n   - 1.a) Inner\n2. Two\n\nBetween\n\n- Dot\n5. Five\n- Again\n\nPlain\n"
+    );
 }

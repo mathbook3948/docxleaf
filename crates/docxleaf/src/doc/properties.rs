@@ -20,6 +20,11 @@ const BODY_OUTLINE: u8 = 9;
 const MAX_COLUMNS: usize = 63;
 const TC80: usize = 20;
 const PAGE_BREAK_BEFORE: u16 = 0x2407;
+const LIST_LEVEL: u16 = 0x260A;
+const LIST: u16 = 0x460B;
+const STYLE: u16 = 0x4600;
+const LEFT_INDENT: u16 = 0x840F;
+const LOGICAL_LEFT_INDENT: u16 = 0x845E;
 const IN_TABLE: u16 = 0x2416;
 const ROW_END: u16 = 0x2417;
 const INNER_CELL: u16 = 0x244B;
@@ -42,10 +47,13 @@ pub(super) struct Facts {
     pub(super) inner_row_end: bool,
     pub(super) outline: Option<u8>,
     pub(super) page_break: Option<bool>,
+    pub(super) list: Option<u16>,
+    pub(super) level: Option<u8>,
+    pub(super) indent: Option<i32>,
 }
 
 impl Facts {
-    fn apply(&mut self, sprms: &[u8], mut shape: Option<&mut RowShape>) {
+    pub(super) fn apply(&mut self, sprms: &[u8], mut shape: Option<&mut RowShape>) {
         for (code, operand) in Sprms::new(sprms) {
             #[cfg(test)]
             super::worked(1);
@@ -53,6 +61,12 @@ impl Facts {
             match code {
                 IN_TABLE => self.in_table = flag,
                 PAGE_BREAK_BEFORE => self.page_break = Some(flag),
+                STYLE => self.style = u16_at(operand, 0).unwrap_or(self.style),
+                LIST => self.list = u16_at(operand, 0),
+                LIST_LEVEL => self.level = operand.first().copied(),
+                LEFT_INDENT | LOGICAL_LEFT_INDENT => {
+                    self.indent = u16_at(operand, 0).map(|value| i32::from(value.cast_signed()));
+                }
                 ROW_END => self.row_end = flag,
                 INNER_CELL => self.inner_cell = flag,
                 INNER_ROW_END => self.inner_row_end = flag,
@@ -281,14 +295,16 @@ pub(super) struct StyleRole {
     pub(super) heading: Option<u8>,
     pub(super) title: bool,
     pub(super) page_break: bool,
+    pub(super) list: Option<u16>,
+    pub(super) level: Option<u8>,
+    pub(super) indent: Option<i32>,
 }
 
 struct Style {
     built_in: u16,
     base: u16,
     name: String,
-    outline: Option<u8>,
-    page_break: Option<bool>,
+    facts: Facts,
 }
 
 #[derive(Default)]
@@ -324,7 +340,10 @@ fn resolve(styles: &[Option<Style>], index: usize) -> StyleRole {
         let Some(Some(style)) = styles.get(current) else {
             break;
         };
-        page_break = page_break.or(style.page_break);
+        page_break = page_break.or(style.facts.page_break);
+        role.list = role.list.or(style.facts.list);
+        role.level = role.level.or(style.facts.level);
+        role.indent = role.indent.or(style.facts.indent);
         if !kind_known {
             let name = style.name.to_ascii_lowercase();
             role.title = style.built_in == TITLE || name == "title";
@@ -337,13 +356,10 @@ fn resolve(styles: &[Option<Style>], index: usize) -> StyleRole {
                         .and_then(|level| level.trim().parse::<u8>().ok())
                         .filter(|level| (1..=BODY_OUTLINE).contains(level))
                 })
-                .or(style.outline.map(|level| level + 1));
+                .or(style.facts.outline.map(|level| level + 1));
             kind_known = role.title || role.heading.is_some();
         }
-        if (kind_known && page_break.is_some())
-            || style.base == NO_STYLE
-            || usize::from(style.base) == current
-        {
+        if style.base == NO_STYLE || usize::from(style.base) == current {
             break;
         }
         current = usize::from(style.base);
@@ -407,7 +423,6 @@ fn style(body: &[u8], base_size: usize) -> Option<Style> {
         built_in,
         base: second >> 4,
         name: String::from_utf16_lossy(&units),
-        outline: facts.outline,
-        page_break: facts.page_break,
+        facts,
     })
 }

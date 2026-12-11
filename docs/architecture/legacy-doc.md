@@ -28,10 +28,14 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - Table cells and rows follow the cell and row marks and the nesting depth of each paragraph, with a depth deeper than a third of `max_depth` read at that depth.
 - A row takes its cell edges and merges from the table definition on its row mark, so merged cells read as they do in a DOCX file.
 - The tables of `.doc` files and of RTF are built by one shared table builder, so both read nesting, cell edges, and merges the same way.
-- Lists, character formatting, notes, comments, headers and footers, text boxes, links, bookmarks, and pictures of `.doc` files are not read yet.
+- A paragraph is a list item when its own list index or its style chain's names a list instance, with the level from the same place.
+- List instances and their lists become the same numbering model as DOCX numbering, with Word's number formats mapped to their DOCX names, so labels, restarts, and start overrides are computed the same way.
+- A negative list index names the same instance as its absolute value, and a level of 12 keeps the paragraph out of its list's numbering.
+- A numbered paragraph's indent is its own, then its level's, then its style's, so list nesting follows indentation as it does for DOCX.
+- Character formatting, notes, comments, headers and footers, text boxes, links, bookmarks, and pictures of `.doc` files are not read yet.
 
 ## Open
 
-- Reading lists, character formatting, notes, comments, headers and footers, text boxes, links, bookmarks, and pictures of `.doc` files.
+- Reading character formatting, notes, comments, headers and footers, text boxes, links, bookmarks, and pictures of `.doc` files.
 
 [MS-DOC]: https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-doc/ccd7b486-7881-484c-a137-51170af7cc22

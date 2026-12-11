@@ -8,10 +8,10 @@ use crate::styles::toggle_is_on;
 use crate::xml::Element;
 use crate::xml::Ns;
 
-const LEVELS: usize = 9;
+pub(crate) const LEVELS: usize = 9;
 const MAX_LINK_STEPS: usize = 16;
 const MAX_LETTER_REPEAT: u32 = 26;
-const MAX_LABEL_CHARS: usize = 64;
+pub(crate) const MAX_LABEL_CHARS: usize = 64;
 const DEFAULT_LEVEL_INDENT: i64 = 720;
 const WORD_DEFAULT: &str = "word default";
 const STYLE_INSTANCE: &str = "style";
@@ -38,13 +38,13 @@ struct AbstractNum {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Level {
-    start: u32,
-    format: String,
-    text: String,
-    restart: Option<u32>,
-    legal: bool,
-    indent: Option<i64>,
+pub(crate) struct Level {
+    pub(crate) start: u32,
+    pub(crate) format: String,
+    pub(crate) text: String,
+    pub(crate) restart: Option<u32>,
+    pub(crate) legal: bool,
+    pub(crate) indent: Option<i64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -230,6 +230,35 @@ impl Numbering {
             nums,
             word_default: true,
         }
+    }
+
+    pub(crate) fn add_list(&mut self, id: String, levels: [Option<Level>; LEVELS]) {
+        self.abstracts.entry(id.clone()).or_insert(AbstractNum {
+            levels,
+            style_link: None,
+            source: id,
+        });
+    }
+
+    pub(crate) fn add_instance(
+        &mut self,
+        id: String,
+        list: String,
+        overrides: Vec<(usize, Option<u32>, Option<Level>)>,
+    ) {
+        let overrides = overrides
+            .into_iter()
+            .filter(|(index, _, _)| *index < LEVELS)
+            .map(|(index, start, level)| LevelOverride {
+                index,
+                start,
+                level,
+            })
+            .collect();
+        self.nums.entry(id).or_insert(Num {
+            abstract_id: list,
+            overrides,
+        });
     }
 
     pub(crate) fn instance(&self, reference: NumberingRef) -> NumberingRef {
