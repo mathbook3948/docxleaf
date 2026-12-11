@@ -25,6 +25,7 @@ use super::characters::Look;
 use super::objects::Objects;
 use super::pictures::Drawings;
 use super::pictures::Shown;
+use super::pictures::object_key;
 use super::properties::Facts;
 use super::properties::Paragraphs;
 use super::properties::Styles;
@@ -393,6 +394,21 @@ impl Builder<'_, '_> {
                     alt,
                     target: blip.map(|blip| ImageTarget::Part(blip.key())),
                 });
+            }
+            return;
+        }
+        if character == '\u{1}'
+            && let Some(id) = look.object()
+        {
+            match self.context.objects.equation(id) {
+                Some(latex) => self.inline(Inline::Math {
+                    latex,
+                    display: false,
+                }),
+                None => self.inline(Inline::Image {
+                    alt: String::new(),
+                    target: Some(ImageTarget::Part(object_key(id))),
+                }),
             }
             return;
         }
