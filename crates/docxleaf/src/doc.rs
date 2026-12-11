@@ -113,7 +113,7 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, embed: bool) -> Result<Documen
     let text = text::read(&word, &table, &fib).ok_or_else(damaged)?;
     let drawings = pictures::Drawings::read(&table, fib.pair(DRAWINGS));
     let shown = RefCell::new(pictures::Shown::new(table.len().saturating_add(data.len())));
-    let paragraphs = properties::Paragraphs::read(&word, &table, fib.pair(PARAGRAPH_BINS));
+    let paragraphs = properties::Paragraphs::read(&word, &table, &data, fib.pair(PARAGRAPH_BINS));
     let characters = characters::Characters::read(&word, &table, fib.pair(CHARACTER_BINS));
     let styles = properties::Styles::read(&table, fib.pair(STYLE_SHEET));
     let sections = sections::Sections::read(&word, &table, fib.pair(SECTIONS));

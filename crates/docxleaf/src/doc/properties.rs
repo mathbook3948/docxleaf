@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::collections::HashSet;
 
 use crate::grid::CellShape;
@@ -39,6 +40,7 @@ const TABLE_DEFINITION: u16 = 0xD608;
 const VERTICAL_MERGE: u16 = 0xD62B;
 const HORIZONTAL_MERGE: u16 = 0x5624;
 const CHANGE_TABS: u16 = 0xC615;
+const HUGE_PAPX: u16 = 0x6646;
 const LONG_OPERAND: u8 = 255;
 
 #[derive(Clone, Copy, Default)]
@@ -178,10 +180,15 @@ pub(super) struct Paragraphs {
 }
 
 impl Paragraphs {
-    pub(super) fn read(word: &[u8], table: &[u8], plc: (u32, u32)) -> Self {
+    pub(super) fn read(word: &[u8], table: &[u8], data: &[u8], plc: (u32, u32)) -> Self {
         let mut runs = Vec::new();
+        let mut huge = Huge {
+            data,
+            read: HashMap::new(),
+            budget: data.len(),
+        };
         for fkp in pages(word, table, plc) {
-            read_fkp(fkp, &mut runs);
+            read_fkp(fkp, &mut huge, &mut runs);
         }
         runs.sort_by_key(|run| run.start);
         Self { runs }
@@ -220,7 +227,33 @@ pub(super) fn pages<'w>(word: &'w [u8], table: &[u8], plc: (u32, u32)) -> Vec<&'
     pages
 }
 
-fn read_fkp(fkp: &[u8], runs: &mut Vec<Run>) {
+struct Huge<'d> {
+    data: &'d [u8],
+    read: HashMap<(u32, u16), (Facts, RowShape)>,
+    budget: usize,
+}
+
+impl Huge<'_> {
+    fn facts(&mut self, offset: u32, style: u16) -> Option<(Facts, RowShape)> {
+        if let Some(known) = self.read.get(&(offset, style)) {
+            return Some(known.clone());
+        }
+        let at = usize::try_from(offset).ok()?;
+        let length = usize::from(u16_at(self.data, at)?);
+        let sprms = self.data.get(at + 2..at.checked_add(2 + length)?)?;
+        self.budget = self.budget.checked_sub(length)?;
+        let mut facts = Facts {
+            style,
+            ..Facts::default()
+        };
+        let mut shape = RowShape::default();
+        facts.apply(sprms, Some(&mut shape));
+        self.read.insert((offset, style), (facts, shape.clone()));
+        Some((facts, shape))
+    }
+}
+
+fn read_fkp(fkp: &[u8], huge: &mut Huge<'_>, runs: &mut Vec<Run>) {
     let crun = usize::from(fkp[FKP - 1]);
     for index in 0..crun {
         #[cfg(test)]
@@ -244,12 +277,21 @@ fn read_fkp(fkp: &[u8], runs: &mut Vec<Run>) {
         let Some(style) = u16_at(group, 0) else {
             continue;
         };
-        let mut facts = Facts {
-            style,
-            ..Facts::default()
+        let sprms = group.get(2..).unwrap_or_default();
+        let (facts, shape) = match Sprms::new(sprms).next() {
+            Some((HUGE_PAPX, operand)) => u32_at(operand, 0)
+                .and_then(|offset| huge.facts(offset, style))
+                .unwrap_or_default(),
+            _ => {
+                let mut facts = Facts {
+                    style,
+                    ..Facts::default()
+                };
+                let mut shape = RowShape::default();
+                facts.apply(sprms, Some(&mut shape));
+                (facts, shape)
+            }
         };
-        let mut shape = RowShape::default();
-        facts.apply(group.get(2..).unwrap_or_default(), Some(&mut shape));
         let row_end = facts.row_end || facts.inner_row_end;
         runs.push(Run {
             start,
