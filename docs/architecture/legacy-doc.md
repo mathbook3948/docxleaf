@@ -64,10 +64,16 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - A text box whose shape has no anchor still shows, at the end of the document, so its text is never lost, while one whose anchor sits in hidden or deleted text stays hidden with it.
 - The first anchor of a shape that the text passes takes all of its text boxes, shown or hidden, so each text box is built at most once and later anchors of the shape cost nothing.
 - Text box bounds are cut to the text box story and never go back, as note bounds are, so text boxes cannot share text.
-- Header text boxes and pictures of `.doc` files are not read yet.
+- An inline picture is a picture character whose run points into the `Data` stream, and a floating picture is a shape anchored in the text whose properties name a picture in the drawing's picture store.
+- A picture shows as an image with the description its shape gives as alternative text, and with no target unless `embed_images` is on, since a `.doc` file has no part names to point at.
+- With `embed_images`, PNG, JPEG, TIFF, and bitmap pictures embed as they are stored, bitmaps with a file header added, and EMF and WMF pictures embed after inflating, each picture once however often it shows.
+- Embedded pictures share what is left of `max_total_bytes` after the streams, and a picture that does not fit shows with no target.
+- A picture character of an embedded object is skipped, since its run names an object storage rather than a picture.
+- Alternative text shows only while the text shown so far fits in the bytes of the table and `Data` streams, so one picture named many times cannot multiply the output.
+- Header text boxes, header pictures, pictures inside shape groups, and embedded objects such as equations of `.doc` files are not read yet.
 
 ## Open
 
-- Reading header text boxes and pictures of `.doc` files.
+- Reading header text boxes, header pictures, pictures inside shape groups, and embedded objects such as equations of `.doc` files.
 
 [MS-DOC]: https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-doc/ccd7b486-7881-484c-a137-51170af7cc22

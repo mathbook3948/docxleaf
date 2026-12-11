@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::mem;
 
 use crate::body::drop_page_leader;
@@ -8,6 +9,7 @@ use crate::lists::Lists;
 use crate::lists::OpenList;
 use crate::lists::default_indent;
 use crate::model::Block;
+use crate::model::ImageTarget;
 use crate::model::Inline;
 use crate::model::Paragraph;
 use crate::model::Parity;
@@ -20,6 +22,8 @@ use crate::numbering::Numbering;
 use super::boxes::TextBoxes;
 use super::characters::Characters;
 use super::characters::Look;
+use super::pictures::Drawings;
+use super::pictures::Shown;
 use super::properties::Facts;
 use super::properties::Paragraphs;
 use super::properties::Styles;
@@ -34,6 +38,9 @@ const LAST_LIST: u16 = 0x07FE;
 
 pub(super) struct Context<'d> {
     pub(super) text: &'d Text,
+    pub(super) data: &'d [u8],
+    pub(super) drawings: &'d Drawings,
+    pub(super) shown: &'d RefCell<Shown>,
     pub(super) bookmarks: &'d [(u32, String)],
     pub(super) paragraphs: &'d Paragraphs,
     pub(super) characters: &'d Characters<'d>,
@@ -107,6 +114,7 @@ pub(super) fn story(
             if at == cp {
                 let ranges = boxes.map(|boxes| boxes.take(*shape)).unwrap_or_default();
                 if builder.hidden == 0 && builder.look_at(*position).shown() {
+                    builder.floating_picture(*shape, *position);
                     for range in ranges {
                         let mut blocks = story(context, range, None, None).blocks;
                         builder.floating.append(&mut blocks);
@@ -349,6 +357,22 @@ impl Builder<'_, '_> {
         if !look.shown() {
             return;
         }
+        if character == '\u{1}'
+            && let Some(offset) = look.picture()
+        {
+            let found = self
+                .context
+                .shown
+                .borrow_mut()
+                .inline(self.context.data, offset);
+            if let Some((alt, blip)) = found {
+                self.inline(Inline::Image {
+                    alt,
+                    target: blip.map(|blip| ImageTarget::Part(blip.key())),
+                });
+            }
+            return;
+        }
         let style = look.text_style();
         if character == '\u{b}' {
             self.inline(Inline::LineBreak);
@@ -478,6 +502,26 @@ impl Builder<'_, '_> {
         } else if cell_end {
             self.nest.end_cell(level, &mut self.blocks, &[]);
         }
+    }
+
+    fn floating_picture(&mut self, id: u32, position: u32) {
+        let drawings = self.context.drawings;
+        let Some(shape) = drawings.shape(id) else {
+            return;
+        };
+        let Some(picture) = shape.picture else {
+            return;
+        };
+        if !self.look_at(position).shown() {
+            return;
+        }
+        let alt = self.context.shown.borrow_mut().alt(&shape.alt);
+        self.inline(Inline::Image {
+            alt,
+            target: drawings
+                .stored(picture)
+                .map(|blip| ImageTarget::Part(blip.key())),
+        });
     }
 
     fn ended(&mut self, role: &Role, shown: bool) {

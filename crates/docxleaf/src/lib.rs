@@ -59,7 +59,10 @@ pub fn to_markdown(bytes: &[u8]) -> Result<String, Error> {
 /// [`ErrorKind::LimitExceeded`] once it passes their [`Limits`].
 pub fn to_markdown_with(bytes: &[u8], options: &Options) -> Result<String, Error> {
     if doc::is_word_document(bytes) {
-        return Ok(doc::read(bytes, &options.limits)?.to_markdown().text);
+        let document = doc::read(bytes, &options.limits, options.embed_images)?;
+        let rendered = document.to_markdown();
+        let definitions = pictures::definitions(None, &document.pictures, &rendered.pictures)?;
+        return Ok(with_definitions(rendered.text, &definitions));
     }
     let mut package = package::Package::open(bytes, &options.limits)?;
     let mut document = body::read(&mut package)?;
@@ -67,13 +70,17 @@ pub fn to_markdown_with(bytes: &[u8], options: &Options) -> Result<String, Error
         pictures::embed(&mut document, &mut package)?;
     }
     let rendered = document.to_markdown();
-    let definitions = pictures::definitions(&mut package, &document.pictures, &rendered.pictures)?;
-    let mut text = rendered.text;
+    let definitions =
+        pictures::definitions(Some(&mut package), &document.pictures, &rendered.pictures)?;
+    Ok(with_definitions(rendered.text, &definitions))
+}
+
+fn with_definitions(mut text: String, definitions: &str) -> String {
     if !definitions.is_empty() {
         text.push('\n');
-        text.push_str(&definitions);
+        text.push_str(definitions);
     }
-    Ok(text)
+    text
 }
 
 #[cfg(test)]

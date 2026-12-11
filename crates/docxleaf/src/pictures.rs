@@ -6,6 +6,7 @@ use crate::model::Document;
 use crate::model::ImageTarget;
 use crate::model::Inline;
 use crate::model::Picture;
+use crate::model::PictureSource;
 use crate::package::Package;
 
 const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -57,7 +58,7 @@ impl Embedder<'_, '_> {
         let found = match mime_of(self.package, part)? {
             Some(mime) => {
                 self.pictures.push(Picture {
-                    part: part.to_string(),
+                    source: PictureSource::Part(part.to_string()),
                     mime,
                 });
                 Some(self.pictures.len().saturating_sub(1))
@@ -110,7 +111,7 @@ pub(crate) fn embed(document: &mut Document, package: &mut Package<'_>) -> Resul
 }
 
 pub(crate) fn definitions(
-    package: &mut Package<'_>,
+    mut package: Option<&mut Package<'_>>,
     pictures: &[Picture],
     used: &[usize],
 ) -> Result<String, Error> {
@@ -119,7 +120,13 @@ pub(crate) fn definitions(
         let Some(picture) = pictures.get(*index) else {
             continue;
         };
-        let bytes = package.part_bytes(&picture.part)?.unwrap_or_default();
+        let bytes = match (&picture.source, package.as_deref_mut()) {
+            (PictureSource::Part(part), Some(package)) => {
+                package.part_bytes(part)?.unwrap_or_default()
+            }
+            (PictureSource::Part(_), None) => Vec::new(),
+            (PictureSource::Bytes(bytes), _) => bytes.clone(),
+        };
         out.push_str(&format!(
             "[image-{}]: data:{};base64,",
             position.saturating_add(1),

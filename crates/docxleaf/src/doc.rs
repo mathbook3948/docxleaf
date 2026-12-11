@@ -1,3 +1,5 @@
+use std::cell::RefCell;
+
 use crate::anchors;
 use crate::cfb;
 use crate::error::Error;
@@ -14,6 +16,7 @@ mod boxes;
 mod build;
 mod characters;
 mod lists;
+mod pictures;
 mod properties;
 mod references;
 mod running;
@@ -21,6 +24,7 @@ mod sections;
 mod text;
 
 const WORD_DOCUMENT: &str = "WordDocument";
+const DATA: &str = "Data";
 const IDENT: u16 = 0xA5EC;
 const FIRST_TABLE_FORMAT: u16 = 0x00C1;
 const ENCRYPTED: u16 = 0x0100;
@@ -80,12 +84,18 @@ pub(crate) fn is_word_document(bytes: &[u8]) -> bool {
     cfb::is_compound(bytes) && cfb::stream_size(bytes, WORD_DOCUMENT).is_some()
 }
 
-pub(crate) fn read(bytes: &[u8], limits: &Limits) -> Result<Document, Error> {
+pub(crate) fn read(bytes: &[u8], limits: &Limits, embed: bool) -> Result<Document, Error> {
     let mut total = 0u64;
     let word = stream(bytes, WORD_DOCUMENT, limits, &mut total)?;
     let fib = Fib::read(&word)?;
     let table = stream(bytes, fib.table, limits, &mut total)?;
+    let data = match cfb::stream_size(bytes, DATA) {
+        Some(_) => stream(bytes, DATA, limits, &mut total)?,
+        None => Vec::new(),
+    };
     let text = text::read(&word, &table, &fib).ok_or_else(damaged)?;
+    let drawings = pictures::Drawings::read(&table, fib.pair(DRAWINGS));
+    let shown = RefCell::new(pictures::Shown::new(table.len().saturating_add(data.len())));
     let paragraphs = properties::Paragraphs::read(&word, &table, fib.pair(PARAGRAPH_BINS));
     let characters = characters::Characters::read(&word, &table, fib.pair(CHARACTER_BINS));
     let styles = properties::Styles::read(&table, fib.pair(STYLE_SHEET));
@@ -101,6 +111,9 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits) -> Result<Document, Error> {
     let bookmarks = bookmarks::read(&table, fib.pair(BOOKMARK_NAMES), fib.pair(BOOKMARK_STARTS));
     let context = build::Context {
         text: &text,
+        data: &data,
+        drawings: &drawings,
+        shown: &shown,
         bookmarks: &bookmarks,
         paragraphs: &paragraphs,
         characters: &characters,
@@ -168,6 +181,16 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits) -> Result<Document, Error> {
         pictures: Vec::new(),
     };
     anchors::resolve(&mut document);
+    let budget =
+        usize::try_from(limits.max_total_bytes.saturating_sub(total)).unwrap_or(usize::MAX);
+    pictures::resolve(
+        &mut document,
+        pictures::Embedding {
+            streams: [&word, &table, &data],
+            embed,
+            budget,
+        },
+    );
     Ok(document)
 }
 
