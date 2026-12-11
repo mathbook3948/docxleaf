@@ -17,11 +17,17 @@ fn body(text: &str) -> WordParagraph<'_> {
         text,
         style: 0,
         sprms: &[],
+        runs: &[],
     }
 }
 
 fn styled<'s>(text: &'s str, style: u16, sprms: &'s [u8]) -> WordParagraph<'s> {
-    WordParagraph { text, style, sprms }
+    WordParagraph {
+        text,
+        style,
+        sprms,
+        runs: &[],
+    }
 }
 
 fn styles() -> Vec<WordStyle<'static>> {
@@ -31,24 +37,28 @@ fn styles() -> Vec<WordStyle<'static>> {
             name: "Normal",
             base: 0x0FFF,
             sprms: &[],
+            character: &[],
         },
         WordStyle {
             built_in: 1,
             name: "heading 1",
             base: 0,
             sprms: &[],
+            character: &[],
         },
         WordStyle {
             built_in: 0x0FFE,
             name: "Chapter",
             base: 1,
             sprms: &[],
+            character: &[],
         },
         WordStyle {
             built_in: 0x0FFE,
             name: "Breaking",
             base: 0,
             sprms: &[0x07, 0x24, 1],
+            character: &[],
         },
     ]
 }
@@ -236,6 +246,10 @@ fn old_encrypted_and_damaged_files_are_refused() {
 }
 
 fn count(paragraphs: &[WordParagraph<'_>]) -> usize {
+    count_with(paragraphs)
+}
+
+fn count_with(paragraphs: &[WordParagraph<'_>]) -> usize {
     let file = word_97(paragraphs, &styles(), &[]);
     let before = work();
     let document = read(&file, &Limits::default()).unwrap();
@@ -310,12 +324,14 @@ fn a_style_loop_ends() {
             name: "A",
             base: 1,
             sprms: &[],
+            character: &[],
         },
         WordStyle {
             built_in: 0x0FFE,
             name: "B",
             base: 0,
             sprms: &[],
+            character: &[],
         },
     ];
     let file = word_97(&[body("x\r")], &looped, &[]);
@@ -422,4 +438,112 @@ fn control_characters_in_a_label_are_dropped() {
     let paragraphs = [listed("One\r", &[0x0B, 0x46, 1, 0, 0x0A, 0x26, 0])];
     let file = word_97_with_lists(&paragraphs, &styles(), &[], &lists);
     assert_eq!(crate::to_markdown(&file).unwrap(), "1. One\n");
+}
+
+const BOLD: [u8; 3] = [0x35, 0x08, 1];
+
+fn formatted<'s>(text: &'s str, style: u16, runs: &'s [(usize, &'s [u8])]) -> WordParagraph<'s> {
+    WordParagraph {
+        text,
+        style,
+        sprms: &[],
+        runs,
+    }
+}
+
+#[test]
+fn runs_show_their_formatting() {
+    let runs: [(usize, &[u8]); 12] = [
+        (0, &BOLD),
+        (4, &[]),
+        (5, &[0x36, 0x08, 1]),
+        (11, &[]),
+        (12, &[0x3C, 0x08, 1]),
+        (19, &[0x00, 0x08, 1]),
+        (27, &[0x3B, 0x08, 1]),
+        (31, &[]),
+        (32, &[0x48, 0x2A, 1]),
+        (35, &[]),
+        (36, &[0x3E, 0x2A, 1, 0x37, 0x08, 1]),
+        (41, &[]),
+    ];
+    let text = markdown(&[formatted(
+        "Bold italic hidden deleted caps sup under\r",
+        0,
+        &runs,
+    )]);
+    assert_eq!(
+        text,
+        "**Bold** *italic* CAPS <sup>sup</sup> ~~<u>under</u>~~\n"
+    );
+}
+
+fn formatting_styles() -> Vec<WordStyle<'static>> {
+    let mut styles = styles();
+    styles[1].character = &BOLD;
+    styles.push(WordStyle {
+        built_in: 0x0FFE,
+        name: "Strong body",
+        base: 0,
+        sprms: &[],
+        character: &BOLD,
+    });
+    for (name, character) in [("Strong", &FLIP_BOLD), ("Loud", &BOLD)] {
+        styles.push(WordStyle {
+            built_in: 0x0FFE,
+            name,
+            base: 0x0FFF,
+            sprms: &[],
+            character,
+        });
+    }
+    styles
+}
+
+const FLIP_BOLD: [u8; 3] = [0x35, 0x08, 0x81];
+
+#[test]
+fn character_styles_toggle_against_the_paragraph_style() {
+    let strong: &[u8] = &[0x30, 0x4A, 5, 0];
+    let loud: &[u8] = &[0x30, 0x4A, 6, 0];
+    let mixed: [(usize, &[u8]); 4] = [(0, &[]), (2, strong), (8, &[]), (9, loud)];
+    let plain: [(usize, &[u8]); 2] = [(0, strong), (6, &[])];
+    let paragraphs = [
+        formatted("A strong loud\r", 4, &mixed),
+        formatted("Strong here\r", 0, &plain),
+    ];
+    let file = word_97(&paragraphs, &formatting_styles(), &[]);
+    assert_eq!(
+        crate::to_markdown(&file).unwrap(),
+        "**A** strong **loud**\n\n**Strong** here\n"
+    );
+}
+
+#[test]
+fn toggles_follow_the_paragraph_style() {
+    let runs: [(usize, &[u8]); 3] = [(0, &[]), (5, &[0x35, 0x08, 0x81]), (9, &[0x35, 0x08, 0x80])];
+    let paragraphs = [
+        formatted("Head line\r", 1, &[]),
+        formatted("Bold flip same\r", 4, &runs),
+        formatted("Plain\r", 0, &[]),
+    ];
+    let file = word_97(&paragraphs, &formatting_styles(), &[]);
+    assert_eq!(
+        crate::to_markdown(&file).unwrap(),
+        "# Head line\n\n**Bold** flip **same**\n\nPlain\n"
+    );
+}
+
+#[test]
+fn many_runs_stay_linear() {
+    let runs = |count: usize| -> usize {
+        let text = "ab".repeat(count) + "\r";
+        let runs: Vec<(usize, &[u8])> = (0..count)
+            .map(|index| (index * 2, if index % 2 == 0 { &BOLD[..] } else { &[] }))
+            .collect();
+        count_with(&[formatted(&text, 0, &runs)])
+    };
+    let small = runs(500);
+    let large = runs(2000);
+    assert!(large <= 5 * small + 1000, "{small} {large}");
 }

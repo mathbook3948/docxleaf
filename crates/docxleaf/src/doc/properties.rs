@@ -4,6 +4,9 @@ use crate::grid::CellShape;
 use crate::grid::Merge;
 use crate::grid::RowShape;
 
+use super::characters::Change;
+use super::characters::Look;
+
 use super::slice;
 use super::u16_at;
 use super::u32_at;
@@ -12,6 +15,7 @@ const FKP: usize = 512;
 const PAGE_MASK: u32 = 0x003F_FFFF;
 const BX_PAP: usize = 13;
 const PARAGRAPH_STYLE: u16 = 1;
+const CHARACTER_STYLE: u16 = 2;
 const NO_STYLE: u16 = 0x0FFF;
 const MAX_STYLE_CHAIN: usize = 64;
 const HEADINGS: std::ops::RangeInclusive<u16> = 1..=9;
@@ -166,28 +170,7 @@ pub(super) struct Paragraphs {
 impl Paragraphs {
     pub(super) fn read(word: &[u8], table: &[u8], plc: (u32, u32)) -> Self {
         let mut runs = Vec::new();
-        let Some(bins) = slice(table, plc) else {
-            return Self::default();
-        };
-        let count = bins.len().saturating_sub(4) / 8;
-        let mut seen = HashSet::new();
-        for index in 0..count {
-            #[cfg(test)]
-            super::worked(1);
-            let Some(page) = u32_at(bins, (count + 1) * 4 + index * 4).map(|pn| pn & PAGE_MASK)
-            else {
-                break;
-            };
-            if !seen.insert(page) {
-                continue;
-            }
-            let Some(fkp) = usize::try_from(page)
-                .ok()
-                .and_then(|page| page.checked_mul(FKP))
-                .and_then(|at| word.get(at..at.checked_add(FKP)?))
-            else {
-                continue;
-            };
+        for fkp in pages(word, table, plc) {
             read_fkp(fkp, &mut runs);
         }
         runs.sort_by_key(|run| run.start);
@@ -198,6 +181,33 @@ impl Paragraphs {
         let index = self.runs.partition_point(|run| run.end <= position);
         self.runs.get(index).filter(|run| run.start <= position)
     }
+}
+
+pub(super) fn pages<'w>(word: &'w [u8], table: &[u8], plc: (u32, u32)) -> Vec<&'w [u8]> {
+    let mut pages = Vec::new();
+    let Some(bins) = slice(table, plc) else {
+        return pages;
+    };
+    let count = bins.len().saturating_sub(4) / 8;
+    let mut seen = HashSet::new();
+    for index in 0..count {
+        #[cfg(test)]
+        super::worked(1);
+        let Some(page) = u32_at(bins, (count + 1) * 4 + index * 4).map(|pn| pn & PAGE_MASK) else {
+            break;
+        };
+        if !seen.insert(page) {
+            continue;
+        }
+        if let Some(fkp) = usize::try_from(page)
+            .ok()
+            .and_then(|page| page.checked_mul(FKP))
+            .and_then(|at| word.get(at..at.checked_add(FKP)?))
+        {
+            pages.push(fkp);
+        }
+    }
+    pages
 }
 
 fn read_fkp(fkp: &[u8], runs: &mut Vec<Run>) {
@@ -305,11 +315,13 @@ struct Style {
     base: u16,
     name: String,
     facts: Facts,
+    character: Vec<u8>,
 }
 
 #[derive(Default)]
 pub(super) struct Styles {
     roles: Vec<StyleRole>,
+    changes: Vec<Change>,
 }
 
 impl Styles {
@@ -318,7 +330,19 @@ impl Styles {
         let roles = (0..styles.len())
             .map(|index| resolve(&styles, index))
             .collect();
-        Self { roles }
+        let changes = changes(&styles);
+        Self { roles, changes }
+    }
+
+    pub(super) fn change(&self, style: u16) -> Change {
+        self.changes
+            .get(usize::from(style))
+            .copied()
+            .unwrap_or_default()
+    }
+
+    pub(super) fn look(&self, style: u16) -> Look {
+        self.change(style).over(Look::default())
     }
 
     pub(super) fn role(&self, style: u16) -> StyleRole {
@@ -408,21 +432,72 @@ fn style(body: &[u8], base_size: usize) -> Option<Style> {
         .iter()
         .map(|pair| u16::from_le_bytes(*pair))
         .collect();
-    let mut facts = Facts::default();
-    if second & 0x000F == PARAGRAPH_STYLE {
-        let mut at = name_end + 2;
+    let kind = second & 0x000F;
+    let count = u16_at(body, 4).map_or(0, |third| usize::from(third & 0x000F));
+    let mut upxs = Vec::with_capacity(count);
+    let mut at = name_end + 2;
+    for _ in 0..count {
         at += at % 2;
-        if let Some(sprms) = u16_at(body, at)
-            .and_then(|size| body.get(at + 2..(at + 2).saturating_add(usize::from(size))))
-            .and_then(|upx| upx.get(2..))
-        {
-            facts.apply(sprms, None);
-        }
+        let Some(size) = u16_at(body, at).map(usize::from) else {
+            break;
+        };
+        let Some(upx) = body.get(at + 2..(at + 2).saturating_add(size)) else {
+            break;
+        };
+        upxs.push(upx);
+        at += 2 + size;
     }
+    let mut facts = Facts::default();
+    let character = match kind {
+        PARAGRAPH_STYLE => {
+            if let Some(sprms) = upxs.first().and_then(|upx| upx.get(2..)) {
+                facts.apply(sprms, None);
+            }
+            upxs.get(1)
+        }
+        CHARACTER_STYLE => upxs.first(),
+        _ => None,
+    };
     Some(Style {
         built_in,
         base: second >> 4,
         name: String::from_utf16_lossy(&units),
         facts,
+        character: character.map(|upx| upx.to_vec()).unwrap_or_default(),
     })
+}
+
+fn changes(styles: &[Option<Style>]) -> Vec<Change> {
+    let mut changes: Vec<Option<Change>> = vec![None; styles.len()];
+    for index in 0..styles.len() {
+        let mut chain = Vec::new();
+        let mut current = index;
+        while changes.get(current).is_some_and(Option::is_none) && chain.len() < MAX_STYLE_CHAIN {
+            #[cfg(test)]
+            super::worked(1);
+            if chain.contains(&current) {
+                break;
+            }
+            chain.push(current);
+            let Some(Some(style)) = styles.get(current) else {
+                break;
+            };
+            if style.base == NO_STYLE {
+                break;
+            }
+            current = usize::from(style.base);
+        }
+        let mut base = changes.get(current).copied().flatten().unwrap_or_default();
+        for step in chain.into_iter().rev() {
+            if let Some(look) = changes.get(step).copied().flatten() {
+                base = look;
+                continue;
+            }
+            if let Some(Some(style)) = styles.get(step) {
+                base = base.then(Change::read(&style.character));
+            }
+            changes[step] = Some(base);
+        }
+    }
+    changes.into_iter().map(Option::unwrap_or_default).collect()
 }

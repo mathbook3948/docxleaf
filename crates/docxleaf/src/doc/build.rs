@@ -15,6 +15,8 @@ use crate::model::TextStyle;
 use crate::numbering::Counters;
 use crate::numbering::Numbering;
 
+use super::characters::Characters;
+use super::characters::Look;
 use super::properties::Facts;
 use super::properties::Paragraphs;
 use super::properties::Styles;
@@ -28,6 +30,7 @@ const LAST_LIST: u16 = 0x07FE;
 pub(super) fn blocks(
     text: &Text,
     paragraphs: &Paragraphs,
+    characters: &Characters<'_>,
     styles: &Styles,
     numbering: &Numbering,
     sections: &Sections,
@@ -35,6 +38,8 @@ pub(super) fn blocks(
 ) -> (Vec<Block>, Vec<Section>) {
     let mut builder = Builder {
         paragraphs,
+        characters,
+        look: None,
         styles,
         numbering,
         counters: Counters::default(),
@@ -46,6 +51,7 @@ pub(super) fn blocks(
         segments: Vec::new(),
         inlines: Vec::new(),
         text: String::new(),
+        text_style: TextStyle::default(),
         fields: Vec::new(),
         hidden: 0,
     };
@@ -89,10 +95,7 @@ pub(super) fn blocks(
                 }
             }
             _ if builder.hidden > 0 => {}
-            '\u{b}' => builder.inline(Inline::LineBreak),
-            '\u{1e}' => builder.text.push('-'),
-            other if other == '\t' || !other.is_control() => builder.text.push(other),
-            _ => {}
+            other => builder.character(other, *position),
         }
     }
     if !builder.text.is_empty() || !builder.inlines.is_empty() {
@@ -133,8 +136,12 @@ fn closed_fields(characters: &[char]) -> Fields {
     Fields { begins, separators }
 }
 
+type LookKey = (Option<usize>, u16, bool);
+
 struct Builder<'d> {
     paragraphs: &'d Paragraphs,
+    characters: &'d Characters<'d>,
+    look: Option<(LookKey, Look)>,
     styles: &'d Styles,
     numbering: &'d Numbering,
     counters: Counters,
@@ -146,6 +153,7 @@ struct Builder<'d> {
     segments: Vec<Vec<Inline>>,
     inlines: Vec<Inline>,
     text: String,
+    text_style: TextStyle,
     fields: Vec<bool>,
     hidden: usize,
 }
@@ -155,9 +163,74 @@ impl Builder<'_> {
         if !self.text.is_empty() {
             self.inlines.push(Inline::Text {
                 text: mem::take(&mut self.text),
-                style: TextStyle::default(),
+                style: self.text_style,
             });
         }
+    }
+
+    fn character(&mut self, character: char, position: u32) {
+        let look = self.look_at(position);
+        if !look.shown() {
+            return;
+        }
+        let style = look.text_style();
+        if character == '\u{b}' {
+            self.inline(Inline::LineBreak);
+            return;
+        }
+        let character = match character {
+            '\u{1e}' => '-',
+            '\t' => '\t',
+            other if other.is_control() => return,
+            other => other,
+        };
+        if style != self.text_style {
+            self.flush_text();
+            self.text_style = style;
+        }
+        if look.caps() {
+            self.text.extend(character.to_uppercase());
+        } else {
+            self.text.push(character);
+        }
+    }
+
+    fn look_at(&mut self, position: u32) -> Look {
+        let run = self.characters.index_at(position);
+        let facts = self
+            .paragraphs
+            .at(position)
+            .map_or_else(Facts::default, |paragraph| paragraph.facts);
+        let key = (
+            run,
+            facts.style,
+            self.heading(&facts).is_some() || self.styles.role(facts.style).title,
+        );
+        if let Some((cached, look)) = self.look
+            && cached == key
+        {
+            return look;
+        }
+        let styles = self.styles;
+        let paragraph = styles.look(facts.style);
+        let paragraph = if key.2 {
+            paragraph.without_emphasis()
+        } else {
+            paragraph
+        };
+        let look = self
+            .characters
+            .look(run, paragraph, &|character| styles.change(character));
+        self.look = Some((key, look));
+        look
+    }
+
+    fn heading(&self, facts: &Facts) -> Option<u8> {
+        facts
+            .outline
+            .map(|level| level + 1)
+            .or(self.styles.role(facts.style).heading)
+            .filter(|level| *level <= MAX_HEADING)
     }
 
     fn inline(&mut self, inline: Inline) {
@@ -265,11 +338,8 @@ impl Builder<'_> {
 
     fn role(&mut self, facts: &Facts) -> Role {
         let style = self.styles.role(facts.style);
-        let heading = facts
-            .outline
-            .map(|level| level + 1)
-            .or(style.heading)
-            .filter(|level| *level <= MAX_HEADING)
+        let heading = self
+            .heading(facts)
             .map(|level| Role::Heading { level, label: None });
         let plain = if style.title { Role::Title } else { Role::Body };
         let level = facts.level.or(style.level).unwrap_or(0);

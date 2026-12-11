@@ -32,10 +32,18 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - List instances and their lists become the same numbering model as DOCX numbering, with Word's number formats mapped to their DOCX names, so labels, restarts, and start overrides are computed the same way.
 - A negative list index names the same instance as its absolute value, and a level of 12 keeps the paragraph out of its list's numbering.
 - A numbered paragraph's indent is its own, then its level's, then its style's, so list nesting follows indentation as it does for DOCX.
-- Character formatting, notes, comments, headers and footers, text boxes, links, bookmarks, and pictures of `.doc` files are not read yet.
+- A run takes its character properties from the character run of the formatted disk pages that covers it, over its character style and then its paragraph style.
+- A character toggle that says same as style or opposite of style is taken against the style the run sits on, as Word applies it.
+- A character style applies over the paragraph style, so a toggle the character style turns to opposite of style switches off what the paragraph style turned on, as DOCX toggles do between styles.
+- The toggles of a style chain compose into one change per style, worked out once, so applying a character style costs the same however long its chain is.
+- Bold, italic, single and double strike, underline, highlight, superscript, subscript, all caps, and small caps map to the same text style as in DOCX, and all caps is shown as upper case.
+- Hidden text and text marked deleted by a tracked change are left out, so a document reads with its changes accepted.
+- A heading or title drops the bold, italic, and strike of its paragraph style, as it does in a DOCX file, while direct formatting still shows.
+- The character style of each style is worked out once for the whole sheet, and each run's look is worked out once however many characters it covers.
+- Notes, comments, headers and footers, text boxes, links, bookmarks, and pictures of `.doc` files are not read yet.
 
 ## Open
 
-- Reading character formatting, notes, comments, headers and footers, text boxes, links, bookmarks, and pictures of `.doc` files.
+- Reading notes, comments, headers and footers, text boxes, links, bookmarks, and pictures of `.doc` files.
 
 [MS-DOC]: https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-doc/ccd7b486-7881-484c-a137-51170af7cc22

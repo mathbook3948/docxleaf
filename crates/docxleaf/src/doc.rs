@@ -5,6 +5,7 @@ use crate::limits::Limits;
 use crate::model::Document;
 
 mod build;
+mod characters;
 mod lists;
 mod properties;
 mod sections;
@@ -19,6 +20,7 @@ const FIB_BASE: usize = 32;
 const MAIN_LENGTH: usize = 3;
 const STYLE_SHEET: usize = 2;
 const SECTIONS: usize = 12;
+const CHARACTER_BINS: usize = 24;
 const PARAGRAPH_BINS: usize = 26;
 const CLX: usize = 66;
 const LISTS: usize = 146;
@@ -55,12 +57,20 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits) -> Result<Document, Error> {
     let table = stream(bytes, fib.table, limits, &mut total)?;
     let text = text::main_text(&word, &table, &fib).ok_or_else(damaged)?;
     let paragraphs = properties::Paragraphs::read(&word, &table, fib.paragraphs);
+    let characters = characters::Characters::read(&word, &table, fib.characters);
     let styles = properties::Styles::read(&table, fib.styles);
     let sections = sections::Sections::read(&word, &table, fib.sections);
     let numbering = lists::numbering(&table, fib.lists, fib.list_instances);
     let deepest = (limits.max_depth / LEVELS_PER_TABLE).max(1);
-    let (blocks, sections) =
-        build::blocks(&text, &paragraphs, &styles, &numbering, &sections, deepest);
+    let (blocks, sections) = build::blocks(
+        &text,
+        &paragraphs,
+        &characters,
+        &styles,
+        &numbering,
+        &sections,
+        deepest,
+    );
     Ok(Document {
         blocks,
         notes: Vec::new(),
@@ -79,6 +89,7 @@ struct Fib {
     styles: (u32, u32),
     sections: (u32, u32),
     paragraphs: (u32, u32),
+    characters: (u32, u32),
     lists: (u32, u32),
     list_instances: (u32, u32),
 }
@@ -125,6 +136,7 @@ impl Fib {
             styles: pair(STYLE_SHEET)?,
             sections: pair(SECTIONS)?,
             paragraphs: pair(PARAGRAPH_BINS)?,
+            characters: pair(CHARACTER_BINS)?,
             lists: pair(LISTS).unwrap_or_default(),
             list_instances: pair(LIST_INSTANCES).unwrap_or_default(),
         })
