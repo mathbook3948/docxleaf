@@ -58,10 +58,15 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - A link whose result spans a paragraph or page break shows its result as plain text, since a Markdown link cannot hold a break, and a link field inside another link's result shows only its result, since Markdown links cannot nest.
 - Field instructions keep only document characters, so a control character in an instruction can never reach a link target.
 - Bookmarks become anchors where they start, and the shared anchor pass keeps only those a link points to and unwraps links to bookmarks that do not exist, as for DOCX.
-- Text boxes and pictures of `.doc` files are not read yet.
+- A text box's text is its range of the text box story, and it shows after the paragraph that holds the anchor of its shape, as DOCX text boxes do.
+- A text box whose shape sits inside a group belongs to the group's top shape, found by walking the drawing's shape groups once, since only top shapes have anchors in the text.
+- A text box whose shape has no anchor still shows, at the end of the document, so its text is never lost.
+- Each text box is built at most once however many anchors name its shape.
+- Text box bounds are cut to the text box story and never go back, as note bounds are, so text boxes cannot share text.
+- Header text boxes and pictures of `.doc` files are not read yet.
 
 ## Open
 
-- Reading text boxes and pictures of `.doc` files.
+- Reading header text boxes and pictures of `.doc` files.
 
 [MS-DOC]: https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-doc/ccd7b486-7881-484c-a137-51170af7cc22
