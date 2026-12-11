@@ -573,6 +573,7 @@ struct Stories<'s> {
     comments: &'s [(u16, &'s str)],
     headers: &'s [&'s str],
     boxes: &'s [&'s str],
+    header_boxes: &'s [&'s str],
     sections: &'s [(u32, &'s [u8])],
 }
 
@@ -589,6 +590,7 @@ fn story_streams(stories: &Stories<'_>) -> (Vec<u8>, Vec<u8>) {
         comments,
         headers,
         boxes,
+        header_boxes,
         sections,
     } = *stories;
     let comment_texts: Vec<&str> = comments.iter().map(|(_, text)| *text).collect();
@@ -600,6 +602,10 @@ fn story_streams(stories: &Stories<'_>) -> (Vec<u8>, Vec<u8>) {
     if !boxes.is_empty() {
         box_texts.push("\r");
     }
+    let mut header_box_texts: Vec<&str> = header_boxes.to_vec();
+    if !header_boxes.is_empty() {
+        header_box_texts.push("\r");
+    }
     let mut paragraphs = vec![body(main)];
     paragraphs.extend(
         footnotes
@@ -608,6 +614,7 @@ fn story_streams(stories: &Stories<'_>) -> (Vec<u8>, Vec<u8>) {
             .chain(&comment_texts)
             .chain(endnotes)
             .chain(&box_texts)
+            .chain(&header_box_texts)
             .map(|text| body(text)),
     );
     paragraphs.push(body("\r"));
@@ -619,6 +626,7 @@ fn story_streams(stories: &Stories<'_>) -> (Vec<u8>, Vec<u8>) {
         (4, total(footnotes)),
         (5, total(&header_texts)),
         (9, total(&box_texts)),
+        (10, total(&header_box_texts)),
         (7, total(&comment_texts)),
         (8, total(endnotes)),
     ];
@@ -971,6 +979,55 @@ fn shape(id: u32) -> Vec<u8> {
     record(0x0F, 0xF004, &record(0x02, 0xF00A, &fsp))
 }
 
+struct Shapes<'s> {
+    texts: usize,
+    anchors_at: usize,
+    boxes: &'s [(u32, &'s str)],
+    anchors: &'s [(u32, u32)],
+}
+
+fn place_shapes(word: &mut [u8], table: &mut Vec<u8>, shapes: &Shapes<'_>) {
+    let mut plc = Vec::new();
+    let mut cp = 0u32;
+    for (_, text) in shapes.boxes {
+        plc.extend_from_slice(&cp.to_le_bytes());
+        cp += u32::try_from(text.encode_utf16().count()).unwrap();
+    }
+    plc.extend_from_slice(&cp.to_le_bytes());
+    plc.extend_from_slice(&(cp + 1).to_le_bytes());
+    for (lid, _) in shapes.boxes {
+        let mut entry = [0u8; 22];
+        entry[14..18].copy_from_slice(&lid.to_le_bytes());
+        plc.extend_from_slice(&entry);
+    }
+    let mut last = [0u8; 22];
+    last[8] = 1;
+    plc.extend_from_slice(&last);
+    point_at(word, table, shapes.texts, &plc);
+    let mut spa = Vec::new();
+    for (cp, _) in shapes.anchors {
+        spa.extend_from_slice(&cp.to_le_bytes());
+    }
+    spa.extend_from_slice(&u32::MAX.to_le_bytes());
+    for (_, id) in shapes.anchors {
+        let mut entry = [0u8; 26];
+        entry[..4].copy_from_slice(&id.to_le_bytes());
+        spa.extend_from_slice(&entry);
+    }
+    point_at(word, table, shapes.anchors_at, &spa);
+}
+
+fn place_drawing(word: &mut [u8], table: &mut Vec<u8>, mut children: Vec<u8>, groups: &[&[u32]]) {
+    for group in groups {
+        let members: Vec<u8> = group.iter().flat_map(|id| shape(*id)).collect();
+        children.extend(record(0x0F, 0xF003, &members));
+    }
+    let mut drawings = record(0x0F, 0xF000, &[]);
+    drawings.push(0);
+    drawings.extend(record(0x0F, 0xF002, &record(0x0F, 0xF003, &children)));
+    point_at(word, table, 100, &drawings);
+}
+
 fn with_text_boxes(
     main: &str,
     boxes: &[(u32, &str)],
@@ -983,43 +1040,14 @@ fn with_text_boxes(
         boxes: &texts,
         ..Stories::default()
     });
-    let mut plc = Vec::new();
-    let mut cp = 0u32;
-    for text in &texts {
-        plc.extend_from_slice(&cp.to_le_bytes());
-        cp += u32::try_from(text.encode_utf16().count()).unwrap();
-    }
-    plc.extend_from_slice(&cp.to_le_bytes());
-    plc.extend_from_slice(&(cp + 1).to_le_bytes());
-    for (lid, _) in boxes {
-        let mut entry = [0u8; 22];
-        entry[14..18].copy_from_slice(&lid.to_le_bytes());
-        plc.extend_from_slice(&entry);
-    }
-    let mut last = [0u8; 22];
-    last[8] = 1;
-    plc.extend_from_slice(&last);
-    point_at(&mut word, &mut table, 112, &plc);
-    let mut spa = Vec::new();
-    for (cp, _) in anchors {
-        spa.extend_from_slice(&cp.to_le_bytes());
-    }
-    spa.extend_from_slice(&u32::MAX.to_le_bytes());
-    for (_, id) in anchors {
-        let mut entry = [0u8; 26];
-        entry[..4].copy_from_slice(&id.to_le_bytes());
-        spa.extend_from_slice(&entry);
-    }
-    point_at(&mut word, &mut table, 80, &spa);
-    let mut children = shape(1024);
-    for group in groups {
-        let members: Vec<u8> = group.iter().flat_map(|id| shape(*id)).collect();
-        children.extend(record(0x0F, 0xF003, &members));
-    }
-    let mut drawings = record(0x0F, 0xF000, &[]);
-    drawings.push(0);
-    drawings.extend(record(0x0F, 0xF002, &record(0x0F, 0xF003, &children)));
-    point_at(&mut word, &mut table, 100, &drawings);
+    let shapes = Shapes {
+        texts: 112,
+        anchors_at: 80,
+        boxes,
+        anchors,
+    };
+    place_shapes(&mut word, &mut table, &shapes);
+    place_drawing(&mut word, &mut table, shape(1024), groups);
     word_file(&word, &table)
 }
 
@@ -1319,6 +1347,88 @@ fn many_objects_stay_linear() {
     let small = work_for(200);
     let large = work_for(800);
     assert!(large <= 5 * small + 1000, "{small} {large}");
+}
+
+fn word_art_shape(id: u32, text: &str) -> Vec<u8> {
+    let mut fsp = id.to_le_bytes().to_vec();
+    fsp.extend_from_slice(&[0; 4]);
+    let text: Vec<u8> = text
+        .encode_utf16()
+        .chain([0])
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let mut table = 0x80C0u16.to_le_bytes().to_vec();
+    table.extend_from_slice(&u32::try_from(text.len()).unwrap().to_le_bytes());
+    table.extend(text);
+    let mut body = record(0x02, 0xF00A, &fsp);
+    body.extend(record(0x03 | (1 << 4), 0xF00B, &table));
+    record(0x0F, 0xF004, &body)
+}
+
+const HEADER_BOXES: [(u32, &str); 3] = [
+    (2001, "First box\r"),
+    (2002, "Second box\r"),
+    (2003, "Lost box\r"),
+];
+
+fn with_header_shapes(headers: &[&str], anchors: &[(u32, u32)], art: &str) -> Vec<u8> {
+    let texts: Vec<&str> = HEADER_BOXES.iter().map(|(_, text)| *text).collect();
+    let title_page: &[u8] = &[0x0A, 0x30, 1];
+    let (mut word, mut table) = story_streams(&Stories {
+        main: "Body\u{c}Next\r",
+        headers,
+        header_boxes: &texts,
+        sections: &[(10, title_page)],
+        ..Stories::default()
+    });
+    let shapes = Shapes {
+        texts: 116,
+        anchors_at: 82,
+        boxes: &HEADER_BOXES,
+        anchors,
+    };
+    place_shapes(&mut word, &mut table, &shapes);
+    let art = word_art_shape(3000, art);
+    place_drawing(&mut word, &mut table, art, &[&[2000, 2001, 2002]]);
+    word_file(&word, &table)
+}
+
+#[test]
+fn header_shapes_show_in_their_header() {
+    let mut headers = vec![""; 6];
+    headers.extend(["", "Head\u{8}\u{8}\r", "", "", "Title\u{8}\r", ""]);
+    let file = with_header_shapes(&headers, &[(4, 2000), (5, 3000), (12, 2000)], " DRAFT ");
+    assert_eq!(
+        crate::to_markdown(&file).unwrap(),
+        "<!-- page 1 -->\n\n<!-- header -->\n\nTitle\n\n<!-- /header -->\n\nBody\n\n\
+         <!-- page 2 -->\n\n<!-- header -->\n\nHead\n\nFirst box\n\nSecond box\n\nDRAFT\n\n\
+         <!-- /header -->\n\nNext\n\nLost box\n"
+    );
+}
+
+#[test]
+fn one_word_art_named_many_times_stays_linear() {
+    let count = 2000;
+    let main = "\u{8}".repeat(count) + "\r";
+    let (mut word, mut table) = story_streams(&Stories {
+        main: &main,
+        ..Stories::default()
+    });
+    let anchors: Vec<(u32, u32)> = (0..count)
+        .map(|index| (u32::try_from(index).unwrap(), 3000))
+        .collect();
+    let shapes = Shapes {
+        texts: 112,
+        anchors_at: 80,
+        boxes: &[],
+        anchors: &anchors,
+    };
+    place_shapes(&mut word, &mut table, &shapes);
+    let art = word_art_shape(3000, &"w".repeat(4000));
+    place_drawing(&mut word, &mut table, art, &[]);
+    let file = word_file(&word, &table);
+    let output = crate::to_markdown(&file).unwrap().len();
+    assert!(output <= 2 * file.len(), "{output} {}", file.len());
 }
 
 #[test]

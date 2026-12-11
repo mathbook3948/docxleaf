@@ -25,14 +25,21 @@ pub(super) struct TextBoxes {
     taken: RefCell<HashSet<usize>>,
 }
 
+pub(super) struct Places {
+    pub(super) texts: (u32, u32),
+    pub(super) story: (u32, u32),
+    pub(super) shapes: (u32, u32),
+    pub(super) anchored: u32,
+}
+
 impl TextBoxes {
-    pub(super) fn read(
-        table: &[u8],
-        texts: (u32, u32),
-        story: (u32, u32),
-        shapes: (u32, u32),
-        drawings: (u32, u32),
-    ) -> Self {
+    pub(super) fn read(table: &[u8], places: &Places, drawings: (u32, u32)) -> Self {
+        let Places {
+            texts,
+            story,
+            shapes,
+            anchored,
+        } = *places;
         let mut boxes = Self::default();
         let mut tops = HashMap::new();
         if let Some(drawings) = super::slice(table, drawings) {
@@ -77,7 +84,7 @@ impl TextBoxes {
             ) else {
                 break;
             };
-            boxes.anchors.push((cp, shape));
+            boxes.anchors.push((anchored.saturating_add(cp), shape));
         }
         boxes.anchors.sort_by_key(|(cp, _)| *cp);
         boxes

@@ -116,7 +116,7 @@ pub(super) fn story(
             if at == cp {
                 let ranges = boxes.map(|boxes| boxes.take(*shape)).unwrap_or_default();
                 if builder.hidden == 0 && builder.look_at(*position).shown() {
-                    builder.floating_picture(*shape, *position);
+                    builder.floating_shape(*shape, *position);
                     for range in ranges {
                         let mut blocks = story(context, range, None, None).blocks;
                         builder.floating.append(&mut blocks);
@@ -527,24 +527,33 @@ impl Builder<'_, '_> {
         }
     }
 
-    fn floating_picture(&mut self, id: u32, position: u32) {
+    fn floating_shape(&mut self, id: u32, position: u32) {
         let drawings = self.context.drawings;
         let Some(shape) = drawings.shape(id) else {
-            return;
-        };
-        let Some(picture) = shape.picture else {
             return;
         };
         if !self.look_at(position).shown() {
             return;
         }
-        let alt = self.context.shown.borrow_mut().alt(&shape.alt);
-        self.inline(Inline::Image {
-            alt,
-            target: drawings
-                .stored(picture)
-                .map(|blip| ImageTarget::Part(blip.key())),
-        });
+        if let Some(picture) = shape.picture {
+            let alt = self.context.shown.borrow_mut().alt(&shape.alt);
+            self.inline(Inline::Image {
+                alt,
+                target: drawings
+                    .stored(picture)
+                    .map(|blip| ImageTarget::Part(blip.key())),
+            });
+        }
+        let text = self.context.shown.borrow_mut().alt(&shape.text);
+        if !text.is_empty() {
+            self.floating.push(Block::Paragraph(Paragraph {
+                role: Role::Body,
+                inlines: vec![Inline::Text {
+                    text,
+                    style: TextStyle::default(),
+                }],
+            }));
+        }
     }
 
     fn ended(&mut self, role: &Role, shown: bool) {

@@ -23,6 +23,7 @@ const MORE_PROPERTIES: u16 = 0xF121;
 const LAST_PROPERTIES: u16 = 0xF122;
 const PICTURE_PROPERTY: u16 = 0x0104;
 const DESCRIPTION_PROPERTY: u16 = 0x0381;
+const WORD_ART_PROPERTY: u16 = 0x00C0;
 const PROPERTY_ID: u16 = 0x3FFF;
 const COMPLEX: u16 = 0x8000;
 const PROPERTY: usize = 6;
@@ -42,6 +43,7 @@ const MAX_NESTING: usize = 64;
 pub(super) struct Shape {
     pub(super) alt: String,
     pub(super) picture: Option<usize>,
+    pub(super) text: String,
 }
 
 #[derive(Default)]
@@ -374,6 +376,11 @@ fn properties(table: &[u8], count: usize, shape: &mut Shape) {
             DESCRIPTION_PROPERTY if tag & COMPLEX != 0 => {
                 if let Some(text) = table.get(complex..complex.saturating_add(size)) {
                     shape.alt = described(text);
+                }
+            }
+            WORD_ART_PROPERTY if tag & COMPLEX != 0 => {
+                if let Some(text) = table.get(complex..complex.saturating_add(size)) {
+                    shape.text = described(text).trim().to_string();
                 }
             }
             _ => {}
