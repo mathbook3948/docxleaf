@@ -16,6 +16,7 @@ mod bookmarks;
 mod boxes;
 mod build;
 mod characters;
+mod fields;
 mod lists;
 mod objects;
 mod pictures;
@@ -43,6 +44,13 @@ const MAIN_SHAPES: usize = 80;
 const DRAWINGS: usize = 100;
 const TEXT_BOX_TEXTS: usize = 112;
 const TEXT_BOX_STORY: usize = 6;
+const MAIN_FIELDS: usize = 32;
+const HEADER_FIELDS: usize = 34;
+const FOOTNOTE_FIELDS: usize = 36;
+const COMMENT_FIELDS: usize = 38;
+const ENDNOTE_FIELDS: usize = 96;
+const TEXT_BOX_FIELDS: usize = 114;
+const HEADER_TEXT_BOX_FIELDS: usize = 118;
 const HEADER_TEXT_BOX_TEXTS: usize = 116;
 const HEADER_TEXT_BOX_STORY: usize = 7;
 const HEADER_SHAPES: usize = 82;
@@ -116,12 +124,28 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, embed: bool) -> Result<Documen
         fib.pair(COMMENT_AUTHORS),
     );
     let bookmarks = bookmarks::read(&table, fib.pair(BOOKMARK_NAMES), fib.pair(BOOKMARK_STARTS));
+    let field_kinds = fields::FieldKinds::read(
+        &table,
+        &[
+            (fib.pair(MAIN_FIELDS), 0),
+            (fib.pair(FOOTNOTE_FIELDS), fib.story_start(FOOTNOTE_STORY)),
+            (fib.pair(HEADER_FIELDS), fib.story_start(HEADER_STORY)),
+            (fib.pair(COMMENT_FIELDS), fib.story_start(COMMENT_STORY)),
+            (fib.pair(ENDNOTE_FIELDS), fib.story_start(ENDNOTE_STORY)),
+            (fib.pair(TEXT_BOX_FIELDS), fib.story_start(TEXT_BOX_STORY)),
+            (
+                fib.pair(HEADER_TEXT_BOX_FIELDS),
+                fib.story_start(HEADER_TEXT_BOX_STORY),
+            ),
+        ],
+    );
     let context = build::Context {
         text: &text,
         data: &data,
         drawings: &drawings,
         shown: &shown,
         objects: &objects,
+        fields: &field_kinds,
         bookmarks: &bookmarks,
         paragraphs: &paragraphs,
         characters: &characters,

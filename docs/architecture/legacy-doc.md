@@ -57,6 +57,7 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - A `HYPERLINK` field, or a `REF`, `PAGEREF`, or `NOTEREF` field with `\h`, becomes a link around its result, with the same instruction parsing as DOCX, so a table of contents entry drops its page number as it does there.
 - A link whose result spans a paragraph or page break shows its result as plain text, since a Markdown link cannot hold a break, and a link field inside another link's result shows only its result, since Markdown links cannot nest.
 - Field instructions keep only document characters, so a control character in an instruction can never reach a link target.
+- A field reads by the field type its story's field table gives, so a field whose name Word wrote in another language, such as `RENVOIPAGE` for `PAGEREF` or `LIEN HYPERTEXTE` for `HYPERLINK`, reads as the field it is, and a field the table does not name reads by its instruction.
 - Bookmarks become anchors where they start, and the shared anchor pass keeps only those a link points to and unwraps links to bookmarks that do not exist, as for DOCX.
 - A text box's text is its range of the text box story, and it shows after the paragraph that holds the anchor of its shape, as DOCX text boxes do.
 - A text box whose shape sits inside a group belongs to the group's top shape, found by walking the drawing's shape groups once, since only top shapes have anchors in the text.
