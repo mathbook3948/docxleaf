@@ -54,6 +54,7 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - A character style applies over the paragraph style, so a toggle the character style turns to opposite of style switches off what the paragraph style turned on, as DOCX toggles do between styles.
 - The toggles of a style chain compose into one change per style, worked out once, so applying a character style costs the same however long its chain is.
 - A symbol character names its font and character code in its run, and reads through the same `Symbol` and `Wingdings` tables as a DOCX `w:sym`, or as the code itself outside the private use area, so the placeholder Word stores in the text never shows.
+- A symbol character comes only from a run's own properties, never from a paragraph or character style.
 - Bold, italic, single and double strike, underline, highlight, superscript, subscript, all caps, and small caps map to the same text style as in DOCX, and all caps is shown as upper case.
 - Hidden text and text marked deleted by a tracked change are left out, so a document reads with its changes accepted.
 - A heading or title drops the bold, italic, strike, underline, and highlight of its paragraph style, as it does in a DOCX file, while character styles and direct formatting still show.

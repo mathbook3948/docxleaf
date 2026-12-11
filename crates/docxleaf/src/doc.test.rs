@@ -1707,7 +1707,7 @@ fn reference_fields_written_without_their_name_keep_their_bookmark() {
 }
 
 #[test]
-fn symbol_characters_read_through_their_font() {
+fn symbol_characters_read_through_their_font_but_not_their_style() {
     let text = "5 ( and ( and (\r";
     let mu: &[u8] = &[0x09, 0x6A, 1, 0, 0x6D, 0xF0];
     let unknown: &[u8] = &[0x09, 0x6A, 9, 0, 0x41, 0x00];
@@ -1720,7 +1720,9 @@ fn symbol_characters_read_through_their_font() {
         (14, private),
         (15, &[]),
     ];
-    let (mut word, mut table) = word_streams(&[formatted(text, 0, &runs)], &styles(), &[]);
+    let mut sheet = styles();
+    sheet[0].character = mu;
+    let (mut word, mut table) = word_streams(&[formatted(text, 0, &runs)], &sheet, &[]);
     let mut fonts = vec![2, 0, 0, 0];
     for name in ["Times New Roman", "Symbol"] {
         let mut entry = vec![0u8; 39];

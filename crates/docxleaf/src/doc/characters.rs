@@ -316,12 +316,12 @@ impl<'w> Characters<'w> {
             .filter(|(code, _)| *code == STYLE)
             .filter_map(|(_, operand)| u16_at(operand, 0))
             .last();
-        let change = character
-            .map(styles)
-            .unwrap_or_default()
-            .then(Change::read(sprms))
-            .then(Change::read(modifier));
-        let look = change.over(paragraph);
+        let direct = Change::read(sprms).then(Change::read(modifier));
+        let change = character.map(styles).unwrap_or_default().then(direct);
+        let look = Look {
+            symbol: direct.symbol,
+            ..change.over(paragraph)
+        };
         if role_shows_emphasis {
             change.own_emphasis(look)
         } else {
