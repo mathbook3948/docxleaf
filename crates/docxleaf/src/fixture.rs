@@ -686,6 +686,7 @@ pub(crate) struct Word6<'s> {
     pub(crate) fonts: &'s [(&'s str, u8)],
     pub(crate) sections: &'s [(u32, &'s [u8])],
     pub(crate) header: &'s [u8],
+    pub(crate) boxes: &'s [&'s [u8]],
     pub(crate) language: u16,
     pub(crate) macintosh: bool,
     pub(crate) wide: bool,
@@ -745,20 +746,37 @@ pub(crate) fn word_6_stream(file: &Word6<'_>) -> Vec<u8> {
     }
     let main = word.len();
     let mut headers = Vec::new();
+    word.extend_from_slice(file.header);
     if !file.header.is_empty() {
-        word.extend_from_slice(file.header);
-        word.push(b'\r');
-        paragraphs.push((index(main), index(word.len()), vec![0, 0]));
         let length = index(file.header.len() / width);
         for cp in [0, length, length + 1] {
             headers.extend_from_slice(&cp.to_le_bytes());
         }
+    }
+    let mut boxes = 0u32.to_le_bytes().to_vec();
+    let boxes_at = word.len();
+    for text in file.boxes {
+        word.extend_from_slice(text);
+        boxes.extend_from_slice(&index((word.len() - boxes_at) / width).to_le_bytes());
+    }
+    let box_length = word.len() - boxes_at;
+    boxes.extend_from_slice(&index(box_length / width + 1).to_le_bytes());
+    if word.len() > main {
+        word.push(b'\r');
+        paragraphs.push((index(main), index(word.len()), vec![0, 0]));
     }
     let end = word.len();
     put32(&mut word, 0x18, index(TEXT_AT));
     put32(&mut word, 0x1C, index(end));
     put32(&mut word, 0x34, index((main - TEXT_AT) / width));
     put32(&mut word, 0x3C, index(file.header.len() / width));
+    put32(&mut word, 0x4C, index(box_length / width));
+    if !file.boxes.is_empty() {
+        let at = index(word.len());
+        put32(&mut word, 0x192 + 18 * 8, at);
+        put32(&mut word, 0x192 + 18 * 8 + 4, index(boxes.len()));
+        word.extend(boxes);
+    }
     let pack = |word: &mut Vec<u8>, runs: &[(u32, u32, Vec<u8>)], paragraphs: bool| {
         let entry = if paragraphs { 7 } else { 1 };
         let mut bins: Vec<(u32, u32, usize)> = Vec::new();
