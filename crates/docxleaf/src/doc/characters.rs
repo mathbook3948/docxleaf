@@ -102,6 +102,27 @@ pub(super) struct Change {
     symbol: Option<(u16, u16)>,
 }
 
+pub(super) fn is_character_fact(code: u16) -> bool {
+    matches!(
+        code,
+        BOLD | ITALIC
+            | STRIKE
+            | DOUBLE_STRIKE
+            | SMALL_CAPS
+            | CAPS
+            | HIDDEN
+            | DELETED
+            | UNDERLINE
+            | HIGHLIGHT
+            | PICTURE
+            | SPECIAL
+            | OBJECT
+            | SYMBOL
+            | POSITION
+            | STYLE
+    )
+}
+
 impl Change {
     pub(super) fn read(sprms: &[u8]) -> Self {
         let mut change = Self::default();

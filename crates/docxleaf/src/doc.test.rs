@@ -1753,6 +1753,26 @@ fn with_modifiers(word: &mut [u8], table: &mut Vec<u8>, groups: &[&[u8]], modifi
 }
 
 #[test]
+fn a_large_piece_group_costs_its_size_once() {
+    let count = |paragraphs: usize| -> (usize, usize) {
+        let texts: Vec<String> = (0..paragraphs).map(|index| format!("p{index}\r")).collect();
+        let shown: Vec<WordParagraph<'_>> = texts.iter().map(|text| body(text)).collect();
+        let (mut word, mut table) = word_streams(&shown, &styles(), &[]);
+        let group = BOLD.repeat(20_000);
+        with_modifiers(&mut word, &mut table, &[&group], 1);
+        let file = word_file(&word, &table);
+        let before = work();
+        let document = read(&file, &Limits::default(), false).unwrap();
+        let _ = crate::markdown::render(&document);
+        (work() - before, file.len())
+    };
+    let (small, _) = count(500);
+    let (large, size) = count(2000);
+    assert!(large <= 2 * size, "{large} {size}");
+    assert!(large <= 5 * small, "{small} {large}");
+}
+
+#[test]
 fn piece_modifiers_apply_over_runs_and_paragraphs() {
     let (mut word, mut table) = word_streams(&[body("Piece\r")], &styles(), &[]);
     let groups: [&[u8]; 2] = [&[0x36, 0x08, 1], &[0x35, 0x08, 1, 0x00, 0x46, 1, 0]];

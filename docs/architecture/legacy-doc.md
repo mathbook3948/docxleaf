@@ -46,6 +46,8 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - A numbered paragraph's indent is its own, then its level's, then its style's, so list nesting follows indentation as it does for DOCX.
 - A run takes its character properties from the character run of the formatted disk pages that covers it, over its character style and then its paragraph style.
 - A piece of the piece table that names a property group of the `Clx` applies that group over the character and paragraph properties of the text it holds, as fast saves record edits, and a paragraph takes it from the piece of its mark.
+- Each property group is reduced once, when the `Clx` is read, to the last of each property the reader uses, so a large group costs its size once however many runs and paragraphs it covers.
+- Where the text ranges of pieces overlap, a position takes the group of the latest piece starting at or before it.
 - A single-property modifier of a piece applies its one property the same way, with Word 97's index turned into its property code by the table in [MS-DOC], and Word 6's naming the code itself.
 - A character toggle that says same as style or opposite of style is taken against the style the run sits on, as Word applies it.
 - A character style applies over the paragraph style, so a toggle the character style turns to opposite of style switches off what the paragraph style turned on, as DOCX toggles do between styles.

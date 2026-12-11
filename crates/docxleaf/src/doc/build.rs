@@ -53,7 +53,7 @@ pub(super) struct Context<'d> {
     pub(super) bookmarks: &'d [(u32, String)],
     pub(super) paragraphs: &'d Paragraphs,
     pub(super) characters: &'d Characters<'d>,
-    pub(super) modifiers: &'d Modifiers<'d>,
+    pub(super) modifiers: &'d Modifiers,
     pub(super) styles: &'d Styles,
     pub(super) numbering: &'d Numbering,
     pub(super) sections: &'d Sections,

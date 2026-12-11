@@ -1,3 +1,8 @@
+use std::collections::HashMap;
+
+use super::characters::is_character_fact;
+use super::properties::Sprms;
+use super::properties::is_paragraph_fact;
 use super::u16_at;
 use super::u32_at;
 
@@ -31,14 +36,13 @@ const SINGLES: &[(u8, u16)] = &[
 ];
 
 #[derive(Default)]
-pub(super) struct Modifiers<'t> {
-    groups: Vec<&'t [u8]>,
-    singles: Vec<[u8; 3]>,
+pub(super) struct Modifiers {
+    groups: Vec<Vec<u8>>,
     ranges: Vec<(u32, u32, usize)>,
 }
 
-impl<'t> Modifiers<'t> {
-    pub(super) fn read(clx: &'t [u8]) -> Self {
+impl Modifiers {
+    pub(super) fn read(clx: &[u8]) -> Self {
         let mut groups = Vec::new();
         let mut at = 0;
         while clx.get(at) == Some(&PROPERTY_GROUP) {
@@ -50,7 +54,7 @@ impl<'t> Modifiers<'t> {
             let Some(group) = clx.get(at + 3..at + 3 + size) else {
                 return Self::default();
             };
-            groups.push(group);
+            groups.push(compact(group));
             at += 3 + size;
         }
         if clx.get(at) != Some(&PIECE_TABLE) {
@@ -62,9 +66,9 @@ impl<'t> Modifiers<'t> {
         else {
             return Self::default();
         };
+        let stored = groups.len();
         let count = pieces.len().saturating_sub(4) / (4 + PIECE);
         let mut ranges = Vec::new();
-        let mut singles = Vec::new();
         for index in 0..count {
             #[cfg(test)]
             super::worked(1);
@@ -79,7 +83,7 @@ impl<'t> Modifiers<'t> {
             };
             let group = if modifier & GROUPED != 0 {
                 let group = usize::from(modifier >> 1);
-                if groups.get(group).is_none_or(|group| group.is_empty()) {
+                if group >= stored || groups[group].is_empty() {
                     continue;
                 }
                 group
@@ -89,8 +93,8 @@ impl<'t> Modifiers<'t> {
                     continue;
                 };
                 let [first, second] = sprm.to_le_bytes();
-                singles.push([first, second, value]);
-                usize::MAX - (singles.len() - 1)
+                groups.push(vec![first, second, value]);
+                groups.len() - 1
             };
             let span = last.saturating_sub(first);
             let (start, end) = if fc & COMPRESSED != 0 {
@@ -103,11 +107,7 @@ impl<'t> Modifiers<'t> {
             ranges.push((start, end, group));
         }
         ranges.sort_unstable_by_key(|(start, _, _)| *start);
-        Self {
-            groups,
-            singles,
-            ranges,
-        }
+        Self { groups, ranges }
     }
 
     pub(super) fn at(&self, position: u32) -> Option<(usize, &[u8])> {
@@ -118,10 +118,28 @@ impl<'t> Modifiers<'t> {
         if position >= *end {
             return None;
         }
-        let sprms = match self.groups.get(*group) {
-            Some(group) => *group,
-            None => self.singles.get(usize::MAX - *group)?.as_slice(),
-        };
-        Some((*group, sprms))
+        Some((*group, self.groups.get(*group)?.as_slice()))
     }
+}
+
+fn compact(group: &[u8]) -> Vec<u8> {
+    let mut kept: Vec<(u16, &[u8])> = Vec::new();
+    let mut last: HashMap<u16, usize> = HashMap::new();
+    let mut from = 0;
+    for (code, operand) in Sprms::new(group) {
+        #[cfg(test)]
+        super::worked(1);
+        let to = (operand.as_ptr() as usize - group.as_ptr() as usize) + operand.len();
+        let sprm = group.get(from..to).unwrap_or_default();
+        from = to;
+        if is_paragraph_fact(code) || is_character_fact(code) {
+            last.insert(code, kept.len());
+            kept.push((code, sprm));
+        }
+    }
+    kept.iter()
+        .enumerate()
+        .filter(|(index, (code, _))| last.get(code) == Some(index))
+        .flat_map(|(_, (_, sprm))| sprm.iter().copied())
+        .collect()
 }
