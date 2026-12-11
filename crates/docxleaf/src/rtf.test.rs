@@ -153,6 +153,25 @@ fn heading_styles_and_outline_levels_make_headings() {
 }
 
 #[test]
+fn headings_past_level_six_read_as_level_six() {
+    let rtf = r"{\rtf1{\stylesheet{\ql Normal;}{\s7 heading 7;}{\s10 heading 10;}}
+\pard\s7 Seven\par\pard\outlinelevel8 Nine\par\pard\outlinelevel9 Body\par\pard\s10 Ten\par}";
+    let six = Role::Heading {
+        level: 6,
+        label: None,
+    };
+    assert_eq!(
+        read_text(rtf).blocks,
+        vec![
+            paragraph(six.clone(), vec![plain("Seven")]),
+            paragraph(six, vec![plain("Nine")]),
+            body(vec![plain("Body")]),
+            body(vec![plain("Ten")]),
+        ]
+    );
+}
+
+#[test]
 fn list_text_gives_the_marker() {
     let rtf = format!(
         r"{{\rtf1{FONTS}{{\listtext\pard\plain\f2 \'b7\tab}}\pard\ls1 Apple\par{{\listtext\pard\plain 1.\tab}}\pard\ls2\ilvl1 Pear\par{{\listtext (a)\tab}}\pard\ls3 Plum\par}}"

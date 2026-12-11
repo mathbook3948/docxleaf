@@ -22,6 +22,7 @@ use crate::xml::is_document_char;
 const MAX_WORD: usize = 32;
 const MAX_DIGITS: usize = 10;
 const MAX_HEADING: u8 = 6;
+const LAST_HEADING: u8 = 9;
 const MAX_LEVEL: u8 = 8;
 const BODY_OUTLINE: u8 = 9;
 const LEVELS_PER_TABLE: usize = 3;
@@ -773,12 +774,9 @@ impl Reader {
         let heading = name
             .strip_prefix("heading ")
             .and_then(|level| level.trim().parse::<u8>().ok())
-            .filter(|level| (1..=MAX_HEADING).contains(level))
-            .or_else(|| {
-                outline
-                    .map(|level| level + 1)
-                    .filter(|level| *level <= MAX_HEADING)
-            });
+            .filter(|level| (1..=LAST_HEADING).contains(level))
+            .or_else(|| outline.map(|level| level + 1))
+            .map(|level| level.min(MAX_HEADING));
         if let Some(level) = heading {
             return Role::Heading {
                 level,
