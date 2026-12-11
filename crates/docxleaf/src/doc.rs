@@ -138,7 +138,7 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, embed: bool) -> Result<Documen
             shapes: fib.pair(MAIN_SHAPES),
             anchored: 0,
         },
-        fib.pair(DRAWINGS),
+        &drawings,
     );
     let header_boxes = boxes::TextBoxes::read(
         &table,
@@ -151,7 +151,7 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, embed: bool) -> Result<Documen
             shapes: fib.pair(HEADER_SHAPES),
             anchored: fib.story_start(HEADER_STORY),
         },
-        fib.pair(DRAWINGS),
+        &drawings,
     );
     let mut main = build::story(
         &context,

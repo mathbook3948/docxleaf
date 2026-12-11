@@ -60,6 +60,7 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - Bookmarks become anchors where they start, and the shared anchor pass keeps only those a link points to and unwraps links to bookmarks that do not exist, as for DOCX.
 - A text box's text is its range of the text box story, and it shows after the paragraph that holds the anchor of its shape, as DOCX text boxes do.
 - A text box whose shape sits inside a group belongs to the group's top shape, found by walking the drawing's shape groups once, since only top shapes have anchors in the text.
+- The pictures and WordArt of the shapes inside a group show after the group's own where the group is first anchored, once however many anchors name the group.
 - Every text box of a group shows after the group's anchor, in the order of the text box story.
 - A text box whose shape has no anchor still shows, at the end of the document, so its text is never lost, while one whose anchor sits in hidden or deleted text stays hidden with it.
 - Each text box is built at most once however many anchors name its shape, in the main text and the headers alike.
@@ -79,10 +80,10 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - An equation object is read at most once, and its stream size is charged to a budget the size of the file, so a document that names many objects cannot read more than the file holds.
 - The compound file's directory is indexed once, so each object storage is found without walking the whole tree again.
 - An object that is not an equation, or that cannot be read, keeps the result Word saved for it.
-- Pictures inside shape groups and equations stored as OLE1 packages in `.doc` files are not read yet.
+- Equations stored as OLE1 packages in `.doc` files are not read yet, since their MTEF version 2 data has no published description, so they show the picture Word saved.
 
 ## Open
 
-- Reading pictures inside shape groups and OLE1 equation packages of `.doc` files.
+- Reading OLE1 equation packages of `.doc` files.
 
 [MS-DOC]: https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-doc/ccd7b486-7881-484c-a137-51170af7cc22

@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::collections::HashSet;
 
 use miniz_oxide::inflate::decompress_to_vec_zlib_with_limit;
 
@@ -17,6 +18,7 @@ const RECORD: usize = 8;
 const CONTAINER: u16 = 0x000F;
 const STORE: u16 = 0xF001;
 const SHAPE_CONTAINER: u16 = 0xF004;
+const GROUP: u16 = 0xF003;
 const ENTRY: u16 = 0xF007;
 const SHAPE_ID: u16 = 0xF00A;
 const PROPERTIES: u16 = 0xF00B;
@@ -51,6 +53,8 @@ pub(super) struct Shape {
 #[derive(Default)]
 pub(super) struct Drawings {
     shapes: HashMap<u32, Shape>,
+    tops: HashMap<u32, u32>,
+    members: HashMap<u32, Vec<u32>>,
     store: Vec<Option<Blip>>,
 }
 
@@ -75,6 +79,7 @@ pub(super) struct Picture {
 
 pub(super) struct Shown {
     inline: HashMap<u32, Option<(String, Option<Blip>)>>,
+    groups: HashSet<u32>,
     budget: usize,
 }
 
@@ -82,6 +87,7 @@ impl Shown {
     pub(super) fn new(budget: usize) -> Self {
         Self {
             inline: HashMap::new(),
+            groups: HashSet::new(),
             budget,
         }
     }
@@ -93,6 +99,10 @@ impl Shown {
             .or_insert_with(|| inline(data, offset).map(|(shape, blip)| (shape.alt, blip)))
             .clone()?;
         Some((self.alt(&found.0), found.1))
+    }
+
+    pub(super) fn first_group(&mut self, top: u32) -> bool {
+        self.groups.insert(top)
     }
 
     pub(super) fn alt(&mut self, alt: &str) -> String {
@@ -163,9 +173,18 @@ impl Drawings {
                 break;
             };
             collect_shapes(body, 0, &mut drawings.shapes);
+            outside(body, 0, &mut drawings);
             at += 1 + RECORD + body.len();
         }
         drawings
+    }
+
+    pub(super) fn top(&self, shape: u32) -> u32 {
+        self.tops.get(&shape).copied().unwrap_or(shape)
+    }
+
+    pub(super) fn members(&self, top: u32) -> &[u32] {
+        self.members.get(&top).map_or(&[], Vec::as_slice)
     }
 
     pub(super) fn shape(&self, id: u32) -> Option<&Shape> {
@@ -339,6 +358,53 @@ fn collect_shapes(bytes: &[u8], depth: usize, shapes: &mut HashMap<u32, Shape>) 
             }
         } else {
             collect_shapes(body, depth + 1, shapes);
+        }
+    }
+}
+
+fn outside(bytes: &[u8], depth: usize, drawings: &mut Drawings) {
+    if depth > MAX_NESTING {
+        return;
+    }
+    for (header, kind, _, body) in records(bytes) {
+        if header & CONTAINER != CONTAINER {
+            continue;
+        }
+        if kind == GROUP {
+            for (_, child, _, inner) in records(body) {
+                if child != GROUP && child != SHAPE_CONTAINER {
+                    continue;
+                }
+                let mut found = Vec::new();
+                inside(inner, depth + 1, &mut found);
+                let Some((top, rest)) = found.split_first() else {
+                    continue;
+                };
+                if drawings.tops.contains_key(top) {
+                    continue;
+                }
+                for shape in &found {
+                    drawings.tops.entry(*shape).or_insert(*top);
+                }
+                if !rest.is_empty() {
+                    drawings.members.insert(*top, rest.to_vec());
+                }
+            }
+        } else {
+            outside(body, depth + 1, drawings);
+        }
+    }
+}
+
+fn inside(bytes: &[u8], depth: usize, found: &mut Vec<u32>) {
+    if depth > MAX_NESTING {
+        return;
+    }
+    for (header, kind, _, body) in records(bytes) {
+        if kind == SHAPE_ID {
+            found.extend(u32_at(body, 0));
+        } else if header & CONTAINER == CONTAINER {
+            inside(body, depth + 1, found);
         }
     }
 }
