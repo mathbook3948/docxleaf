@@ -114,7 +114,9 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 ## Open
 
 - Reading OLE1 equation packages of `.doc` files.
-- Placing Word 6 and Word 95 text boxes at their drawn object anchors, and their pictures, comments, and their numbered paragraphs (autonumbered `ANLD` lists).
+- Placing Word 6 and Word 95 text boxes at their drawn object anchors, and Word 6 comments and numbered paragraphs (autonumbered `ANLD` lists).
 - Word 6 East Asian double-byte text stored as 8-bit text.
+- Word 6 and Word 95 pictures, which sit in the `WordDocument` stream at the `fcPic` of their run rather than in the `Data` stream.
+- Splitting main and header drawings by the location byte (`dgglbl`) of each drawing rather than by its shape table.
 
 [MS-DOC]: https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-doc/ccd7b486-7881-484c-a137-51170af7cc22
