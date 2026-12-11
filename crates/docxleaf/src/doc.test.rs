@@ -557,33 +557,48 @@ fn many_runs_stay_linear() {
 }
 
 fn with_notes(main: &str, footnotes: &[&str], endnotes: &[&str]) -> Vec<u8> {
-    with_stories(main, footnotes, endnotes, &[], &[], &[])
+    with_stories(&Stories {
+        main,
+        footnotes,
+        endnotes,
+        ..Stories::default()
+    })
 }
 
-fn with_stories(
-    main: &str,
-    footnotes: &[&str],
-    endnotes: &[&str],
-    comments: &[(u16, &str)],
-    headers: &[&str],
-    sections: &[(u32, &[u8])],
-) -> Vec<u8> {
-    let (word, table) = story_streams(main, footnotes, endnotes, comments, headers, sections);
+#[derive(Default)]
+struct Stories<'s> {
+    main: &'s str,
+    footnotes: &'s [&'s str],
+    endnotes: &'s [&'s str],
+    comments: &'s [(u16, &'s str)],
+    headers: &'s [&'s str],
+    boxes: &'s [&'s str],
+    sections: &'s [(u32, &'s [u8])],
+}
+
+fn with_stories(stories: &Stories<'_>) -> Vec<u8> {
+    let (word, table) = story_streams(stories);
     word_file(&word, &table)
 }
 
-fn story_streams(
-    main: &str,
-    footnotes: &[&str],
-    endnotes: &[&str],
-    comments: &[(u16, &str)],
-    headers: &[&str],
-    sections: &[(u32, &[u8])],
-) -> (Vec<u8>, Vec<u8>) {
+fn story_streams(stories: &Stories<'_>) -> (Vec<u8>, Vec<u8>) {
+    let Stories {
+        main,
+        footnotes,
+        endnotes,
+        comments,
+        headers,
+        boxes,
+        sections,
+    } = *stories;
     let comment_texts: Vec<&str> = comments.iter().map(|(_, text)| *text).collect();
     let mut header_texts: Vec<&str> = headers.to_vec();
     if !headers.is_empty() {
         header_texts.push("\r");
+    }
+    let mut box_texts: Vec<&str> = boxes.to_vec();
+    if !boxes.is_empty() {
+        box_texts.push("\r");
     }
     let mut paragraphs = vec![body(main)];
     paragraphs.extend(
@@ -592,6 +607,7 @@ fn story_streams(
             .chain(&header_texts)
             .chain(&comment_texts)
             .chain(endnotes)
+            .chain(&box_texts)
             .map(|text| body(text)),
     );
     paragraphs.push(body("\r"));
@@ -602,6 +618,7 @@ fn story_streams(
         (3, length(main)),
         (4, total(footnotes)),
         (5, total(&header_texts)),
+        (9, total(&box_texts)),
         (7, total(&comment_texts)),
         (8, total(endnotes)),
     ];
@@ -761,14 +778,12 @@ fn note_ranges_that_go_back_build_no_text_twice() {
 
 #[test]
 fn comments_show_beside_their_text_with_their_authors() {
-    let file = with_stories(
-        "One\u{5} two\u{2} three\u{5}\r",
-        &["\u{2} Note\r"],
-        &[],
-        &[(1, "\u{5} Second\r"), (7, "\u{5}Unknown\r")],
-        &[],
-        &[],
-    );
+    let file = with_stories(&Stories {
+        main: "One\u{5} two\u{2} three\u{5}\r",
+        footnotes: &["\u{2} Note\r"],
+        comments: &[(1, "\u{5} Second\r"), (7, "\u{5}Unknown\r")],
+        ..Stories::default()
+    });
     assert_eq!(
         crate::to_markdown(&file).unwrap(),
         "One[^c1] two[^1] three[^c2]\n\n[^1]: Note\n[^c1]: **Bo**: Second\n[^c2]: Unknown\n"
@@ -779,7 +794,11 @@ fn comments_show_beside_their_text_with_their_authors() {
 fn one_long_author_is_not_repeated_past_the_file() {
     let main = "x\u{5}".repeat(2000) + "\r";
     let comments = vec![(2, "\u{5}c\r"); 2000];
-    let file = with_stories(&main, &[], &[], &comments, &[], &[]);
+    let file = with_stories(&Stories {
+        main: &main,
+        comments: &comments,
+        ..Stories::default()
+    });
     let text = crate::to_markdown(&file).unwrap();
     assert!(
         text.len() <= 2 * file.len(),
@@ -791,7 +810,11 @@ fn one_long_author_is_not_repeated_past_the_file() {
 
 #[test]
 fn control_characters_in_an_author_are_dropped() {
-    let file = with_stories("One\u{5}\r", &[], &[], &[(3, "\u{5} Text\r")], &[], &[]);
+    let file = with_stories(&Stories {
+        main: "One\u{5}\r",
+        comments: &[(3, "\u{5} Text\r")],
+        ..Stories::default()
+    });
     assert_eq!(
         crate::to_markdown(&file).unwrap(),
         "One[^c1]\n\n[^c1]: **Bo**: Text\n"
@@ -810,7 +833,12 @@ fn headers_and_footers_show_on_their_pages() {
         "",
     ]);
     let title_page: &[u8] = &[0x0A, 0x30, 1];
-    let file = with_stories("One\u{c}Two\r", &[], &[], &[], &headers, &[(8, title_page)]);
+    let file = with_stories(&Stories {
+        main: "One\u{c}Two\r",
+        headers: &headers,
+        sections: &[(8, title_page)],
+        ..Stories::default()
+    });
     assert_eq!(
         crate::to_markdown(&file).unwrap(),
         "<!-- page 1 -->\n\n<!-- header -->\n\nFirst\n\n<!-- /header -->\n\nOne\n\n\
@@ -826,7 +854,12 @@ fn overlapping_header_stories_are_built_once() {
     headers.extend(["", header.as_str()]);
     let sections: Vec<(u32, &[u8])> = (1..=1000).map(|end| (end, &[][..])).collect();
     let main = "x".repeat(999) + "\r";
-    let (mut word, mut table) = story_streams(&main, &[], &[], &[], &headers, &sections);
+    let (mut word, mut table) = story_streams(&Stories {
+        main: &main,
+        headers: &headers,
+        sections: &sections,
+        ..Stories::default()
+    });
     let end = u32::try_from(header.len()).unwrap();
     let mut plc: Vec<u8> = Vec::new();
     for index in 0..6 + 6 * 1000 + 2 {
@@ -922,4 +955,182 @@ fn nested_link_fields_stay_linear() {
         "\u{15}".repeat(3)
     ))]);
     assert_eq!(text, "[x](https://e.com/)\n");
+}
+
+fn record(version: u16, kind: u16, body: &[u8]) -> Vec<u8> {
+    let mut bytes = version.to_le_bytes().to_vec();
+    bytes.extend_from_slice(&kind.to_le_bytes());
+    bytes.extend_from_slice(&u32::try_from(body.len()).unwrap().to_le_bytes());
+    bytes.extend_from_slice(body);
+    bytes
+}
+
+fn shape(id: u32) -> Vec<u8> {
+    let mut fsp = id.to_le_bytes().to_vec();
+    fsp.extend_from_slice(&[0; 4]);
+    record(0x0F, 0xF004, &record(0x02, 0xF00A, &fsp))
+}
+
+fn with_text_boxes(
+    main: &str,
+    boxes: &[(u32, &str)],
+    anchors: &[(u32, u32)],
+    groups: &[&[u32]],
+) -> Vec<u8> {
+    let texts: Vec<&str> = boxes.iter().map(|(_, text)| *text).collect();
+    let (mut word, mut table) = story_streams(&Stories {
+        main,
+        boxes: &texts,
+        ..Stories::default()
+    });
+    let mut plc = Vec::new();
+    let mut cp = 0u32;
+    for text in &texts {
+        plc.extend_from_slice(&cp.to_le_bytes());
+        cp += u32::try_from(text.encode_utf16().count()).unwrap();
+    }
+    plc.extend_from_slice(&cp.to_le_bytes());
+    plc.extend_from_slice(&(cp + 1).to_le_bytes());
+    for (lid, _) in boxes {
+        let mut entry = [0u8; 22];
+        entry[14..18].copy_from_slice(&lid.to_le_bytes());
+        plc.extend_from_slice(&entry);
+    }
+    let mut last = [0u8; 22];
+    last[8] = 1;
+    plc.extend_from_slice(&last);
+    point_at(&mut word, &mut table, 112, &plc);
+    let mut spa = Vec::new();
+    for (cp, _) in anchors {
+        spa.extend_from_slice(&cp.to_le_bytes());
+    }
+    spa.extend_from_slice(&u32::MAX.to_le_bytes());
+    for (_, id) in anchors {
+        let mut entry = [0u8; 26];
+        entry[..4].copy_from_slice(&id.to_le_bytes());
+        spa.extend_from_slice(&entry);
+    }
+    point_at(&mut word, &mut table, 80, &spa);
+    let mut children = shape(1024);
+    for group in groups {
+        let members: Vec<u8> = group.iter().flat_map(|id| shape(*id)).collect();
+        children.extend(record(0x0F, 0xF003, &members));
+    }
+    let mut drawings = record(0x0F, 0xF000, &[]);
+    drawings.push(0);
+    drawings.extend(record(0x0F, 0xF002, &record(0x0F, 0xF003, &children)));
+    point_at(&mut word, &mut table, 100, &drawings);
+    word_file(&word, &table)
+}
+
+#[test]
+fn text_boxes_follow_the_paragraph_of_their_shape() {
+    let file = with_text_boxes(
+        "Before\u{8}after\r\u{8}Grouped\rLast\r",
+        &[
+            (2001, "In a group\r"),
+            (1025, "Boxed\r"),
+            (9999, "Unanchored\r"),
+        ],
+        &[(6, 1025), (13, 2000), (14, 1025)],
+        &[&[2000, 2001]],
+    );
+    assert_eq!(
+        crate::to_markdown(&file).unwrap(),
+        "Beforeafter\n\nBoxed\n\nGrouped\n\nIn a group\n\nLast\n\nUnanchored\n"
+    );
+}
+
+#[test]
+fn many_shape_anchors_stay_linear() {
+    let work_for = |count: usize| -> usize {
+        let main = "\u{8}".repeat(count) + "\r";
+        let anchors: Vec<(u32, u32)> = (0..count)
+            .map(|index| (u32::try_from(index).unwrap(), 1025))
+            .collect();
+        let groups: Vec<u32> = (0..u32::try_from(count).unwrap())
+            .map(|id| 3000 + id)
+            .collect();
+        let file = with_text_boxes(&main, &[(1025, "Box\r")], &anchors, &[&groups]);
+        let before = work();
+        let document = read(&file, &Limits::default()).unwrap();
+        let _ = crate::markdown::render(&document);
+        work() - before
+    };
+    let small = work_for(500);
+    let large = work_for(2000);
+    assert!(large <= 5 * small + 1000, "{small} {large}");
+}
+
+#[test]
+fn text_box_ranges_that_go_back_share_no_text() {
+    let count = 400u32;
+    let long = "long words ".repeat(400) + "\r";
+    let mut boxes: Vec<(u32, &str)> = (0..count).map(|index| (1025 + index, "b\r")).collect();
+    boxes[0].1 = &long;
+    let anchors: Vec<(u32, u32)> = (0..count).map(|index| (index, 1025 + index)).collect();
+    let main = "\u{8}".repeat(400) + "\r";
+    let mut file = with_text_boxes(&main, &boxes, &anchors, &[]);
+    let length = |text: &str| u32::try_from(text.encode_utf16().count()).unwrap();
+    let mut starts = vec![0u32];
+    for (_, text) in &boxes {
+        starts.push(starts.last().unwrap() + length(text));
+    }
+    starts.push(starts.last().unwrap() + 1);
+    let total = starts[boxes.len()];
+    let honest: Vec<u8> = starts.iter().flat_map(|cp| cp.to_le_bytes()).collect();
+    let hostile: Vec<u8> = (0..starts.len())
+        .map(|index| if index % 2 == 0 { 0 } else { total })
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    let at = file
+        .windows(honest.len())
+        .position(|window| window == honest.as_slice())
+        .unwrap();
+    file[at..at + honest.len()].copy_from_slice(&hostile);
+    let output = crate::to_markdown(&file).unwrap().len();
+    assert!(output <= 2 * file.len(), "{output} {}", file.len());
+}
+
+#[test]
+fn every_text_box_of_a_group_follows_its_anchor() {
+    let file = with_text_boxes(
+        "Before\u{8}after\rLast\r",
+        &[(2001, "First box\r"), (2002, "Second box\r")],
+        &[(6, 2000)],
+        &[&[2000, 2001, 2002]],
+    );
+    assert_eq!(
+        crate::to_markdown(&file).unwrap(),
+        "Beforeafter\n\nFirst box\n\nSecond box\n\nLast\n"
+    );
+}
+
+#[test]
+fn a_text_box_anchored_in_hidden_text_stays_hidden() {
+    let file = with_text_boxes(
+        "A\u{13} SET x \u{8}\u{14}\u{15}b\rLast\r",
+        &[(1025, "Secret box\r")],
+        &[(8, 1025)],
+        &[],
+    );
+    assert_eq!(crate::to_markdown(&file).unwrap(), "Ab\n\nLast\n");
+}
+
+#[test]
+fn many_anchors_to_a_group_of_many_boxes_stay_linear() {
+    let count = |boxes: u32| -> usize {
+        let main = format!("{}\r", "\u{8}".repeat(boxes as usize));
+        let boxes_of: Vec<(u32, &str)> = (0..boxes).map(|index| (3000 + index, "b\r")).collect();
+        let anchors: Vec<(u32, u32)> = (0..boxes).map(|index| (index, 2000)).collect();
+        let mut group = vec![2000u32];
+        group.extend((0..boxes).map(|index| 3000 + index));
+        let file = with_text_boxes(&main, &boxes_of, &anchors, &[&group]);
+        let before = work();
+        crate::to_markdown(&file).unwrap();
+        work() - before
+    };
+    let small = count(500);
+    let large = count(2000);
+    assert!(large <= 5 * small, "{small} {large}");
 }

@@ -10,6 +10,7 @@ use crate::model::Note;
 use references::Reference;
 
 mod bookmarks;
+mod boxes;
 mod build;
 mod characters;
 mod lists;
@@ -32,6 +33,10 @@ const HEADER_STORY: usize = 2;
 const COMMENT_STORY: usize = 4;
 const HEADER_STORIES: usize = 22;
 const BOOKMARK_NAMES: usize = 42;
+const MAIN_SHAPES: usize = 80;
+const DRAWINGS: usize = 100;
+const TEXT_BOX_TEXTS: usize = 112;
+const TEXT_BOX_STORY: usize = 6;
 const BOOKMARK_STARTS: usize = 44;
 const DOCUMENT_PROPERTIES: usize = 62;
 const FACING_PAGES: u8 = 0x01;
@@ -104,14 +109,30 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits) -> Result<Document, Error> {
         sections: &sections,
         deepest: (limits.max_depth / LEVELS_PER_TABLE).max(1),
     };
-    let main = build::story(&context, (0, fib.lengths[0]), Some(&references));
+    let boxes = boxes::TextBoxes::read(
+        &table,
+        fib.pair(TEXT_BOX_TEXTS),
+        (fib.story_start(TEXT_BOX_STORY), fib.lengths[TEXT_BOX_STORY]),
+        fib.pair(MAIN_SHAPES),
+        fib.pair(DRAWINGS),
+    );
+    let mut main = build::story(
+        &context,
+        (0, fib.lengths[0]),
+        Some(&references),
+        Some(&boxes),
+    );
+    for range in boxes.untaken() {
+        let mut blocks = build::story(&context, range, None, None).blocks;
+        main.blocks.append(&mut blocks);
+    }
     let mut notes = Vec::new();
     let mut comments = Vec::new();
     let mut author_budget = table.len();
     for reference in main.references {
         let blocks = references
             .text(reference)
-            .map(|range| build::story(&context, range, None).blocks)
+            .map(|range| build::story(&context, range, None, None).blocks)
             .unwrap_or_default();
         match reference {
             Reference::Note(kind, _) => notes.push(Note { kind, blocks }),
@@ -132,7 +153,7 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits) -> Result<Document, Error> {
         fib.pair(HEADER_STORIES),
         (fib.story_start(HEADER_STORY), fib.lengths[HEADER_STORY]),
         sections.count(),
-        |range| build::story(&context, range, None).blocks,
+        |range| build::story(&context, range, None, None).blocks,
     );
     let even_and_odd_headers = slice(&table, fib.pair(DOCUMENT_PROPERTIES))
         .and_then(<[u8]>::first)

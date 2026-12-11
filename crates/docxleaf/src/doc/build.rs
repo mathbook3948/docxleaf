@@ -17,6 +17,7 @@ use crate::model::TextStyle;
 use crate::numbering::Counters;
 use crate::numbering::Numbering;
 
+use super::boxes::TextBoxes;
 use super::characters::Characters;
 use super::characters::Look;
 use super::properties::Facts;
@@ -51,6 +52,7 @@ pub(super) fn story(
     context: &Context<'_>,
     (start, end): (u32, u32),
     references: Option<&References>,
+    boxes: Option<&TextBoxes>,
 ) -> Story {
     let text = context.text;
     let first = text.cps.partition_point(|cp| *cp < start);
@@ -71,12 +73,15 @@ pub(super) fn story(
         hidden: 0,
         runs: 0,
         links: 0,
+        floating: Vec::new(),
         references: Vec::new(),
         notes: 0,
         comments: 0,
     };
     let references = references.map_or(&[][..], References::at);
     let mut next_reference = 0;
+    let anchors = boxes.map_or(&[][..], TextBoxes::anchors);
+    let mut next_anchor = 0;
     let bookmarks = context.bookmarks;
     let mut next_bookmark = bookmarks.partition_point(|(at, _)| *at < start);
     let closed = closed_fields(&text.characters[first..last]);
@@ -95,6 +100,20 @@ pub(super) fn story(
                 builder.inline(Inline::Anchor(name.clone()));
             }
             next_bookmark += 1;
+        }
+        while let Some((at, shape)) = anchors.get(next_anchor)
+            && at <= cp
+        {
+            if at == cp {
+                let ranges = boxes.map(|boxes| boxes.take(*shape)).unwrap_or_default();
+                if builder.hidden == 0 && builder.look_at(*position).shown() {
+                    for range in ranges {
+                        let mut blocks = story(context, range, None, None).blocks;
+                        builder.floating.append(&mut blocks);
+                    }
+                }
+            }
+            next_anchor += 1;
         }
         while references
             .get(next_reference)
@@ -238,6 +257,7 @@ struct Builder<'c, 'd> {
     hidden: usize,
     runs: usize,
     links: usize,
+    floating: Vec<Block>,
     references: Vec<Reference>,
     notes: usize,
     comments: usize,
@@ -461,6 +481,10 @@ impl Builder<'_, '_> {
     }
 
     fn ended(&mut self, role: &Role, shown: bool) {
+        for block in mem::take(&mut self.floating) {
+            self.nest
+                .place(block, self.table_depth, &mut self.blocks, &[]);
+        }
         if shown {
             self.lists.end(role);
         } else {
