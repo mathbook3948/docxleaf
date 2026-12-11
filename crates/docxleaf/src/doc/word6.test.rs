@@ -286,3 +286,42 @@ fn word_6_reading_stays_linear() {
     let large = work_for(800, b"abcd\x07", runs);
     assert!(large <= 5 * small + 1000, "{small} {large}");
 }
+
+fn complex(word: &mut Vec<u8>, groups: &[&[u8]], modifier: u16) {
+    let start = u32::from_le_bytes(word[0x18..0x1C].try_into().unwrap());
+    let end = u32::from_le_bytes(word[0x1C..0x20].try_into().unwrap());
+    let mut clx = Vec::new();
+    for group in groups {
+        clx.push(1);
+        clx.extend_from_slice(&u16::try_from(group.len()).unwrap().to_le_bytes());
+        clx.extend_from_slice(group);
+    }
+    clx.push(2);
+    clx.extend_from_slice(&16u32.to_le_bytes());
+    clx.extend_from_slice(&0u32.to_le_bytes());
+    clx.extend_from_slice(&(end - start).to_le_bytes());
+    clx.extend_from_slice(&[0, 0]);
+    clx.extend_from_slice(&start.to_le_bytes());
+    clx.extend_from_slice(&modifier.to_le_bytes());
+    let at = u32::try_from(word.len()).unwrap();
+    word[0x58 + 33 * 8..0x58 + 33 * 8 + 4].copy_from_slice(&at.to_le_bytes());
+    word[0x58 + 33 * 8 + 4..0x58 + 33 * 8 + 8]
+        .copy_from_slice(&u32::try_from(clx.len()).unwrap().to_le_bytes());
+    word[0x0A] |= 0x04;
+    word.extend(clx);
+}
+
+#[test]
+fn word_6_piece_modifiers_apply() {
+    let styles = styles();
+    let paragraphs = [paragraph(b"Piece\r")];
+    let source = file(&paragraphs, &styles, &[("Arial", 0)]);
+    let mut word = word_6_stream(&source);
+    complex(&mut word, &[], u16::from_le_bytes([86 << 1, 1]));
+    let text = crate::to_markdown(&compound_streams(&[("WordDocument", &word)])).unwrap();
+    assert_eq!(text, "*Piece*\n");
+    let mut word = word_6_stream(&source);
+    complex(&mut word, &[&[85, 1, 86, 1]], 1);
+    let text = crate::to_markdown(&compound_streams(&[("WordDocument", &word)])).unwrap();
+    assert_eq!(text, "***Piece***\n");
+}

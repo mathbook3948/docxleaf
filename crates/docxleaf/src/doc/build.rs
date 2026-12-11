@@ -25,6 +25,7 @@ use super::boxes::TextBoxes;
 use super::characters::Characters;
 use super::characters::Look;
 use super::fields::FieldKinds;
+use super::modifiers::Modifiers;
 use super::objects::Objects;
 use super::pictures::Drawings;
 use super::pictures::Shown;
@@ -52,6 +53,7 @@ pub(super) struct Context<'d> {
     pub(super) bookmarks: &'d [(u32, String)],
     pub(super) paragraphs: &'d Paragraphs,
     pub(super) characters: &'d Characters<'d>,
+    pub(super) modifiers: &'d Modifiers,
     pub(super) styles: &'d Styles,
     pub(super) numbering: &'d Numbering,
     pub(super) sections: &'d Sections,
@@ -236,7 +238,7 @@ fn closed_fields(characters: &[char]) -> Fields {
     Fields { begins, separators }
 }
 
-type LookKey = (Option<usize>, u16, bool);
+type LookKey = (Option<usize>, Option<usize>, u16, bool);
 
 struct Field {
     shown: bool,
@@ -459,13 +461,11 @@ impl Builder<'_, '_> {
 
     fn look_at(&mut self, position: u32) -> Look {
         let run = self.context.characters.index_at(position);
-        let facts = self
-            .context
-            .paragraphs
-            .at(position)
-            .map_or_else(Facts::default, |paragraph| paragraph.facts);
+        let modifier = self.context.modifiers.at(position);
+        let facts = self.facts_at(position);
         let key = (
             run,
+            modifier.map(|(group, _)| group),
             facts.style,
             self.heading(&facts).is_some() || self.context.styles.role(facts.style).title,
         );
@@ -477,12 +477,25 @@ impl Builder<'_, '_> {
         let styles = self.context.styles;
         let look = self.context.characters.look(
             run,
+            modifier.map_or(&[][..], |(_, sprms)| sprms),
             styles.look(facts.style),
             &|character| styles.change(character),
-            key.2,
+            key.3,
         );
         self.look = Some((key, look));
         look
+    }
+
+    fn facts_at(&self, position: u32) -> Facts {
+        let mut facts = self
+            .context
+            .paragraphs
+            .at(position)
+            .map_or_else(Facts::default, |paragraph| paragraph.facts);
+        if let Some((_, sprms)) = self.context.modifiers.at(position) {
+            facts.apply(sprms, None);
+        }
+        facts
     }
 
     fn symbol(&self, font: u16, code: u16) -> Option<char> {
@@ -522,8 +535,7 @@ impl Builder<'_, '_> {
         let last = mem::take(&mut self.inlines);
         let mut segments = mem::take(&mut self.segments);
         segments.push(last);
-        let run = self.context.paragraphs.at(position);
-        let facts = run.map_or_else(Facts::default, |run| run.facts);
+        let facts = self.facts_at(position);
         let level = if facts.in_table || facts.depth > 0 {
             usize::try_from(facts.depth)
                 .unwrap_or(usize::MAX)
@@ -566,7 +578,11 @@ impl Builder<'_, '_> {
         let shown = self.place(role.clone(), inlines, level);
         self.ended(&role, shown);
         if row_end {
-            let shape = run.and_then(|run| run.shape.as_ref());
+            let shape = self
+                .context
+                .paragraphs
+                .at(position)
+                .and_then(|run| run.shape.as_ref());
             self.nest.end_row(level, &mut self.blocks, &[], shape);
         } else if cell_end {
             self.nest.end_cell(level, &mut self.blocks, &[]);

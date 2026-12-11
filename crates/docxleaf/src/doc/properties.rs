@@ -58,6 +58,24 @@ pub(super) struct Facts {
     pub(super) indent: Option<i32>,
 }
 
+pub(super) fn is_paragraph_fact(code: u16) -> bool {
+    matches!(
+        code,
+        IN_TABLE
+            | PAGE_BREAK_BEFORE
+            | STYLE
+            | LIST
+            | LIST_LEVEL
+            | LEFT_INDENT
+            | LOGICAL_LEFT_INDENT
+            | ROW_END
+            | INNER_CELL
+            | INNER_ROW_END
+            | TABLE_DEPTH
+            | OUTLINE
+    )
+}
+
 impl Facts {
     pub(super) fn apply(&mut self, sprms: &[u8], mut shape: Option<&mut RowShape>) {
         for (code, operand) in Sprms::new(sprms) {
