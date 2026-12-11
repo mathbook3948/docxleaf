@@ -289,10 +289,10 @@ fn page_and_section_breaks_start_pages() {
 fn old_encrypted_and_damaged_files_are_refused() {
     let (word, table) = word_streams(&[body("x\r")], &styles(), &[]);
     let mut old = word.clone();
-    old[2..4].copy_from_slice(&0x0068u16.to_le_bytes());
+    old[2..4].copy_from_slice(&0x0021u16.to_le_bytes());
     let error = crate::to_markdown(&word_file(&old, &table)).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::CompoundFile);
-    assert!(error.to_string().contains("Word 95"), "{error}");
+    assert!(error.to_string().contains("older than Word 6"), "{error}");
     let mut locked = word.clone();
     locked[0x0A..0x0C].copy_from_slice(&0x0300u16.to_le_bytes());
     let error = crate::to_markdown(&word_file(&locked, &table)).unwrap_err();

@@ -118,13 +118,13 @@ End.
 - **Pages:** a marker where the file records a new page, with that page's header and footer and its `PAGE` and `NUMPAGES` numbers filled in.
 - **Everything else:** equations as LaTeX, text boxes, SmartArt as a list, charts as a table of their data, images by their alt text and path, ruby (furigana), and `Symbol` and `Wingdings` characters as Unicode.
 - **Tracked changes** read as if accepted, and hidden text is left out.
-- **Older `.doc` files** from Word 97 to 2003 read through the same functions. For now that covers their text, headings, lists, tables, character formatting, footnotes, endnotes, comments, headers and footers, links and bookmarks, text boxes, pictures, equations as LaTeX, page and section breaks, and field results.
+- **Older `.doc` files** from Word 97 to 2003 read through the same functions, and so do Word 6 and Word 95 files. For now that covers their text, headings, lists, tables, character formatting, footnotes, endnotes, comments, headers and footers, links and bookmarks, text boxes, pictures, equations as LaTeX, page and section breaks, and field results.
 
 Colors, fonts, sizes, and layout are left out on purpose, and so are the image files unless you ask for them with `Options::embed_images(true)`. Each picture is then written once at the end as a `data:` URI that every use refers to, as `![alt][image-1]`. That is meant for language models and your own renderer: GitHub's preview does not show data URIs. The full list of what is read and how is in [docs/architecture/reading.md](https://github.com/mathbook3948/docxleaf/blob/main/docs/architecture/reading.md).
 
 ## Untrusted files
 
-A DOCX file is untrusted input. docxleaf never panics on one, and its time and output grow linearly with the file, even for files built to blow up. `Limits` caps how much it decompresses, how much memory the parsed XML holds, and how deep that XML nests. Pass your own limits through `Options` to `to_markdown_with`. A failure is an `Error` whose `ErrorKind` says what went wrong, such as a password-protected file or a `.doc` from Word 95 or earlier. The `upload` example shows both, and its `--embed-images` flag turns on `Options::embed_images`:
+A DOCX file is untrusted input. docxleaf never panics on one, and its time and output grow linearly with the file, even for files built to blow up. `Limits` caps how much it decompresses, how much memory the parsed XML holds, and how deep that XML nests. Pass your own limits through `Options` to `to_markdown_with`. A failure is an `Error` whose `ErrorKind` says what went wrong, such as a password-protected file or a `.doc` older than Word 6. The `upload` example shows both, and its `--embed-images` flag turns on `Options::embed_images`:
 
 ```sh
 cargo run --example upload -- report.docx

@@ -679,3 +679,191 @@ fn bin_table(pages: &[(u32, u32, usize)]) -> Vec<u8> {
 fn papx_size(papx: &[u8]) -> usize {
     2 * (papx.len() / 2 + 1) + 2
 }
+
+pub(crate) struct Word6<'s> {
+    pub(crate) paragraphs: &'s [Word6Paragraph<'s>],
+    pub(crate) styles: &'s [WordStyle<'s>],
+    pub(crate) fonts: &'s [(&'s str, u8)],
+    pub(crate) sections: &'s [(u32, &'s [u8])],
+    pub(crate) language: u16,
+    pub(crate) macintosh: bool,
+    pub(crate) wide: bool,
+}
+
+pub(crate) struct Word6Paragraph<'s> {
+    pub(crate) text: &'s [u8],
+    pub(crate) style: u16,
+    pub(crate) sprms: &'s [u8],
+    pub(crate) runs: &'s [(usize, &'s [u8])],
+}
+
+pub(crate) fn word_6(file: &Word6<'_>) -> Vec<u8> {
+    compound_streams(&[("WordDocument", &word_6_stream(file))])
+}
+
+pub(crate) fn word_6_stream(file: &Word6<'_>) -> Vec<u8> {
+    const TEXT_AT: usize = 0x300;
+    const PAGE: usize = 512;
+    let index = |value: usize| u32::try_from(value).unwrap();
+    let put16 = |bytes: &mut Vec<u8>, at: usize, value: u16| {
+        bytes[at..at + 2].copy_from_slice(&value.to_le_bytes());
+    };
+    let put32 = |bytes: &mut Vec<u8>, at: usize, value: u32| {
+        bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    };
+    let width = if file.wide { 2 } else { 1 };
+    let mut word = vec![0u8; TEXT_AT];
+    put16(&mut word, 0, 0xA5DC);
+    put16(&mut word, 2, 101);
+    put16(&mut word, 6, file.language);
+    put16(&mut word, 0x0A, if file.wide { 0x1000 } else { 0 });
+    word[0x12] = u8::from(file.macintosh);
+    let mut paragraphs = Vec::new();
+    let mut looks = Vec::new();
+    for paragraph in file.paragraphs {
+        let start = word.len();
+        word.extend_from_slice(paragraph.text);
+        let mut papx = paragraph.style.to_le_bytes().to_vec();
+        papx.extend_from_slice(paragraph.sprms);
+        papx.resize(papx.len().next_multiple_of(2), 0);
+        paragraphs.push((index(start), index(word.len()), papx));
+        let mut edges = vec![(0, &[][..])];
+        edges.extend_from_slice(paragraph.runs);
+        for (at, (from, sprms)) in edges.iter().enumerate() {
+            let to = edges
+                .get(at + 1)
+                .map_or((word.len() - start) / width, |next| next.0);
+            if from < &to {
+                looks.push((
+                    index(start + from * width),
+                    index(start + to * width),
+                    sprms.to_vec(),
+                ));
+            }
+        }
+    }
+    let end = word.len();
+    put32(&mut word, 0x18, index(TEXT_AT));
+    put32(&mut word, 0x1C, index(end));
+    put32(&mut word, 0x34, index((end - TEXT_AT) / width));
+    let pack = |word: &mut Vec<u8>, runs: &[(u32, u32, Vec<u8>)], paragraphs: bool| {
+        let entry = if paragraphs { 7 } else { 1 };
+        let mut bins: Vec<(u32, u32, usize)> = Vec::new();
+        let mut remaining = runs;
+        while !remaining.is_empty() {
+            word.resize(word.len().next_multiple_of(PAGE), 0);
+            let page = word.len() / PAGE;
+            let mut fkp = vec![0u8; PAGE];
+            let mut count = 0;
+            let mut used = 0;
+            while count < remaining.len() {
+                let size = (remaining[count].2.len() + 2) & !1;
+                if 4 * (count + 2) + entry * (count + 1) + used + size + 1 > PAGE {
+                    break;
+                }
+                used += size;
+                count += 1;
+            }
+            assert!(count > 0, "a run's properties do not fit one page");
+            let mut offset = PAGE - 1;
+            for (slot, (start, end, bytes)) in remaining[..count].iter().enumerate() {
+                put32(&mut fkp, slot * 4, *start);
+                put32(&mut fkp, (slot + 1) * 4, *end);
+                if bytes.is_empty() {
+                    continue;
+                }
+                offset = (offset - bytes.len() - 1) & !1;
+                fkp[offset] = u8::try_from(if paragraphs {
+                    bytes.len() / 2
+                } else {
+                    bytes.len()
+                })
+                .unwrap();
+                fkp[offset + 1..offset + 1 + bytes.len()].copy_from_slice(bytes);
+                fkp[(count + 1) * 4 + slot * entry] = u8::try_from(offset / 2).unwrap();
+            }
+            fkp[PAGE - 1] = u8::try_from(count).unwrap();
+            bins.push((remaining[0].0, remaining[count - 1].1, page));
+            word.extend(fkp);
+            remaining = &remaining[count..];
+        }
+        let mut plc = Vec::new();
+        for (start, _, _) in &bins {
+            plc.extend_from_slice(&start.to_le_bytes());
+        }
+        if let Some((_, end, _)) = bins.last() {
+            plc.extend_from_slice(&end.to_le_bytes());
+        }
+        for (_, _, page) in &bins {
+            plc.extend_from_slice(&u16::try_from(*page).unwrap().to_le_bytes());
+        }
+        plc
+    };
+    let paragraph_bins = pack(&mut word, &paragraphs, true);
+    let character_bins = pack(&mut word, &looks, false);
+    let mut sheet = vec![0u8; 16];
+    put16(&mut sheet, 0, 14);
+    put16(&mut sheet, 2, u16::try_from(file.styles.len()).unwrap());
+    put16(&mut sheet, 4, 8);
+    for style in file.styles {
+        let mut std = vec![0u8; 8];
+        put16(&mut std, 0, style.built_in);
+        put16(&mut std, 2, 1 | (style.base << 4));
+        put16(&mut std, 4, 2);
+        std.push(u8::try_from(style.name.len()).unwrap());
+        std.extend_from_slice(style.name.as_bytes());
+        std.push(0);
+        std.resize(std.len().next_multiple_of(2), 0);
+        let mut upx = 0u16.to_le_bytes().to_vec();
+        upx.extend_from_slice(style.sprms);
+        std.extend_from_slice(&u16::try_from(upx.len()).unwrap().to_le_bytes());
+        std.extend(upx);
+        std.resize(std.len().next_multiple_of(2), 0);
+        std.extend_from_slice(&u16::try_from(style.character.len()).unwrap().to_le_bytes());
+        std.extend_from_slice(style.character);
+        sheet.extend_from_slice(&u16::try_from(std.len()).unwrap().to_le_bytes());
+        sheet.extend(std);
+    }
+    let mut fonts = vec![0u8, 0];
+    for (name, charset) in file.fonts {
+        let mut entry = vec![0, 0, 0, *charset, 0];
+        entry.extend_from_slice(name.as_bytes());
+        entry.push(0);
+        fonts.push(u8::try_from(entry.len()).unwrap());
+        fonts.extend(entry);
+    }
+    let total = u16::try_from(fonts.len()).unwrap();
+    put16(&mut fonts, 0, total);
+    let mut sepx_at = Vec::new();
+    for (_, sprms) in file.sections {
+        word.resize(word.len().next_multiple_of(2), 0);
+        sepx_at.push(index(word.len()));
+        word.extend_from_slice(&u16::try_from(sprms.len()).unwrap().to_le_bytes());
+        word.extend_from_slice(sprms);
+    }
+    let mut sections = Vec::new();
+    if !file.sections.is_empty() {
+        sections.extend_from_slice(&0u32.to_le_bytes());
+        for (end, _) in file.sections {
+            sections.extend_from_slice(&end.to_le_bytes());
+        }
+        for sepx in &sepx_at {
+            sections.extend_from_slice(&[0, 0]);
+            sections.extend_from_slice(&sepx.to_le_bytes());
+            sections.extend_from_slice(&[0; 6]);
+        }
+    }
+    for (pair, data) in [
+        (1, sheet),
+        (6, sections),
+        (12, character_bins),
+        (13, paragraph_bins),
+        (15, fonts),
+    ] {
+        let at = index(word.len());
+        put32(&mut word, 0x58 + pair * 8, at);
+        put32(&mut word, 0x58 + pair * 8 + 4, index(data.len()));
+        word.extend(data);
+    }
+    word
+}
