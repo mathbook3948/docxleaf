@@ -196,7 +196,7 @@ fn inline(data: &[u8], offset: u32) -> Option<(Shape, Option<Blip>)> {
     Some((shape.unwrap_or_default(), blip))
 }
 
-pub(super) fn picture(blip: Blip, streams: [&[u8]; 3], limit: usize) -> Option<Picture> {
+pub(super) fn picture(blip: Blip, streams: [&[u8]; 3], budget: &mut usize) -> Option<Picture> {
     let [word, table, data] = streams;
     let stream = match blip.stream {
         Stream::Word => word,
@@ -217,26 +217,38 @@ pub(super) fn picture(blip: Blip, streams: [&[u8]; 3], limit: usize) -> Option<P
         0xF029 => ("image/tiff", false),
         _ => return None,
     };
-    let size = record.len();
-    if size > limit {
+    if record.len() > *budget {
         return None;
     }
-    let bytes = if metafile {
+    let (bytes, charged) = if metafile {
         let header = body.get(uids..uids + METAFILE_HEADER)?;
         let raw = body.get(uids + METAFILE_HEADER..)?;
         if header.get(32) == Some(&DEFLATE) {
-            decompress_to_vec_zlib_with_limit(raw, limit).ok()?
+            let claimed = usize::try_from(u32_at(header, 0)?).ok()?;
+            if claimed > *budget {
+                return None;
+            }
+            *budget -= claimed;
+            #[cfg(test)]
+            super::worked(claimed);
+            let mut bytes = decompress_to_vec_zlib_with_limit(raw, claimed).ok()?;
+            *budget += claimed - bytes.len();
+            bytes.shrink_to_fit();
+            (bytes, true)
         } else {
-            raw.to_vec()
+            (raw.to_vec(), false)
         }
     } else {
         let raw = body.get(uids + 1..)?;
         if kind == 0xF01F {
-            bitmap_file(raw)?
+            (bitmap_file(raw)?, false)
         } else {
-            raw.to_vec()
+            (raw.to_vec(), false)
         }
     };
+    if !charged {
+        *budget = budget.saturating_sub(bytes.len());
+    }
     Some(Picture { bytes, mime })
 }
 
@@ -416,8 +428,7 @@ fn visit(
                 }
                 let index = *known.entry(key).or_insert_with_key(|key| {
                     let blip = Blip::from_key(key)?;
-                    let found = picture(blip, embedding.streams, embedding.budget)?;
-                    embedding.budget = embedding.budget.saturating_sub(found.bytes.len());
+                    let found = picture(blip, embedding.streams, &mut embedding.budget)?;
                     pictures.push(model::Picture {
                         source: PictureSource::Bytes(found.bytes),
                         mime: found.mime,

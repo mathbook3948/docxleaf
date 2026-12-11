@@ -1254,3 +1254,43 @@ fn many_anchors_to_a_group_of_many_boxes_stay_linear() {
     let large = count(2000);
     assert!(large <= 5 * small, "{small} {large}");
 }
+
+fn metafile_bomb(zeros: usize, claimed: u32) -> Vec<u8> {
+    let raw = miniz_oxide::deflate::compress_to_vec_zlib(&vec![0u8; zeros], 10);
+    let mut body = vec![0u8; 16 + 34];
+    body[16..20].copy_from_slice(&claimed.to_le_bytes());
+    body.extend(raw);
+    let blip = record(0x3D40, 0xF01A, &body);
+    let mut picture = vec![0u8; 0x44];
+    picture[4..6].copy_from_slice(&0x44u16.to_le_bytes());
+    picture.extend(blip_entry(&blip));
+    let length = u32::try_from(picture.len()).unwrap();
+    picture[..4].copy_from_slice(&length.to_le_bytes());
+    picture
+}
+
+#[test]
+fn pictures_inflate_no_more_than_the_byte_limit_in_all() {
+    let bomb = metafile_bomb(8 << 20, 1 << 20);
+    let limit: u64 = 6 << 20;
+    let mut data = Vec::new();
+    let mut runs = Vec::new();
+    let mut text = String::new();
+    for index in 0..16 {
+        runs.push((index, picture_run(u32::try_from(data.len()).unwrap())));
+        data.extend_from_slice(&bomb);
+        text.push('\u{1}');
+    }
+    text.push('\r');
+    let runs: Vec<(usize, &[u8])> = runs.iter().map(|(at, run)| (*at, run.as_slice())).collect();
+    let file = with_pictures(&[formatted(&text, 0, &runs)], &data, None);
+    let limits = Limits {
+        max_total_bytes: limit,
+        ..Limits::default()
+    };
+    let options = crate::Options::default().embed_images(true).limits(limits);
+    let before = work();
+    let _ = crate::to_markdown_with(&file, &options);
+    let inflated = u64::try_from(work() - before).unwrap();
+    assert!(inflated <= limit, "{inflated}");
+}

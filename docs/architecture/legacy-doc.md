@@ -68,6 +68,7 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - A picture shows as an image with the description its shape gives as alternative text, and with no target unless `embed_images` is on, since a `.doc` file has no part names to point at.
 - With `embed_images`, PNG, JPEG, TIFF, and bitmap pictures embed as they are stored, bitmaps with a file header added, and EMF and WMF pictures embed after inflating, each picture once however often it shows.
 - Embedded pictures share what is left of `max_total_bytes` after the streams, and a picture that does not fit shows with no target.
+- A compressed metafile is charged the size its header claims before it inflates, inflates no further than that, and keeps the charge when inflating fails, so pictures together never inflate more than `max_total_bytes`.
 - A picture character of an embedded object is skipped, since its run names an object storage rather than a picture.
 - Alternative text shows only while the text shown so far fits in the bytes of the table and `Data` streams, so one picture named many times cannot multiply the output.
 - Header text boxes, header pictures, pictures inside shape groups, and embedded objects such as equations of `.doc` files are not read yet.
