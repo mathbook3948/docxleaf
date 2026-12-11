@@ -16,7 +16,7 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - The main text comes from the piece table, with compressed pieces read in Windows-1252 and the rest in UTF-16 with surrogate pairs joined.
 - The main text never holds more characters than the `WordDocument` stream has bytes, so pieces that repeat the same bytes cannot multiply the output.
 - A paragraph takes its properties from the paragraph run of the formatted disk pages that covers its paragraph mark, and each page is read once however many entries name it.
-- A paragraph is a heading when its own outline level or its style chain says so, by a built-in heading style, a style named `heading N`, or a style's outline level, and levels past 6 read as body text.
+- A paragraph is a heading when its own outline level or its style chain says so, by a built-in heading style, a style named `heading N`, or a style's outline level, and levels past 6 read as 6, as in a DOCX file.
 - A style chain is followed at most 64 steps, so a chain that loops ends.
 - A paragraph with page break before, set on it or on its style chain, starts a page.
 - Other fields show only their results, and field instructions and fields without a result are left out, counting open fields so nesting costs nothing per character.
@@ -39,7 +39,8 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - A symbol character names its font and character code in its run, and reads through the same `Symbol` and `Wingdings` tables as a DOCX `w:sym`, or as the code itself outside the private use area, so the placeholder Word stores in the text never shows.
 - Bold, italic, single and double strike, underline, highlight, superscript, subscript, all caps, and small caps map to the same text style as in DOCX, and all caps is shown as upper case.
 - Hidden text and text marked deleted by a tracked change are left out, so a document reads with its changes accepted.
-- A heading or title drops the bold, italic, and strike of its paragraph style, as it does in a DOCX file, while direct formatting still shows.
+- A heading or title drops the bold, italic, strike, underline, and highlight of its paragraph style, as it does in a DOCX file, while character styles and direct formatting still show.
+- A toggle that a character style or direct formatting sets relative to the style, such as Word's `0x81`, is resolved against the paragraph style before that style's emphasis is dropped, so an explicit "not bold" in a bold heading style stays plain.
 - The character style of each style is worked out once for the whole sheet, and each run's look is worked out once however many characters it covers.
 - The text of every story, from the main text through the header text boxes, is read once from the piece table, and each story is built from its own range of character positions.
 - A footnote or endnote reference shows where its reference position falls in the main text, and the note's text is the range of the note story that the note's entry gives.

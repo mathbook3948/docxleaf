@@ -140,6 +140,17 @@ impl Change {
         change
     }
 
+    fn own_emphasis(self, look: Look) -> Look {
+        Look {
+            bold: self.bold != Toggle::Keep && look.bold,
+            italic: self.italic != Toggle::Keep && look.italic,
+            strike: self.strike != Toggle::Keep && look.strike,
+            underline: self.underline.is_some() && look.underline,
+            highlight: self.highlight.is_some() && look.highlight,
+            ..look
+        }
+    }
+
     pub(super) fn then(self, later: Self) -> Self {
         Self {
             bold: self.bold.then(later.bold),
@@ -180,15 +191,6 @@ impl Change {
 }
 
 impl Look {
-    pub(super) fn without_emphasis(self) -> Self {
-        Self {
-            bold: false,
-            italic: false,
-            strike: false,
-            ..self
-        }
-    }
-
     pub(super) fn shown(&self) -> bool {
         !self.hidden && !self.deleted
     }
@@ -282,6 +284,7 @@ impl<'w> Characters<'w> {
         index: Option<usize>,
         paragraph: Look,
         styles: &impl Fn(u16) -> Change,
+        role_shows_emphasis: bool,
     ) -> Look {
         let sprms = index
             .and_then(|index| self.runs.get(index))
@@ -290,7 +293,15 @@ impl<'w> Characters<'w> {
             .filter(|(code, _)| *code == STYLE)
             .filter_map(|(_, operand)| u16_at(operand, 0))
             .last();
-        let style = character.map_or(paragraph, |character| styles(character).over(paragraph));
-        Change::read(sprms).over(style)
+        let change = character
+            .map(styles)
+            .unwrap_or_default()
+            .then(Change::read(sprms));
+        let look = change.over(paragraph);
+        if role_shows_emphasis {
+            change.own_emphasis(look)
+        } else {
+            look
+        }
     }
 }
