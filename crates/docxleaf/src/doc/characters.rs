@@ -306,7 +306,7 @@ impl<'w> Characters<'w> {
         modifier: &[u8],
         paragraph: Look,
         styles: &impl Fn(u16) -> Change,
-        role_shows_emphasis: bool,
+        drops_style_emphasis: bool,
     ) -> Look {
         let sprms = index
             .and_then(|index| self.runs.get(index))
@@ -322,7 +322,7 @@ impl<'w> Characters<'w> {
             symbol: direct.symbol,
             ..change.over(paragraph)
         };
-        if role_shows_emphasis {
+        if drops_style_emphasis {
             change.own_emphasis(look)
         } else {
             look
