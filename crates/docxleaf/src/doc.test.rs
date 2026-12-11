@@ -522,6 +522,14 @@ fn a_style_applied_after_a_tracked_change_clears_the_old_list() {
     assert_eq!(crate::to_markdown(&file).unwrap(), "1. One\n\nPlain now\n");
 }
 
+#[test]
+fn a_style_applied_after_a_tracked_change_keeps_the_table() {
+    let mut cell = IN_TABLE.to_vec();
+    cell.extend_from_slice(&[0x64, 0x26, 1, 0x00, 0x46, 0, 0]);
+    let text = markdown(&[styled("a\u{7}", 0, &cell), styled("\u{7}", 0, &ROW_END)]);
+    assert_eq!(text, "| a |\n| --- |\n");
+}
+
 const BOLD: [u8; 3] = [0x35, 0x08, 1];
 
 fn formatted<'s>(text: &'s str, style: u16, runs: &'s [(usize, &'s [u8])]) -> WordParagraph<'s> {
