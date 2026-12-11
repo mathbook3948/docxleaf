@@ -118,7 +118,7 @@ End.
 - **Pages:** a marker where the file records a new page, with that page's header and footer and its `PAGE` and `NUMPAGES` numbers filled in.
 - **Everything else:** equations as LaTeX, text boxes, SmartArt as a list, charts as a table of their data, images by their alt text and path, ruby (furigana), and `Symbol` and `Wingdings` characters as Unicode.
 - **Tracked changes** read as if accepted, and hidden text is left out.
-- **Older `.doc` files** from Word 97 to 2003 read through the same functions. For now that covers their text, headings, lists, tables, character formatting, page and section breaks, and field results, and not yet their notes, headers, links, or text boxes.
+- **Older `.doc` files** from Word 97 to 2003 read through the same functions. For now that covers their text, headings, lists, tables, character formatting, footnotes and endnotes, page and section breaks, and field results, and not yet their comments, headers, links, or text boxes.
 
 Colors, fonts, sizes, and layout are left out on purpose, and so are the image files unless you ask for them with `Options::embed_images(true)`. Each picture is then written once at the end as a `data:` URI that every use refers to, as `![alt][image-1]`. That is meant for language models and your own renderer: GitHub's preview does not show data URIs. The full list of what is read and how is in [docs/architecture/reading.md](https://github.com/mathbook3948/docxleaf/blob/main/docs/architecture/reading.md).
 

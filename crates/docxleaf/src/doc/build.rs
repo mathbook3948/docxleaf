@@ -6,10 +6,10 @@ use crate::lists::OpenList;
 use crate::lists::default_indent;
 use crate::model::Block;
 use crate::model::Inline;
+use crate::model::NoteKind;
 use crate::model::Paragraph;
 use crate::model::Parity;
 use crate::model::Role;
-use crate::model::Section;
 use crate::model::SectionStart;
 use crate::model::TextStyle;
 use crate::numbering::Counters;
@@ -17,6 +17,7 @@ use crate::numbering::Numbering;
 
 use super::characters::Characters;
 use super::characters::Look;
+use super::notes::Notes;
 use super::properties::Facts;
 use super::properties::Paragraphs;
 use super::properties::Styles;
@@ -27,25 +28,35 @@ const MAX_HEADING: u8 = 6;
 const MAX_LIST_LEVEL: u8 = 8;
 const LAST_LIST: u16 = 0x07FE;
 
-pub(super) fn blocks(
-    text: &Text,
-    paragraphs: &Paragraphs,
-    characters: &Characters<'_>,
-    styles: &Styles,
-    numbering: &Numbering,
-    sections: &Sections,
-    deepest: usize,
-) -> (Vec<Block>, Vec<Section>) {
+pub(super) struct Context<'d> {
+    pub(super) text: &'d Text,
+    pub(super) paragraphs: &'d Paragraphs,
+    pub(super) characters: &'d Characters<'d>,
+    pub(super) styles: &'d Styles,
+    pub(super) numbering: &'d Numbering,
+    pub(super) sections: &'d Sections,
+    pub(super) deepest: usize,
+}
+
+pub(super) struct Story {
+    pub(super) blocks: Vec<Block>,
+    pub(super) notes: Vec<(NoteKind, usize)>,
+}
+
+pub(super) fn story(
+    context: &Context<'_>,
+    (start, end): (u32, u32),
+    notes: Option<&Notes>,
+) -> Story {
+    let text = context.text;
+    let first = text.cps.partition_point(|cp| *cp < start);
+    let last = text.cps.partition_point(|cp| *cp < end).max(first);
     let mut builder = Builder {
-        paragraphs,
-        characters,
+        context,
         look: None,
-        styles,
-        numbering,
         counters: Counters::default(),
         lists: Lists::default(),
         table_depth: 0,
-        deepest,
         blocks: Vec::new(),
         nest: Nest::default(),
         segments: Vec::new(),
@@ -54,17 +65,38 @@ pub(super) fn blocks(
         text_style: TextStyle::default(),
         fields: Vec::new(),
         hidden: 0,
+        notes: Vec::new(),
     };
-    let closed = closed_fields(&text.characters);
+    let references = notes.map_or(&[][..], Notes::references);
+    let mut next_reference = 0;
+    let closed = closed_fields(&text.characters[first..last]);
     let (mut begins, mut separators) = (0usize, 0usize);
-    let characters = text.characters.iter().zip(&text.positions).zip(&text.cps);
+    let characters = text.characters[first..last]
+        .iter()
+        .zip(&text.positions[first..last])
+        .zip(&text.cps[first..last]);
     for ((character, position), cp) in characters {
         #[cfg(test)]
         super::worked(1);
+        while references
+            .get(next_reference)
+            .is_some_and(|(at, _, _)| at < cp)
+        {
+            next_reference += 1;
+        }
+        if let Some((_, kind, index)) = references.get(next_reference).filter(|(at, _, _)| at == cp)
+        {
+            next_reference += 1;
+            if builder.hidden == 0 && builder.look_at(*position).shown() {
+                builder.inline(Inline::NoteRef(builder.notes.len()));
+                builder.notes.push((*kind, *index));
+            }
+            continue;
+        }
         match *character {
             '\r' => builder.end_paragraph(*position, false),
             '\u{7}' => builder.end_paragraph(*position, true),
-            '\u{c}' => match sections.ending_at(cp.saturating_add(1)) {
+            '\u{c}' => match context.sections.ending_at(cp.saturating_add(1)) {
                 Some(next) => {
                     builder.end_paragraph(*position, false);
                     builder.end_section(next);
@@ -102,7 +134,10 @@ pub(super) fn blocks(
         builder.end_paragraph(u32::MAX, false);
     }
     builder.nest.reach(0, &mut builder.blocks, &[]);
-    (builder.blocks, sections.model())
+    Story {
+        blocks: builder.blocks,
+        notes: builder.notes,
+    }
 }
 
 struct Fields {
@@ -138,16 +173,12 @@ fn closed_fields(characters: &[char]) -> Fields {
 
 type LookKey = (Option<usize>, u16, bool);
 
-struct Builder<'d> {
-    paragraphs: &'d Paragraphs,
-    characters: &'d Characters<'d>,
+struct Builder<'c, 'd> {
+    context: &'c Context<'d>,
     look: Option<(LookKey, Look)>,
-    styles: &'d Styles,
-    numbering: &'d Numbering,
     counters: Counters,
     lists: Lists,
     table_depth: usize,
-    deepest: usize,
     blocks: Vec<Block>,
     nest: Nest,
     segments: Vec<Vec<Inline>>,
@@ -156,9 +187,10 @@ struct Builder<'d> {
     text_style: TextStyle,
     fields: Vec<bool>,
     hidden: usize,
+    notes: Vec<(NoteKind, usize)>,
 }
 
-impl Builder<'_> {
+impl Builder<'_, '_> {
     fn flush_text(&mut self) {
         if !self.text.is_empty() {
             self.inlines.push(Inline::Text {
@@ -196,22 +228,23 @@ impl Builder<'_> {
     }
 
     fn look_at(&mut self, position: u32) -> Look {
-        let run = self.characters.index_at(position);
+        let run = self.context.characters.index_at(position);
         let facts = self
+            .context
             .paragraphs
             .at(position)
             .map_or_else(Facts::default, |paragraph| paragraph.facts);
         let key = (
             run,
             facts.style,
-            self.heading(&facts).is_some() || self.styles.role(facts.style).title,
+            self.heading(&facts).is_some() || self.context.styles.role(facts.style).title,
         );
         if let Some((cached, look)) = self.look
             && cached == key
         {
             return look;
         }
-        let styles = self.styles;
+        let styles = self.context.styles;
         let paragraph = styles.look(facts.style);
         let paragraph = if key.2 {
             paragraph.without_emphasis()
@@ -219,6 +252,7 @@ impl Builder<'_> {
             paragraph
         };
         let look = self
+            .context
             .characters
             .look(run, paragraph, &|character| styles.change(character));
         self.look = Some((key, look));
@@ -229,7 +263,7 @@ impl Builder<'_> {
         facts
             .outline
             .map(|level| level + 1)
-            .or(self.styles.role(facts.style).heading)
+            .or(self.context.styles.role(facts.style).heading)
             .filter(|level| *level <= MAX_HEADING)
     }
 
@@ -249,12 +283,12 @@ impl Builder<'_> {
         let last = mem::take(&mut self.inlines);
         let mut segments = mem::take(&mut self.segments);
         segments.push(last);
-        let run = self.paragraphs.at(position);
+        let run = self.context.paragraphs.at(position);
         let facts = run.map_or_else(Facts::default, |run| run.facts);
         let level = if facts.in_table || facts.depth > 0 {
             usize::try_from(facts.depth)
                 .unwrap_or(usize::MAX)
-                .clamp(1, self.deepest)
+                .clamp(1, self.context.deepest)
         } else {
             0
         };
@@ -265,7 +299,7 @@ impl Builder<'_> {
         let role = self.role(&facts);
         let page_break = facts
             .page_break
-            .unwrap_or(self.styles.role(facts.style).page_break);
+            .unwrap_or(self.context.styles.role(facts.style).page_break);
         if level == 0 {
             if page_break {
                 self.nest.place(Block::PageBreak, 0, &mut self.blocks, &[]);
@@ -337,7 +371,7 @@ impl Builder<'_> {
     }
 
     fn role(&mut self, facts: &Facts) -> Role {
-        let style = self.styles.role(facts.style);
+        let style = self.context.styles.role(facts.style);
         let heading = self
             .heading(facts)
             .map(|level| Role::Heading { level, label: None });
@@ -350,17 +384,22 @@ impl Builder<'_> {
             .filter(|_| level <= MAX_LIST_LEVEL)
             .map(|list| list.to_string())
             .and_then(|list| {
-                let marker = self.counters.next(self.numbering, &list, level)?;
+                let marker = self.counters.next(self.context.numbering, &list, level)?;
                 Some((list, marker))
             });
         let own_indent = facts.indent.map(i64::from);
         let style_indent = style.indent.map(i64::from);
         let numbered = marker.map(|(list, marker)| {
             let indent = own_indent
-                .or_else(|| self.numbering.indent(&list, level))
+                .or_else(|| self.context.numbering.indent(&list, level))
                 .or(style_indent)
                 .unwrap_or_else(|| default_indent(level));
-            let list = self.numbering.list_of(&list).unwrap_or(&list).to_string();
+            let list = self
+                .context
+                .numbering
+                .list_of(&list)
+                .unwrap_or(&list)
+                .to_string();
             (
                 marker,
                 OpenList {

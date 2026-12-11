@@ -547,3 +547,131 @@ fn many_runs_stay_linear() {
     let large = runs(2000);
     assert!(large <= 5 * small + 1000, "{small} {large}");
 }
+
+fn with_notes(main: &str, footnotes: &[&str], endnotes: &[&str]) -> Vec<u8> {
+    let mut paragraphs = vec![body(main)];
+    paragraphs.extend(footnotes.iter().chain(endnotes).map(|text| body(text)));
+    paragraphs.push(body("\r"));
+    let (mut word, mut table) = word_streams(&paragraphs, &styles(), &[]);
+    let length = |text: &str| u32::try_from(text.encode_utf16().count()).unwrap();
+    let total = |texts: &[&str]| texts.iter().map(|text| length(text)).sum::<u32>();
+    let lengths = [
+        (3, length(main)),
+        (4, total(footnotes)),
+        (8, total(endnotes)),
+    ];
+    for (index, value) in lengths {
+        word[64 + index * 4..68 + index * 4].copy_from_slice(&value.to_le_bytes());
+    }
+    let mut point = |slot: usize, data: Vec<u8>| {
+        let at = u32::try_from(table.len()).unwrap();
+        let size = u32::try_from(data.len()).unwrap();
+        word[154 + slot * 4..158 + slot * 4].copy_from_slice(&at.to_le_bytes());
+        word[158 + slot * 4..162 + slot * 4].copy_from_slice(&size.to_le_bytes());
+        table.extend(data);
+    };
+    let marks: Vec<u32> = main
+        .encode_utf16()
+        .enumerate()
+        .filter(|(_, unit)| *unit == 2)
+        .map(|(cp, _)| u32::try_from(cp).unwrap())
+        .collect();
+    let (foot_marks, end_marks) = marks.split_at(footnotes.len());
+    for ((references, texts), (marks, notes)) in [(4, 6), (92, 94)]
+        .into_iter()
+        .zip([(foot_marks, footnotes), (end_marks, endnotes)])
+    {
+        if notes.is_empty() {
+            continue;
+        }
+        let mut plc = Vec::new();
+        for mark in marks {
+            plc.extend_from_slice(&mark.to_le_bytes());
+        }
+        plc.extend_from_slice(&length(main).to_le_bytes());
+        plc.extend(std::iter::repeat_n([1, 0], marks.len()).flatten());
+        point(references, plc);
+        let mut starts = vec![0u32];
+        for note in notes {
+            starts.push(starts.last().unwrap() + length(note));
+        }
+        starts.push(starts.last().unwrap() + 1);
+        point(
+            texts,
+            starts.iter().flat_map(|cp| cp.to_le_bytes()).collect(),
+        );
+    }
+    word_file(&word, &table)
+}
+
+#[test]
+fn notes_follow_their_references() {
+    let file = with_notes(
+        "Text\u{2} more\u{2}.\r",
+        &["\u{2} Foot note\r"],
+        &["\u{2} End note\r"],
+    );
+    assert_eq!(
+        crate::to_markdown(&file).unwrap(),
+        "Text[^1] more[^2].\n\n[^1]: Foot note\n[^2]: End note\n"
+    );
+}
+
+#[test]
+fn a_hidden_reference_leaves_its_note_out() {
+    let file = with_notes(
+        "A\u{13}\u{2}\u{14}B\u{15}\u{2}\r",
+        &["\u{2} First\r", "\u{2} Second\r"],
+        &[],
+    );
+    assert_eq!(
+        crate::to_markdown(&file).unwrap(),
+        "AB[^1]\n\n[^1]: Second\n"
+    );
+}
+
+#[test]
+fn many_notes_stay_linear() {
+    let work_for = |count: usize| -> usize {
+        let main = "x\u{2}".repeat(count) + "\r";
+        let notes = vec!["\u{2} n\r"; count];
+        let file = with_notes(&main, &notes, &[]);
+        let before = work();
+        let document = read(&file, &Limits::default()).unwrap();
+        assert_eq!(document.notes.len(), count);
+        let _ = crate::markdown::render(&document);
+        work() - before
+    };
+    let small = work_for(200);
+    let large = work_for(800);
+    assert!(large <= 5 * small + 1000, "{small} {large}");
+}
+
+#[test]
+fn note_ranges_that_go_back_build_no_text_twice() {
+    let count = 400;
+    let main = "x\u{2}".repeat(count) + "\r";
+    let long = format!("\u{2} {}\r", "long words ".repeat(count));
+    let mut notes = vec!["\u{2} n\r"; count];
+    notes[0] = &long;
+    let mut file = with_notes(&main, &notes, &[]);
+    let length = |text: &str| u32::try_from(text.encode_utf16().count()).unwrap();
+    let mut starts = vec![0u32];
+    for note in &notes {
+        starts.push(starts.last().unwrap() + length(note));
+    }
+    starts.push(starts.last().unwrap() + 1);
+    let total = starts[count];
+    let honest: Vec<u8> = starts.iter().flat_map(|cp| cp.to_le_bytes()).collect();
+    let hostile: Vec<u8> = (0..starts.len())
+        .map(|index| if index % 2 == 0 { 0 } else { total })
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    let at = file
+        .windows(honest.len())
+        .position(|window| window == honest.as_slice())
+        .unwrap();
+    file[at..at + honest.len()].copy_from_slice(&hostile);
+    let output = crate::to_markdown(&file).unwrap().len();
+    assert!(output <= 2 * file.len(), "{output} {}", file.len());
+}
