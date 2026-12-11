@@ -17,6 +17,7 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - Word 6 text is 8-bit and is read in the code page of its run's font, taken from the run, then its character style, then its paragraph style.
 - A font's character set picks the code page, such as Windows-1251 for Cyrillic, and the default set falls back to the document language, or to Mac Roman for a file saved on a Macintosh.
 - A Word 6 symbol font's characters go through the same symbol tables as Word 97's symbol characters.
+- Word 6 headers and footers keep only the stories that exist, flagged in each section's properties, so the rewrite spreads them over the six Word 97 slots of each section by those flags, with empty slots for the rest.
 - A Word 6 file flagged as holding 16-bit text, as East Asian versions saved, keeps its text as UTF-16.
 - Word 6 property codes are one byte, and the ones the reader uses are translated to their Word 97 codes: style, page break before, indent, table and row marks, the table definition with its merges, character style, bold, italic, strike, caps, small caps, hidden, underline, superscript and subscript, deleted, special and object characters, symbol characters, and section break kind and title page, and the others are dropped.
 - A file that cannot be read whole, such as one whose piece table runs outside its streams, fails with `CompoundFile` as damaged rather than showing part of its text.
@@ -100,7 +101,7 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 ## Open
 
 - Reading OLE1 equation packages of `.doc` files.
-- Word 6 and Word 95 headers and footers, text boxes, pictures, comments, and their numbered paragraphs (autonumbered `ANLD` lists).
+- Word 6 and Word 95 text boxes, pictures, comments, and their numbered paragraphs (autonumbered `ANLD` lists).
 - Character properties stored on pieces of the piece table (`Prc`), in both Word 6 and Word 97 files.
 - Word 6 East Asian double-byte text stored as 8-bit text.
 

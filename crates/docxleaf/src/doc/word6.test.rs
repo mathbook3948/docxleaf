@@ -48,6 +48,7 @@ fn file<'s>(
         styles,
         fonts,
         sections: &[],
+        header: &[],
         language: 0x0409,
         macintosh: false,
         wide: false,
@@ -192,6 +193,30 @@ fn word_6_sections_keep_their_breaks() {
     let text = markdown(&sections);
     assert!(text.contains("two"), "{text}");
     assert!(text.contains("<!-- page 2 -->"), "{text}");
+}
+
+#[test]
+fn word_6_headers_follow_the_flags_of_their_section() {
+    let styles = styles();
+    let paragraphs = [paragraph(b"body\r")];
+    let mut headed = file(&paragraphs, &styles, &[("Arial", 0)]);
+    headed.header = b"Odd header";
+    let odd_header: &[u8] = &[153, 0x02];
+    let ends = [(5, odd_header)];
+    headed.sections = &ends;
+    let text = markdown(&headed);
+    assert_eq!(
+        text,
+        "<!-- header -->\n\nOdd header\n\n<!-- /header -->\n\nbody\n"
+    );
+    let footer: &[u8] = &[153, 0x08];
+    let ends = [(5, footer)];
+    headed.sections = &ends;
+    let text = markdown(&headed);
+    assert_eq!(
+        text,
+        "body\n\n<!-- footer -->\n\nOdd header\n\n<!-- /footer -->\n"
+    );
 }
 
 #[test]
