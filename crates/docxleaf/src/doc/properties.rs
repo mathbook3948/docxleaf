@@ -352,6 +352,10 @@ impl<'b> Sprms<'b> {
     pub(super) fn new(bytes: &'b [u8]) -> Self {
         Self { bytes, at: 0 }
     }
+
+    pub(super) fn position(&self) -> usize {
+        self.at
+    }
 }
 
 impl<'b> Iterator for Sprms<'b> {
