@@ -22,6 +22,7 @@ use crate::numbering::Numbering;
 use super::boxes::TextBoxes;
 use super::characters::Characters;
 use super::characters::Look;
+use super::fields::FieldKinds;
 use super::objects::Objects;
 use super::pictures::Drawings;
 use super::pictures::Shown;
@@ -44,6 +45,7 @@ pub(super) struct Context<'d> {
     pub(super) drawings: &'d Drawings,
     pub(super) shown: &'d RefCell<Shown>,
     pub(super) objects: &'d Objects<'d>,
+    pub(super) fields: &'d FieldKinds,
     pub(super) bookmarks: &'d [(u32, String)],
     pub(super) paragraphs: &'d Paragraphs,
     pub(super) characters: &'d Characters<'d>,
@@ -152,7 +154,10 @@ pub(super) fn story(
             },
             '\u{13}' => {
                 if closed.begins.get(begins).copied().unwrap_or(false) {
-                    builder.fields.push(Field::default());
+                    builder.fields.push(Field {
+                        kind: context.fields.kind_at(*cp),
+                        ..Field::default()
+                    });
                     builder.hidden += 1;
                 }
                 begins += 1;
@@ -232,6 +237,7 @@ type LookKey = (Option<usize>, u16, bool);
 
 struct Field {
     shown: bool,
+    kind: Option<&'static str>,
     instruction: Option<String>,
     link: Option<OpenLink>,
 }
@@ -246,6 +252,7 @@ impl Default for Field {
     fn default() -> Self {
         Self {
             shown: false,
+            kind: None,
             instruction: Some(String::new()),
             link: None,
         }
@@ -308,9 +315,12 @@ impl Builder<'_, '_> {
     }
 
     fn decide(&mut self, field: &mut Field) -> bool {
-        let Some(instruction) = field.instruction.take() else {
+        let Some(mut instruction) = field.instruction.take() else {
             return false;
         };
+        if let Some(kind) = field.kind {
+            instruction = named(&instruction, kind);
+        }
         if let Some(page) = page_field(&instruction) {
             if self.hidden == 1 {
                 self.inline(page);
@@ -674,4 +684,12 @@ fn list_index(value: u16) -> Option<u16> {
         value
     };
     (1..=LAST_LIST).contains(&index).then_some(index)
+}
+
+fn named(instruction: &str, kind: &str) -> String {
+    let trimmed = instruction.trim_start();
+    let rest = trimmed
+        .find(char::is_whitespace)
+        .map_or("", |end| &trimmed[end..]);
+    format!("{kind}{rest}")
 }

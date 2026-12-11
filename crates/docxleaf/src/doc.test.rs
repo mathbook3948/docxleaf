@@ -1502,6 +1502,25 @@ fn pictures_inside_a_group_show_once_where_the_group_is_anchored() {
 }
 
 #[test]
+fn localized_field_names_read_by_their_field_type() {
+    let main = "\u{13} LIEN \"https://e.com/\" \u{14}site\u{15} and \u{13} LIEN \"https://f.com/\" \u{14}plain\u{15}\r";
+    let (mut word, mut table) = story_streams(&Stories {
+        main,
+        ..Stories::default()
+    });
+    let units: Vec<u16> = main.encode_utf16().collect();
+    let first = units.iter().position(|unit| *unit == 0x13).unwrap();
+    let mut plc = u32::try_from(first).unwrap().to_le_bytes().to_vec();
+    plc.extend_from_slice(&u32::try_from(units.len()).unwrap().to_le_bytes());
+    plc.extend_from_slice(&[0x13, 0x58]);
+    point_at(&mut word, &mut table, 32, &plc);
+    assert_eq!(
+        crate::to_markdown(&word_file(&word, &table)).unwrap(),
+        "[site](https://e.com/) and plain\n"
+    );
+}
+
+#[test]
 fn every_text_box_of_a_group_follows_its_anchor() {
     let file = with_text_boxes(
         "Before\u{8}after\rLast\r",
