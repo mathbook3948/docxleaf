@@ -448,6 +448,30 @@ fn control_characters_in_a_label_are_dropped() {
     assert_eq!(crate::to_markdown(&file).unwrap(), "1. One\n");
 }
 
+#[test]
+fn a_style_applied_after_a_tracked_change_clears_the_old_list() {
+    let levels = [WordLevel {
+        format: 0,
+        start: 1,
+        text: "\u{0}.",
+        indent: 720,
+    }];
+    let lists = [WordList {
+        id: 7,
+        levels: &levels,
+        starts: &[],
+    }];
+    let tracked = [
+        0x0A, 0x26, 0, 0x0B, 0x46, 1, 0, 0x64, 0x26, 1, 0x00, 0x46, 0, 0,
+    ];
+    let paragraphs = [
+        listed("One\r", &[0x0B, 0x46, 1, 0, 0x0A, 0x26, 0]),
+        listed("Plain now\r", &tracked),
+    ];
+    let file = word_97_with_lists(&paragraphs, &styles(), &[], &lists);
+    assert_eq!(crate::to_markdown(&file).unwrap(), "1. One\n\nPlain now\n");
+}
+
 const BOLD: [u8; 3] = [0x35, 0x08, 1];
 
 fn formatted<'s>(text: &'s str, style: u16, runs: &'s [(usize, &'s [u8])]) -> WordParagraph<'s> {
