@@ -4,6 +4,7 @@ use crate::grid::CellShape;
 use crate::grid::Merge;
 use crate::grid::RowShape;
 
+use super::characters::Change;
 use super::characters::Look;
 
 use super::slice;
@@ -320,7 +321,7 @@ struct Style {
 #[derive(Default)]
 pub(super) struct Styles {
     roles: Vec<StyleRole>,
-    looks: Vec<Look>,
+    changes: Vec<Change>,
 }
 
 impl Styles {
@@ -329,15 +330,19 @@ impl Styles {
         let roles = (0..styles.len())
             .map(|index| resolve(&styles, index))
             .collect();
-        let looks = looks(&styles);
-        Self { roles, looks }
+        let changes = changes(&styles);
+        Self { roles, changes }
     }
 
-    pub(super) fn look(&self, style: u16) -> Look {
-        self.looks
+    pub(super) fn change(&self, style: u16) -> Change {
+        self.changes
             .get(usize::from(style))
             .copied()
             .unwrap_or_default()
+    }
+
+    pub(super) fn look(&self, style: u16) -> Look {
+        self.change(style).over(Look::default())
     }
 
     pub(super) fn role(&self, style: u16) -> StyleRole {
@@ -462,12 +467,12 @@ fn style(body: &[u8], base_size: usize) -> Option<Style> {
     })
 }
 
-fn looks(styles: &[Option<Style>]) -> Vec<Look> {
-    let mut looks: Vec<Option<Look>> = vec![None; styles.len()];
+fn changes(styles: &[Option<Style>]) -> Vec<Change> {
+    let mut changes: Vec<Option<Change>> = vec![None; styles.len()];
     for index in 0..styles.len() {
         let mut chain = Vec::new();
         let mut current = index;
-        while looks.get(current).is_some_and(Option::is_none) && chain.len() < MAX_STYLE_CHAIN {
+        while changes.get(current).is_some_and(Option::is_none) && chain.len() < MAX_STYLE_CHAIN {
             #[cfg(test)]
             super::worked(1);
             if chain.contains(&current) {
@@ -482,17 +487,17 @@ fn looks(styles: &[Option<Style>]) -> Vec<Look> {
             }
             current = usize::from(style.base);
         }
-        let mut base = looks.get(current).copied().flatten().unwrap_or_default();
+        let mut base = changes.get(current).copied().flatten().unwrap_or_default();
         for step in chain.into_iter().rev() {
-            if let Some(look) = looks.get(step).copied().flatten() {
+            if let Some(look) = changes.get(step).copied().flatten() {
                 base = look;
                 continue;
             }
             if let Some(Some(style)) = styles.get(step) {
-                base = Look::styled(&style.character, base);
+                base = base.then(Change::read(&style.character));
             }
-            looks[step] = Some(base);
+            changes[step] = Some(base);
         }
     }
-    looks.into_iter().map(Option::unwrap_or_default).collect()
+    changes.into_iter().map(Option::unwrap_or_default).collect()
 }

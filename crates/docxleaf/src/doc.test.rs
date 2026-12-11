@@ -488,7 +488,35 @@ fn formatting_styles() -> Vec<WordStyle<'static>> {
         sprms: &[],
         character: &BOLD,
     });
+    for (name, character) in [("Strong", &FLIP_BOLD), ("Loud", &BOLD)] {
+        styles.push(WordStyle {
+            built_in: 0x0FFE,
+            name,
+            base: 0x0FFF,
+            sprms: &[],
+            character,
+        });
+    }
     styles
+}
+
+const FLIP_BOLD: [u8; 3] = [0x35, 0x08, 0x81];
+
+#[test]
+fn character_styles_toggle_against_the_paragraph_style() {
+    let strong: &[u8] = &[0x30, 0x4A, 5, 0];
+    let loud: &[u8] = &[0x30, 0x4A, 6, 0];
+    let mixed: [(usize, &[u8]); 4] = [(0, &[]), (2, strong), (8, &[]), (9, loud)];
+    let plain: [(usize, &[u8]); 2] = [(0, strong), (6, &[])];
+    let paragraphs = [
+        formatted("A strong loud\r", 4, &mixed),
+        formatted("Strong here\r", 0, &plain),
+    ];
+    let file = word_97(&paragraphs, &formatting_styles(), &[]);
+    assert_eq!(
+        crate::to_markdown(&file).unwrap(),
+        "**A** strong **loud**\n\n**Strong** here\n"
+    );
 }
 
 #[test]

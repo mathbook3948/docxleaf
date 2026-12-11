@@ -220,7 +220,7 @@ impl Builder<'_> {
         };
         let look = self
             .characters
-            .look(run, paragraph, &|character| styles.look(character));
+            .look(run, paragraph, &|character| styles.change(character));
         self.look = Some((key, look));
         look
     }
