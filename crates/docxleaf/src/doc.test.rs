@@ -985,6 +985,14 @@ fn point_at(word: &mut [u8], table: &mut Vec<u8>, slot: usize, data: &[u8]) {
 }
 
 fn with_bookmarks(paragraphs: &[WordParagraph<'_>], bookmarks: &[(u32, &str)]) -> Vec<u8> {
+    let (word, table) = bookmark_streams(paragraphs, bookmarks);
+    word_file(&word, &table)
+}
+
+fn bookmark_streams(
+    paragraphs: &[WordParagraph<'_>],
+    bookmarks: &[(u32, &str)],
+) -> (Vec<u8>, Vec<u8>) {
     let (mut word, mut table) = word_streams(paragraphs, &styles(), &[]);
     let mut names = vec![0xFF, 0xFF];
     names.extend_from_slice(&u16::try_from(bookmarks.len()).unwrap().to_le_bytes());
@@ -1003,7 +1011,7 @@ fn with_bookmarks(paragraphs: &[WordParagraph<'_>], bookmarks: &[(u32, &str)]) -
     starts.extend(std::iter::repeat_n([0u8; 4], bookmarks.len()).flatten());
     point_at(&mut word, &mut table, 42, &names);
     point_at(&mut word, &mut table, 44, &starts);
-    word_file(&word, &table)
+    (word, table)
 }
 
 #[test]
@@ -1668,6 +1676,33 @@ fn localized_field_names_read_by_their_field_type() {
     assert_eq!(
         crate::to_markdown(&word_file(&word, &table)).unwrap(),
         "[site](https://e.com/) and plain\n"
+    );
+}
+
+#[test]
+fn reference_fields_written_without_their_name_keep_their_bookmark() {
+    let paragraphs = [
+        body(
+            "Go \u{13} Target \\h \u{14}there\u{15} and \u{13} SIEHE Target \\h \u{14}here\u{15}\r",
+        ),
+        body("Target text\r"),
+    ];
+    let units: Vec<u16> = paragraphs[0].text.encode_utf16().collect();
+    let target = u32::try_from(units.len()).unwrap();
+    let (mut word, mut table) = bookmark_streams(&paragraphs, &[(target, "Target")]);
+    let mut plc = Vec::new();
+    let begins: Vec<usize> = (0..units.len()).filter(|at| units[*at] == 0x13).collect();
+    for at in &begins {
+        plc.extend_from_slice(&u32::try_from(*at).unwrap().to_le_bytes());
+    }
+    plc.extend_from_slice(&(target + 1).to_le_bytes());
+    for _ in &begins {
+        plc.extend_from_slice(&[0x13, 0x03]);
+    }
+    point_at(&mut word, &mut table, 32, &plc);
+    assert_eq!(
+        crate::to_markdown(&word_file(&word, &table)).unwrap(),
+        "Go [there](#Target) and [here](#Target)\n\n<a id=\"Target\"></a>Target text\n"
     );
 }
 

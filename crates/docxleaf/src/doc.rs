@@ -156,6 +156,7 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, embed: bool) -> Result<Documen
                 fib.story_start(HEADER_TEXT_BOX_STORY),
             ),
         ],
+        &bookmarks,
     );
     let context = build::Context {
         text: &text,
