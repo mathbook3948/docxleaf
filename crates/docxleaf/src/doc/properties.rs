@@ -65,7 +65,17 @@ impl Facts {
             match code {
                 IN_TABLE => self.in_table = flag,
                 PAGE_BREAK_BEFORE => self.page_break = Some(flag),
-                STYLE => self.style = u16_at(operand, 0).unwrap_or(self.style),
+                STYLE => {
+                    *self = Self {
+                        style: u16_at(operand, 0).unwrap_or(self.style),
+                        in_table: self.in_table,
+                        row_end: self.row_end,
+                        depth: self.depth,
+                        inner_cell: self.inner_cell,
+                        inner_row_end: self.inner_row_end,
+                        ..Self::default()
+                    };
+                }
                 LIST => self.list = u16_at(operand, 0),
                 LIST_LEVEL => self.level = operand.first().copied(),
                 LEFT_INDENT | LOGICAL_LEFT_INDENT => {
