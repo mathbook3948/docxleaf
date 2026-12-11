@@ -1,5 +1,7 @@
 use std::mem;
 
+use crate::body::drop_page_leader;
+use crate::body::link_instruction;
 use crate::body::page_field;
 use crate::grid::Nest;
 use crate::lists::Lists;
@@ -31,6 +33,7 @@ const LAST_LIST: u16 = 0x07FE;
 
 pub(super) struct Context<'d> {
     pub(super) text: &'d Text,
+    pub(super) bookmarks: &'d [(u32, String)],
     pub(super) paragraphs: &'d Paragraphs,
     pub(super) characters: &'d Characters<'d>,
     pub(super) styles: &'d Styles,
@@ -66,12 +69,16 @@ pub(super) fn story(
         text_style: TextStyle::default(),
         fields: Vec::new(),
         hidden: 0,
+        runs: 0,
+        links: 0,
         references: Vec::new(),
         notes: 0,
         comments: 0,
     };
     let references = references.map_or(&[][..], References::at);
     let mut next_reference = 0;
+    let bookmarks = context.bookmarks;
+    let mut next_bookmark = bookmarks.partition_point(|(at, _)| *at < start);
     let closed = closed_fields(&text.characters[first..last]);
     let (mut begins, mut separators) = (0usize, 0usize);
     let characters = text.characters[first..last]
@@ -81,6 +88,14 @@ pub(super) fn story(
     for ((character, position), cp) in characters {
         #[cfg(test)]
         super::worked(1);
+        while let Some((at, name)) = bookmarks.get(next_bookmark)
+            && at <= cp
+        {
+            if at == cp && builder.hidden == 0 {
+                builder.inline(Inline::Anchor(name.clone()));
+            }
+            next_bookmark += 1;
+        }
         while references
             .get(next_reference)
             .is_some_and(|(at, _)| at < cp)
@@ -123,6 +138,9 @@ pub(super) fn story(
                     if field.instruction.is_some() {
                         builder.decide(&mut field);
                     }
+                    if let Some(link) = field.link.take() {
+                        builder.close_link(link);
+                    }
                     if !field.shown {
                         builder.hidden -= 1;
                     }
@@ -131,6 +149,7 @@ pub(super) fn story(
             _ if builder.hidden > 0 => {
                 if let Some(field) = builder.fields.last_mut()
                     && let Some(instruction) = field.instruction.as_mut()
+                    && !character.is_control()
                 {
                     instruction.push(*character);
                 }
@@ -184,6 +203,13 @@ type LookKey = (Option<usize>, u16, bool);
 struct Field {
     shown: bool,
     instruction: Option<String>,
+    link: Option<OpenLink>,
+}
+
+struct OpenLink {
+    target: String,
+    start: usize,
+    run: usize,
 }
 
 impl Default for Field {
@@ -191,6 +217,7 @@ impl Default for Field {
         Self {
             shown: false,
             instruction: Some(String::new()),
+            link: None,
         }
     }
 }
@@ -209,6 +236,8 @@ struct Builder<'c, 'd> {
     text_style: TextStyle,
     fields: Vec<Field>,
     hidden: usize,
+    runs: usize,
+    links: usize,
     references: Vec<Reference>,
     notes: usize,
     comments: usize,
@@ -227,13 +256,48 @@ impl Builder<'_, '_> {
     }
 
     fn decide(&mut self, field: &mut Field) -> bool {
-        let Some(page) = field.instruction.take().and_then(|text| page_field(&text)) else {
+        let Some(instruction) = field.instruction.take() else {
             return false;
         };
-        if self.hidden == 1 {
-            self.inline(page);
+        if let Some(page) = page_field(&instruction) {
+            if self.hidden == 1 {
+                self.inline(page);
+            }
+            return true;
         }
-        true
+        if self.links == 0
+            && let Some(target) = link_instruction(&instruction).filter(|target| !target.is_empty())
+        {
+            self.flush_text();
+            self.links += 1;
+            field.link = Some(OpenLink {
+                target,
+                start: self.inlines.len(),
+                run: self.runs,
+            });
+        }
+        false
+    }
+
+    fn close_link(&mut self, link: OpenLink) {
+        self.flush_text();
+        self.links -= 1;
+        if link.run != self.runs || link.start >= self.inlines.len() {
+            return;
+        }
+        let mut inlines = self.inlines.split_off(link.start);
+        if link.target.starts_with('#') {
+            drop_page_leader(&mut inlines);
+        }
+        for inline in &mut inlines {
+            if let Inline::Text { style, .. } = inline {
+                style.underline = false;
+            }
+        }
+        self.inlines.push(Inline::Link {
+            target: link.target,
+            inlines,
+        });
     }
 
     fn reference(&mut self, reference: Reference) {
@@ -334,12 +398,14 @@ impl Builder<'_, '_> {
 
     fn page_break(&mut self) {
         self.flush_text();
+        self.runs += 1;
         let inlines = mem::take(&mut self.inlines);
         self.segments.push(inlines);
     }
 
     fn end_paragraph(&mut self, position: u32, cell_mark: bool) {
         self.flush_text();
+        self.runs += 1;
         let last = mem::take(&mut self.inlines);
         let mut segments = mem::take(&mut self.segments);
         segments.push(last);

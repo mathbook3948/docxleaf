@@ -842,3 +842,84 @@ fn overlapping_header_stories_are_built_once() {
     assert_eq!(document.running.len(), 1);
     assert_eq!(document.sections.len(), 1000);
 }
+
+fn point_at(word: &mut [u8], table: &mut Vec<u8>, slot: usize, data: &[u8]) {
+    let at = u32::try_from(table.len()).unwrap();
+    let size = u32::try_from(data.len()).unwrap();
+    word[154 + slot * 4..158 + slot * 4].copy_from_slice(&at.to_le_bytes());
+    word[158 + slot * 4..162 + slot * 4].copy_from_slice(&size.to_le_bytes());
+    table.extend_from_slice(data);
+}
+
+fn with_bookmarks(paragraphs: &[WordParagraph<'_>], bookmarks: &[(u32, &str)]) -> Vec<u8> {
+    let (mut word, mut table) = word_streams(paragraphs, &styles(), &[]);
+    let mut names = vec![0xFF, 0xFF];
+    names.extend_from_slice(&u16::try_from(bookmarks.len()).unwrap().to_le_bytes());
+    names.extend_from_slice(&[0, 0]);
+    let mut starts = Vec::new();
+    for (cp, name) in bookmarks {
+        names.extend_from_slice(
+            &u16::try_from(name.encode_utf16().count())
+                .unwrap()
+                .to_le_bytes(),
+        );
+        names.extend(name.encode_utf16().flat_map(u16::to_le_bytes));
+        starts.extend_from_slice(&cp.to_le_bytes());
+    }
+    starts.extend_from_slice(&u32::MAX.to_le_bytes());
+    starts.extend(std::iter::repeat_n([0u8; 4], bookmarks.len()).flatten());
+    point_at(&mut word, &mut table, 42, &names);
+    point_at(&mut word, &mut table, 44, &starts);
+    word_file(&word, &table)
+}
+
+#[test]
+fn link_fields_become_links_to_urls_and_bookmarks() {
+    let paragraphs = [
+        body("See \u{13} HYPERLINK \"https://example.com/\" \u{14}the site\u{15} now.\r"),
+        body(
+            "\u{13} HYPERLINK \\l \"Target\" \u{14}Part one\t\u{13} PAGEREF Target \\h \u{14}3\u{15}\u{15}\r",
+        ),
+        body(
+            "Go to \u{13} REF Target \\h \u{14}there\u{15} and \u{13} REF Gone \\h \u{14}away\u{15}.\r",
+        ),
+        body(
+            "\u{13} HYPERLINK \"https://e.com/\" \u{14}split\rlink\u{15} \u{13} HYPERLINK \"\u{e}\" \u{14}odd\u{15}\r",
+        ),
+        body("Target text\r"),
+    ];
+    let target = u32::try_from(
+        paragraphs[..4]
+            .iter()
+            .map(|paragraph| paragraph.text.encode_utf16().count())
+            .sum::<usize>(),
+    )
+    .unwrap();
+    let file = with_bookmarks(
+        &paragraphs,
+        &[(target, "Target"), (0, "Unused"), (2, "bad name")],
+    );
+    assert_eq!(
+        crate::to_markdown(&file).unwrap(),
+        "See [the site](https://example.com/) now.\n\n\
+         [Part one](#Target)\n\n\
+         Go to [there](#Target) and away.\n\n\
+         split\n\nlink odd\n\n\
+         <a id=\"Target\"></a>Target text\n"
+    );
+}
+
+#[test]
+fn nested_link_fields_stay_linear() {
+    let open = "\u{13} HYPERLINK \"https://e.com/\" \u{14}";
+    assert_linear(
+        |count| format!("{}x{}\r", open.repeat(count), "\u{15}".repeat(count)),
+        &[],
+    );
+    let text = markdown(&[body(&format!(
+        "{}x{}\r",
+        open.repeat(3),
+        "\u{15}".repeat(3)
+    ))]);
+    assert_eq!(text, "[x](https://e.com/)\n");
+}

@@ -1,3 +1,4 @@
+use crate::anchors;
 use crate::cfb;
 use crate::error::Error;
 use crate::error::ErrorKind;
@@ -8,6 +9,7 @@ use crate::model::Note;
 
 use references::Reference;
 
+mod bookmarks;
 mod build;
 mod characters;
 mod lists;
@@ -29,6 +31,8 @@ const FOOTNOTE_STORY: usize = 1;
 const HEADER_STORY: usize = 2;
 const COMMENT_STORY: usize = 4;
 const HEADER_STORIES: usize = 22;
+const BOOKMARK_NAMES: usize = 42;
+const BOOKMARK_STARTS: usize = 44;
 const DOCUMENT_PROPERTIES: usize = 62;
 const FACING_PAGES: u8 = 0x01;
 const ENDNOTE_STORY: usize = 5;
@@ -89,8 +93,10 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits) -> Result<Document, Error> {
         fib.stories(COMMENT_REFERENCES, COMMENT_TEXTS, COMMENT_STORY),
         fib.pair(COMMENT_AUTHORS),
     );
+    let bookmarks = bookmarks::read(&table, fib.pair(BOOKMARK_NAMES), fib.pair(BOOKMARK_STARTS));
     let context = build::Context {
         text: &text,
+        bookmarks: &bookmarks,
         paragraphs: &paragraphs,
         characters: &characters,
         styles: &styles,
@@ -131,7 +137,7 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits) -> Result<Document, Error> {
     let even_and_odd_headers = slice(&table, fib.pair(DOCUMENT_PROPERTIES))
         .and_then(<[u8]>::first)
         .is_some_and(|flags| flags & FACING_PAGES != 0);
-    Ok(Document {
+    let mut document = Document {
         blocks: main.blocks,
         notes,
         comments,
@@ -139,7 +145,9 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits) -> Result<Document, Error> {
         sections: sections.model(&slots),
         even_and_odd_headers,
         pictures: Vec::new(),
-    })
+    };
+    anchors::resolve(&mut document);
+    Ok(document)
 }
 
 struct Fib {

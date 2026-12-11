@@ -54,10 +54,14 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - Even pages use their own headers and footers when the document properties say pages face each other, as DOCX `evenAndOddHeaders` does.
 - Header story bounds are cut to the header story and never go back, as note bounds are, so a table whose entries overlap or repeat cannot build the same text twice.
 - A `PAGE`, `NUMPAGES`, or `SECTIONPAGES` field reads as a live page field with the same instruction parsing as DOCX, so each page shows its own number instead of the result Word saved.
-- Text boxes, links, bookmarks, and pictures of `.doc` files are not read yet.
+- A `HYPERLINK` field, or a `REF`, `PAGEREF`, or `NOTEREF` field with `\h`, becomes a link around its result, with the same instruction parsing as DOCX, so a table of contents entry drops its page number as it does there.
+- A link whose result spans a paragraph or page break shows its result as plain text, since a Markdown link cannot hold a break, and a link field inside another link's result shows only its result, since Markdown links cannot nest.
+- Field instructions keep only document characters, so a control character in an instruction can never reach a link target.
+- Bookmarks become anchors where they start, and the shared anchor pass keeps only those a link points to and unwraps links to bookmarks that do not exist, as for DOCX.
+- Text boxes and pictures of `.doc` files are not read yet.
 
 ## Open
 
-- Reading text boxes, links, bookmarks, and pictures of `.doc` files.
+- Reading text boxes and pictures of `.doc` files.
 
 [MS-DOC]: https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-doc/ccd7b486-7881-484c-a137-51170af7cc22
