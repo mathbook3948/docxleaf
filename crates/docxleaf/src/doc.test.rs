@@ -643,7 +643,7 @@ fn with_stories(
     }
     let long = "a".repeat(4000);
     let mut owners = Vec::new();
-    for name in ["Ann", "Bo", &long] {
+    for name in ["Ann", "Bo", &long, "B\u{e}o\u{1f}"] {
         owners.extend_from_slice(&u16::try_from(name.len()).unwrap().to_le_bytes());
         owners.extend(name.encode_utf16().flat_map(u16::to_le_bytes));
     }
@@ -748,5 +748,14 @@ fn one_long_author_is_not_repeated_past_the_file() {
         "{} {}",
         text.len(),
         file.len()
+    );
+}
+
+#[test]
+fn control_characters_in_an_author_are_dropped() {
+    let file = with_stories("One\u{5}\r", &[], &[], &[(3, "\u{5} Text\r")]);
+    assert_eq!(
+        crate::to_markdown(&file).unwrap(),
+        "One[^c1]\n\n[^c1]: **Bo**: Text\n"
     );
 }

@@ -46,6 +46,7 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - Each note's bounds are cut to its story and never go back, so note ranges cannot overlap or reach into another story, and building every note costs no more than the note story's text.
 - A comment shows where its reference position falls in the main text, with the author its entry names from the list of comment authors, as DOCX comments do.
 - Comments carry no reply links in Word 97 to 2003 data, so each comment reads as its own thread.
+- An author name keeps only document characters, so a control character in a name can never reach the renderer.
 - Comment bounds are cut to the comment story and never go back, as note bounds are.
 - An author name shared by many comments shows only while the names shown so far fit in the bytes of the table stream, so one long name cannot multiply the output.
 - Headers and footers, text boxes, links, bookmarks, and pictures of `.doc` files are not read yet.

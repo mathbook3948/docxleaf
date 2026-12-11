@@ -1,4 +1,5 @@
 use crate::model::NoteKind;
+use crate::xml::is_document_char;
 
 use super::u16_at;
 use super::u32_at;
@@ -127,7 +128,12 @@ fn authors(mut owners: &[u8]) -> Vec<String> {
             .iter()
             .map(|pair| u16::from_le_bytes(*pair))
             .collect();
-        authors.push(String::from_utf16_lossy(&units));
+        authors.push(
+            String::from_utf16_lossy(&units)
+                .chars()
+                .filter(|character| is_document_char(*character))
+                .collect(),
+        );
         owners = &owners[end..];
     }
     authors
