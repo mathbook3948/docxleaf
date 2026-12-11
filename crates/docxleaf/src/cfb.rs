@@ -1,8 +1,12 @@
+use std::collections::HashMap;
+use std::collections::HashSet;
+
 const SIGNATURE: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
 const HEADER_DIFAT: usize = 109;
 const END_OF_CHAIN: u32 = 0xFFFF_FFFE;
 const MINI_SECTOR: usize = 64;
 const ENTRY: usize = 128;
+const STORAGE: u8 = 1;
 const STREAM: u8 = 2;
 const ROOT: u8 = 5;
 
@@ -16,82 +20,129 @@ pub(crate) fn is_compound(bytes: &[u8]) -> bool {
 }
 
 pub(crate) fn stream_size(bytes: &[u8], name: &str) -> Option<u64> {
-    let file = File::open(bytes)?;
-    let directory = file.chain_bytes(file.first_directory, usize::MAX)?;
-    let index = root_stream(&directory, name)?;
-    Entry::of(&directory.as_chunks::<ENTRY>().0[index]).map(|entry| entry.size)
+    let compound = Compound::open(bytes)?;
+    compound.size(compound.find(&[name])?)
 }
 
 pub(crate) fn stream(bytes: &[u8], name: &str, max_bytes: usize) -> Option<Vec<u8>> {
-    let file = File::open(bytes)?;
-    let directory = file.chain_bytes(file.first_directory, usize::MAX)?;
-    let entries = directory.as_chunks::<ENTRY>().0;
-    let root = entries
-        .first()
-        .filter(|entry| entry.get(0x42) == Some(&ROOT))
-        .and_then(|entry| Entry::of(entry));
-    let found = Entry::of(&entries[root_stream(&directory, name)?])?;
-    let size = usize::try_from(found.size).ok()?;
-    if size > max_bytes {
-        return None;
-    }
-    let mut data = if size < file.mini_cutoff {
-        let root = root?;
-        let mini_stream = file.chain_bytes(root.start, usize::try_from(root.size).ok()?)?;
-        let mini_fat = file.chain_bytes(file.first_mini_fat, usize::MAX)?;
-        let mini_fat: Vec<u32> = mini_fat
+    let compound = Compound::open(bytes)?;
+    compound.read(compound.find(&[name])?, max_bytes)
+}
+
+pub(crate) struct Compound<'b> {
+    file: File<'b>,
+    directory: Vec<u8>,
+    children: HashMap<(usize, String), usize>,
+    mini_stream: Vec<u8>,
+    mini_fat: Vec<u32>,
+}
+
+impl<'b> Compound<'b> {
+    pub(crate) fn open(bytes: &'b [u8]) -> Option<Self> {
+        let file = File::open(bytes)?;
+        let directory = file.chain_bytes(file.first_directory, usize::MAX)?;
+        let entries = directory.as_chunks::<ENTRY>().0;
+        let root = entries
+            .first()
+            .filter(|entry| entry.get(0x42) == Some(&ROOT))?;
+        let mut children = HashMap::new();
+        let mut seen = vec![false; entries.len()];
+        let mut storages = vec![0usize];
+        seen[0] = true;
+        while let Some(parent) = storages.pop() {
+            let mut pending: Vec<u32> = u32_at(&entries[parent], 0x4C).into_iter().collect();
+            while let Some(index) = pending.pop() {
+                let Some(index) = usize::try_from(index)
+                    .ok()
+                    .filter(|index| *index < entries.len())
+                else {
+                    continue;
+                };
+                if std::mem::replace(&mut seen[index], true) {
+                    continue;
+                }
+                let entry = &entries[index];
+                children
+                    .entry((parent, entry_name(entry).to_lowercase()))
+                    .or_insert(index);
+                if entry.get(0x42) == Some(&STORAGE) {
+                    storages.push(index);
+                }
+                pending.extend(
+                    [u32_at(entry, 0x44), u32_at(entry, 0x48)]
+                        .into_iter()
+                        .flatten(),
+                );
+            }
+        }
+        let root = Entry::of(root)?;
+        let mini_stream = file
+            .chain_bytes(root.start, usize::try_from(root.size).ok()?)
+            .unwrap_or_default();
+        let mini_fat = file
+            .chain_bytes(file.first_mini_fat, usize::MAX)
+            .unwrap_or_default()
             .as_chunks::<4>()
             .0
             .iter()
             .map(|word| u32::from_le_bytes(*word))
             .collect();
-        let mut data = Vec::with_capacity(size);
-        for sector in walk(&mini_fat, found.start, mini_stream.len() / MINI_SECTOR)? {
-            let start = usize::try_from(sector).ok()?.checked_mul(MINI_SECTOR)?;
-            data.extend_from_slice(mini_stream.get(start..start.checked_add(MINI_SECTOR)?)?);
-            if data.len() >= size {
-                break;
-            }
-        }
-        data
-    } else {
-        file.chain_bytes(found.start, size)?
-    };
-    if data.len() < size {
-        return None;
+        Some(Self {
+            file,
+            directory,
+            children,
+            mini_stream,
+            mini_fat,
+        })
     }
-    data.truncate(size);
-    Some(data)
-}
 
-fn root_stream(directory: &[u8], name: &str) -> Option<usize> {
-    let entries = directory.as_chunks::<ENTRY>().0;
-    let root = entries
-        .first()
-        .filter(|entry| entry.get(0x42) == Some(&ROOT))?;
-    let mut pending = vec![u32_at(root, 0x4C)?];
-    let mut seen = vec![false; entries.len()];
-    while let Some(index) = pending.pop() {
-        let Some(index) = usize::try_from(index)
-            .ok()
-            .filter(|index| *index < entries.len())
-        else {
-            continue;
-        };
-        if std::mem::replace(&mut seen[index], true) {
-            continue;
+    pub(crate) fn find(&self, path: &[&str]) -> Option<usize> {
+        let mut index = 0;
+        for name in path {
+            index = *self.children.get(&(index, name.to_lowercase()))?;
         }
-        let entry = &entries[index];
-        if entry.get(0x42) == Some(&STREAM) && entry_name(entry).eq_ignore_ascii_case(name) {
-            return Some(index);
-        }
-        pending.extend(
-            [u32_at(entry, 0x44), u32_at(entry, 0x48)]
-                .into_iter()
-                .flatten(),
-        );
+        Some(index)
     }
-    None
+
+    pub(crate) fn size(&self, index: usize) -> Option<u64> {
+        let entry = self.directory.as_chunks::<ENTRY>().0.get(index)?;
+        (entry.get(0x42) == Some(&STREAM)).then_some(Entry::of(entry)?.size)
+    }
+
+    pub(crate) fn read(&self, index: usize, max_bytes: usize) -> Option<Vec<u8>> {
+        let size = usize::try_from(self.size(index)?).ok()?;
+        if size > max_bytes {
+            return None;
+        }
+        let found = Entry::of(self.directory.as_chunks::<ENTRY>().0.get(index)?)?;
+        let (table, sector, source, skip): (&[u32], usize, &[u8], usize) =
+            if size < self.file.mini_cutoff {
+                (&self.mini_fat, MINI_SECTOR, &self.mini_stream, 0)
+            } else {
+                (&self.file.fat, self.file.sector, self.file.bytes, 1)
+            };
+        let mut data = Vec::with_capacity(size);
+        let mut current = found.start;
+        let mut seen = HashSet::new();
+        while data.len() < size && current < END_OF_CHAIN {
+            if !seen.insert(current) {
+                return None;
+            }
+            #[cfg(test)]
+            WORK.with(|work| work.set(work.get() + 1));
+            let at = usize::try_from(current)
+                .ok()?
+                .checked_add(skip)?
+                .checked_mul(sector)?;
+            data.extend_from_slice(source.get(at..at.checked_add(sector)?)?);
+            current = *table.get(usize::try_from(current).ok()?)?;
+        }
+        if data.len() < size {
+            return None;
+        }
+        data.truncate(size);
+        Some(data)
+    }
 }
 
 struct Entry {

@@ -215,7 +215,17 @@ pub(crate) fn compound_streams(streams: &[(&str, &[u8])]) -> Vec<u8> {
             regular.extend(padded);
         }
     }
-    let directory = (streams.len() + 1).div_ceil(SECTOR / 128);
+    let mut storages: Vec<String> = Vec::new();
+    for (name, _) in streams {
+        let parts: Vec<&str> = name.split('/').collect();
+        for depth in 1..parts.len() {
+            let path = parts[..depth].join("/");
+            if !storages.contains(&path) {
+                storages.push(path);
+            }
+        }
+    }
+    let directory = (streams.len() + storages.len() + 1).div_ceil(SECTOR / 128);
     let mini_fat_sectors = (mini_fat.len() * 4).div_ceil(SECTOR);
     let mini_sectors = mini_stream.len().div_ceil(SECTOR);
     let regular_sectors = regular.len() / SECTOR;
@@ -295,7 +305,7 @@ pub(crate) fn compound_streams(streams: &[(&str, &[u8])]) -> Vec<u8> {
         entry[0x78..0x7C].copy_from_slice(&u32::try_from(size).unwrap().to_le_bytes());
         entry
     };
-    let mut entries = entry(
+    let entries = entry(
         "Root Entry",
         5,
         if mini_sectors > 0 {
@@ -305,21 +315,44 @@ pub(crate) fn compound_streams(streams: &[(&str, &[u8])]) -> Vec<u8> {
         },
         mini_stream.len(),
     );
-    if !streams.is_empty() {
-        entries[0x4C..0x50].copy_from_slice(&1u32.to_le_bytes());
+    let mut tree: Vec<Vec<u8>> = vec![entries];
+    let mut paths: Vec<String> = vec![String::new()];
+    let mut last_child: Vec<Option<usize>> = vec![None];
+    let mut attach = |tree: &mut Vec<Vec<u8>>,
+                      paths: &mut Vec<String>,
+                      path: &str,
+                      item: Vec<u8>| {
+        let parent_path = path.rsplit_once('/').map_or("", |(parent, _)| parent);
+        let parent = paths.iter().position(|known| known == parent_path).unwrap();
+        let at = tree.len();
+        match last_child[parent] {
+            Some(previous) => tree[previous][0x48..0x4C].copy_from_slice(&index(at).to_le_bytes()),
+            None => tree[parent][0x4C..0x50].copy_from_slice(&index(at).to_le_bytes()),
+        }
+        last_child[parent] = Some(at);
+        last_child.push(None);
+        tree.push(item);
+        paths.push(path.to_string());
+    };
+    for storage in &storages {
+        let name = storage.rsplit('/').next().unwrap();
+        attach(&mut tree, &mut paths, storage, entry(name, 1, 0, 0));
     }
-    for (position, ((name, data), (small, start, _))) in streams.iter().zip(&placed).enumerate() {
+    for ((name, data), (small, start, _)) in streams.iter().zip(&placed) {
         let start = if *small {
             index(*start)
         } else {
             index(first_regular + start)
         };
-        let mut stream = entry(name, 2, start, data.len());
-        if position + 1 < streams.len() {
-            stream[0x48..0x4C].copy_from_slice(&index(position + 2).to_le_bytes());
-        }
-        entries.extend(stream);
+        let leaf = name.rsplit('/').next().unwrap();
+        attach(
+            &mut tree,
+            &mut paths,
+            name,
+            entry(leaf, 2, start, data.len()),
+        );
     }
+    let mut entries: Vec<u8> = tree.concat();
     entries.resize(directory * SECTOR, 0);
     file.extend(entries);
     let mut mini_fat_bytes: Vec<u8> = mini_fat

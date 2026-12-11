@@ -71,10 +71,14 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - A compressed metafile is charged the size its header claims before it inflates, inflates no further than that, and keeps the charge when inflating fails, so pictures together never inflate more than `max_total_bytes`.
 - A picture character of an embedded object is skipped, since its run names an object storage rather than a picture.
 - Alternative text shows only while the text shown so far fits in the bytes of the table and `Data` streams, so one picture named many times cannot multiply the output.
-- Header text boxes, header pictures, pictures inside shape groups, and embedded objects such as equations of `.doc` files are not read yet.
+- An embedded MathType or Equation Editor 3.0 object is found by the object id on the run of its field separator, and reads as inline LaTeX from the object's `Equation Native` stream with the same reader as DOCX, while the picture Word saved for it stays hidden.
+- An equation object is read at most once, and its stream size is charged to a budget the size of the file, so a document that names many objects cannot read more than the file holds.
+- The compound file's directory is indexed once, so each object storage is found without walking the whole tree again.
+- An object that is not an equation, or that cannot be read, keeps the result Word saved for it.
+- Header text boxes, header pictures, pictures inside shape groups, and equations stored as OLE1 packages in `.doc` files are not read yet.
 
 ## Open
 
-- Reading header text boxes, header pictures, pictures inside shape groups, and embedded objects such as equations of `.doc` files.
+- Reading header text boxes, header pictures, pictures inside shape groups, and OLE1 equation packages of `.doc` files.
 
 [MS-DOC]: https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-doc/ccd7b486-7881-484c-a137-51170af7cc22

@@ -1212,6 +1212,87 @@ fn one_picture_named_many_times_stays_linear() {
     }
 }
 
+fn equation_native() -> Vec<u8> {
+    let mut body = vec![5, 1, 0, 6, 9];
+    body.extend_from_slice(b"DSMT6\0");
+    body.push(0);
+    body.extend_from_slice(&[
+        1, 0, 2, 0, 0x83, b'x', 0, 3, 0, 28, 0, 0, 1, 1, 1, 0, 2, 0, 0x88, b'2', 0, 0, 0, 0,
+    ]);
+    body.push(0);
+    let mut bytes = vec![0u8; 28];
+    bytes[0] = 28;
+    bytes[8..12].copy_from_slice(&u32::try_from(body.len()).unwrap().to_le_bytes());
+    bytes.extend(body);
+    bytes
+}
+
+fn object_run(id: u32) -> Vec<u8> {
+    let mut sprms = vec![0x03, 0x6A];
+    sprms.extend_from_slice(&id.to_le_bytes());
+    sprms.extend_from_slice(&[0x0A, 0x08, 1, 0x55, 0x08, 1, 0x56, 0x08, 1]);
+    sprms
+}
+
+#[test]
+fn equation_objects_read_as_latex() {
+    let text = "Area \u{13} EMBED Equation.3 \u{14}\u{1}\u{15} and \u{13} EMBED Equation.3 \u{14}again\u{15} and \u{13} EMBED Paint \u{14}paint\u{15}\r";
+    let first = text.find('\u{14}').unwrap();
+    let units = |end: usize| text[..end].encode_utf16().count();
+    let separators: Vec<usize> = text
+        .match_indices('\u{14}')
+        .map(|(at, _)| units(at))
+        .collect();
+    assert_eq!(units(first), separators[0]);
+    let equation = object_run(7);
+    let other = object_run(9);
+    let runs: [(usize, &[u8]); 6] = [
+        (separators[0], &equation),
+        (separators[0] + 1, &[]),
+        (separators[1], &equation),
+        (separators[1] + 1, &[]),
+        (separators[2], &other),
+        (separators[2] + 1, &[]),
+    ];
+    let (word, table) = word_streams(&[formatted(text, 0, &runs)], &styles(), &[]);
+    let native = equation_native();
+    let file = compound_streams(&[
+        ("WordDocument", &word),
+        ("1Table", &table),
+        ("ObjectPool/_7/Equation Native", &native),
+        ("ObjectPool/_9/\u{1}Ole", &[0; 20]),
+    ]);
+    assert_eq!(
+        crate::to_markdown(&file).unwrap(),
+        "Area $x^{2}$ and again and paint\n"
+    );
+}
+
+#[test]
+fn many_objects_stay_linear() {
+    let work_for = |count: usize| -> usize {
+        let text = "\u{13} EMBED Equation.3 \u{14}x\u{15}".repeat(count) + "\r";
+        let run = object_run(7);
+        let runs: Vec<(usize, &[u8])> = (0..count)
+            .flat_map(|index| [(index * 22 + 19, &run[..]), (index * 22 + 20, &[][..])])
+            .collect();
+        let (word, table) = word_streams(&[formatted(&text, 0, &runs)], &styles(), &[]);
+        let native = equation_native();
+        let file = compound_streams(&[
+            ("WordDocument", &word),
+            ("1Table", &table),
+            ("ObjectPool/_7/Equation Native", &native),
+        ]);
+        let before = work();
+        let document = read(&file, &Limits::default(), false).unwrap();
+        let _ = crate::markdown::render(&document);
+        work() - before
+    };
+    let small = work_for(200);
+    let large = work_for(800);
+    assert!(large <= 5 * small + 1000, "{small} {large}");
+}
+
 #[test]
 fn every_text_box_of_a_group_follows_its_anchor() {
     let file = with_text_boxes(

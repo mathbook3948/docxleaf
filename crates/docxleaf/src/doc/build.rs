@@ -22,6 +22,7 @@ use crate::numbering::Numbering;
 use super::boxes::TextBoxes;
 use super::characters::Characters;
 use super::characters::Look;
+use super::objects::Objects;
 use super::pictures::Drawings;
 use super::pictures::Shown;
 use super::properties::Facts;
@@ -41,6 +42,7 @@ pub(super) struct Context<'d> {
     pub(super) data: &'d [u8],
     pub(super) drawings: &'d Drawings,
     pub(super) shown: &'d RefCell<Shown>,
+    pub(super) objects: &'d Objects<'d>,
     pub(super) bookmarks: &'d [(u32, String)],
     pub(super) paragraphs: &'d Paragraphs,
     pub(super) characters: &'d Characters<'d>,
@@ -156,7 +158,7 @@ pub(super) fn story(
             }
             '\u{14}' => {
                 if closed.separators.get(separators).copied().unwrap_or(false) {
-                    builder.separate();
+                    builder.separate(*position);
                 }
                 separators += 1;
             }
@@ -272,15 +274,31 @@ struct Builder<'c, 'd> {
 }
 
 impl Builder<'_, '_> {
-    fn separate(&mut self) {
+    fn separate(&mut self, position: u32) {
         let Some(mut field) = self.fields.pop() else {
             return;
         };
-        if field.instruction.is_some() && !self.decide(&mut field) {
+        if field.instruction.is_some() && !self.decide(&mut field) && !self.equation(position) {
             field.shown = true;
             self.hidden -= 1;
         }
         self.fields.push(field);
+    }
+
+    fn equation(&mut self, position: u32) -> bool {
+        let Some(id) = self.look_at(position).object() else {
+            return false;
+        };
+        let Some(latex) = self.context.objects.equation(id) else {
+            return false;
+        };
+        if self.hidden == 1 {
+            self.inline(Inline::Math {
+                latex,
+                display: false,
+            });
+        }
+        true
     }
 
     fn decide(&mut self, field: &mut Field) -> bool {
