@@ -178,13 +178,75 @@ pub(crate) fn read(bytes: &[u8]) -> Result<Document, Error> {
 }
 
 pub(crate) fn compound(name: &str, data: &[u8]) -> Vec<u8> {
+    compound_streams(&[(name, data)])
+}
+
+pub(crate) fn compound_streams(streams: &[(&str, &[u8])]) -> Vec<u8> {
     const SECTOR: usize = 512;
+    const MINI: usize = 64;
+    const CUTOFF: usize = 4096;
     const END: u32 = 0xFFFF_FFFE;
     const FREE: u32 = 0xFFFF_FFFF;
-    let mini = data.len() < 4096;
-    let mut payload = data.to_vec();
-    let unit = if mini { 64 } else { SECTOR };
-    payload.resize(payload.len().div_ceil(unit).max(1) * unit, 0);
+    const FAT_SECTOR: u32 = 0xFFFF_FFFD;
+    let index = |value: usize| u32::try_from(value).unwrap();
+    let mut mini_stream = Vec::new();
+    let mut mini_fat: Vec<u32> = Vec::new();
+    let mut regular = Vec::new();
+    let mut placed = Vec::new();
+    for (_, data) in streams {
+        let small = data.len() < CUTOFF;
+        let unit = if small { MINI } else { SECTOR };
+        let count = data.len().div_ceil(unit).max(1);
+        let mut padded = data.to_vec();
+        padded.resize(count * unit, 0);
+        if small {
+            let start = mini_fat.len();
+            mini_fat.extend((0..count).map(|step| {
+                if step + 1 == count {
+                    END
+                } else {
+                    index(start + step + 1)
+                }
+            }));
+            mini_stream.extend(padded);
+            placed.push((true, start, count));
+        } else {
+            placed.push((false, regular.len() / SECTOR, count));
+            regular.extend(padded);
+        }
+    }
+    let directory = (streams.len() + 1).div_ceil(SECTOR / 128);
+    let mini_fat_sectors = (mini_fat.len() * 4).div_ceil(SECTOR);
+    let mini_sectors = mini_stream.len().div_ceil(SECTOR);
+    let regular_sectors = regular.len() / SECTOR;
+    let rest = directory + mini_fat_sectors + mini_sectors + regular_sectors;
+    let mut fat_sectors = 1;
+    while fat_sectors * (SECTOR / 4) < fat_sectors + rest {
+        fat_sectors += 1;
+    }
+    let first_directory = fat_sectors;
+    let first_mini_fat = first_directory + directory;
+    let first_mini = first_mini_fat + mini_fat_sectors;
+    let first_regular = first_mini + mini_sectors;
+    let mut fat = vec![FREE; fat_sectors * SECTOR / 4];
+    fat[..fat_sectors].fill(FAT_SECTOR);
+    let chain = |fat: &mut Vec<u32>, start: usize, count: usize| {
+        for step in 0..count {
+            fat[start + step] = if step + 1 == count {
+                END
+            } else {
+                index(start + step + 1)
+            };
+        }
+    };
+    chain(&mut fat, first_directory, directory);
+    chain(&mut fat, first_mini_fat, mini_fat_sectors);
+    chain(&mut fat, first_mini, mini_sectors);
+    for (small, start, count) in &placed {
+        if !small {
+            chain(&mut fat, first_regular + start, *count);
+        }
+    }
     let mut file = vec![0u8; SECTOR];
     file[..8].copy_from_slice(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]);
     let put = |file: &mut Vec<u8>, at: usize, value: u32| {
@@ -195,30 +257,27 @@ pub(crate) fn compound(name: &str, data: &[u8]) -> Vec<u8> {
     file[0x1C..0x1E].copy_from_slice(&0xFFFEu16.to_le_bytes());
     file[0x1E..0x20].copy_from_slice(&9u16.to_le_bytes());
     file[0x20..0x22].copy_from_slice(&6u16.to_le_bytes());
-    put(&mut file, 0x2C, 1);
-    put(&mut file, 0x30, 1);
-    put(&mut file, 0x38, 4096);
-    put(&mut file, 0x3C, if mini { 2 } else { END });
-    put(&mut file, 0x40, u32::from(mini));
-    put(&mut file, 0x44, END);
-    for index in 0..109 {
-        put(
-            &mut file,
-            0x4C + index * 4,
-            if index == 0 { 0 } else { FREE },
-        );
-    }
-    let data_sectors = payload.len().div_ceil(SECTOR);
-    let mut fat = vec![FREE; SECTOR / 4];
-    fat[0] = 0xFFFF_FFFD;
-    fat[1] = END;
-    fat[2] = END;
-    for index in 0..data_sectors {
-        fat[3 + index] = if index + 1 == data_sectors {
-            END
+    put(&mut file, 0x2C, index(fat_sectors));
+    put(&mut file, 0x30, index(first_directory));
+    put(&mut file, 0x38, index(CUTOFF));
+    put(
+        &mut file,
+        0x3C,
+        if mini_fat_sectors > 0 {
+            index(first_mini_fat)
         } else {
-            u32::try_from(4 + index).unwrap()
+            END
+        },
+    );
+    put(&mut file, 0x40, index(mini_fat_sectors));
+    put(&mut file, 0x44, END);
+    for slot in 0..109 {
+        let value = if slot < fat_sectors {
+            index(slot)
+        } else {
+            FREE
         };
+        put(&mut file, 0x4C + slot * 4, value);
     }
     for value in fat {
         file.extend_from_slice(&value.to_le_bytes());
@@ -236,30 +295,210 @@ pub(crate) fn compound(name: &str, data: &[u8]) -> Vec<u8> {
         entry[0x78..0x7C].copy_from_slice(&u32::try_from(size).unwrap().to_le_bytes());
         entry
     };
-    let mut directory = entry(
+    let mut entries = entry(
         "Root Entry",
         5,
-        if mini { 3 } else { END },
-        if mini { payload.len() } else { 0 },
+        if mini_sectors > 0 {
+            index(first_mini)
+        } else {
+            END
+        },
+        mini_stream.len(),
     );
-    directory.extend(entry(name, 2, if mini { 0 } else { 3 }, data.len()));
-    directory.resize(SECTOR, 0);
-    file.extend(directory);
-    let mut mini_fat = vec![FREE; SECTOR / 4];
-    if mini {
-        let count = payload.len() / 64;
-        for (index, slot) in mini_fat.iter_mut().enumerate().take(count) {
-            *slot = if index + 1 == count {
-                END
-            } else {
-                u32::try_from(index + 1).unwrap()
-            };
+    if !streams.is_empty() {
+        entries[0x4C..0x50].copy_from_slice(&1u32.to_le_bytes());
+    }
+    for (position, ((name, data), (small, start, _))) in streams.iter().zip(&placed).enumerate() {
+        let start = if *small {
+            index(*start)
+        } else {
+            index(first_regular + start)
+        };
+        let mut stream = entry(name, 2, start, data.len());
+        if position + 1 < streams.len() {
+            stream[0x48..0x4C].copy_from_slice(&index(position + 2).to_le_bytes());
         }
+        entries.extend(stream);
     }
-    for value in mini_fat {
-        file.extend_from_slice(&value.to_le_bytes());
-    }
-    file.extend(payload);
-    file.resize(SECTOR * (4 + data_sectors), 0);
+    entries.resize(directory * SECTOR, 0);
+    file.extend(entries);
+    let mut mini_fat_bytes: Vec<u8> = mini_fat
+        .iter()
+        .flat_map(|value| value.to_le_bytes())
+        .collect();
+    mini_fat_bytes.resize(mini_fat_sectors * SECTOR, 0xFF);
+    file.extend(mini_fat_bytes);
+    mini_stream.resize(mini_sectors * SECTOR, 0);
+    file.extend(mini_stream);
+    file.extend(regular);
     file
+}
+
+pub(crate) struct WordStyle<'s> {
+    pub(crate) built_in: u16,
+    pub(crate) name: &'s str,
+    pub(crate) base: u16,
+    pub(crate) sprms: &'s [u8],
+}
+
+pub(crate) struct WordParagraph<'s> {
+    pub(crate) text: &'s str,
+    pub(crate) style: u16,
+    pub(crate) sprms: &'s [u8],
+}
+
+pub(crate) fn word_97(
+    paragraphs: &[WordParagraph<'_>],
+    styles: &[WordStyle<'_>],
+    sections: &[(u32, &[u8])],
+) -> Vec<u8> {
+    let (word, table) = word_streams(paragraphs, styles, sections);
+    word_file(&word, &table)
+}
+
+pub(crate) fn word_file(word: &[u8], table: &[u8]) -> Vec<u8> {
+    compound_streams(&[("WordDocument", word), ("1Table", table)])
+}
+
+pub(crate) fn word_streams(
+    paragraphs: &[WordParagraph<'_>],
+    styles: &[WordStyle<'_>],
+    sections: &[(u32, &[u8])],
+) -> (Vec<u8>, Vec<u8>) {
+    const TEXT_AT: usize = 1024;
+    const PAGE: usize = 512;
+    let index = |value: usize| u32::try_from(value).unwrap();
+    let mut word = vec![0u8; TEXT_AT];
+    let mut table = Vec::new();
+    let put16 = |bytes: &mut Vec<u8>, at: usize, value: u16| {
+        bytes[at..at + 2].copy_from_slice(&value.to_le_bytes());
+    };
+    let put32 = |bytes: &mut Vec<u8>, at: usize, value: u32| {
+        bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    };
+    put16(&mut word, 0, 0xA5EC);
+    put16(&mut word, 2, 0x00C1);
+    put16(&mut word, 0x0A, 0x0200);
+    put16(&mut word, 32, 14);
+    put16(&mut word, 62, 22);
+    put16(&mut word, 152, 93);
+    let blob = 154;
+    let mut runs = Vec::new();
+    let mut characters = 0usize;
+    for paragraph in paragraphs {
+        let start = word.len();
+        for unit in paragraph.text.encode_utf16() {
+            word.extend_from_slice(&unit.to_le_bytes());
+            characters += 1;
+        }
+        let mut papx = paragraph.style.to_le_bytes().to_vec();
+        papx.extend_from_slice(paragraph.sprms);
+        runs.push((index(start), index(word.len()), papx));
+    }
+    put32(&mut word, 64 + 3 * 4, index(characters));
+    let mut pages = Vec::new();
+    let mut remaining = runs.as_slice();
+    while !remaining.is_empty() {
+        word.resize(word.len().next_multiple_of(PAGE), 0);
+        let page = word.len() / PAGE;
+        let mut fkp = vec![0u8; PAGE];
+        let mut count = 0;
+        let mut used = 0;
+        while count < remaining.len() {
+            let papx = &remaining[count].2;
+            let size = papx_size(papx);
+            if 4 * (count + 2) + 13 * (count + 1) + used + size + 1 > PAGE {
+                break;
+            }
+            used += size;
+            count += 1;
+        }
+        assert!(count > 0, "a paragraph's properties do not fit one page");
+        let mut offset = PAGE - 1;
+        for (slot, (start, end, papx)) in remaining[..count].iter().enumerate() {
+            put32(&mut fkp, slot * 4, *start);
+            put32(&mut fkp, (slot + 1) * 4, *end);
+            let cb = papx.len() / 2 + 1;
+            offset = (offset - papx_size(papx)) & !1;
+            fkp[offset] = u8::try_from(cb).unwrap();
+            fkp[offset + 1..offset + 1 + papx.len()].copy_from_slice(papx);
+            fkp[(count + 1) * 4 + slot * 13] = u8::try_from(offset / 2).unwrap();
+        }
+        fkp[PAGE - 1] = u8::try_from(count).unwrap();
+        pages.push((remaining[0].0, remaining[count - 1].1, page));
+        word.extend(fkp);
+        remaining = &remaining[count..];
+    }
+    let mut sepx_at = Vec::new();
+    for (_, sprms) in sections {
+        sepx_at.push(index(word.len()));
+        word.extend_from_slice(&u16::try_from(sprms.len()).unwrap().to_le_bytes());
+        word.extend_from_slice(sprms);
+    }
+    let pointer = |word: &mut Vec<u8>, slot: usize, table: &mut Vec<u8>, data: Vec<u8>| {
+        put32(word, blob + slot * 4, index(table.len()));
+        put32(word, blob + slot * 4 + 4, index(data.len()));
+        table.extend(data);
+    };
+    let mut clx = vec![2u8];
+    clx.extend_from_slice(&16u32.to_le_bytes());
+    clx.extend_from_slice(&0u32.to_le_bytes());
+    clx.extend_from_slice(&index(characters).to_le_bytes());
+    clx.extend_from_slice(&[0, 0]);
+    clx.extend_from_slice(&index(TEXT_AT).to_le_bytes());
+    clx.extend_from_slice(&[0, 0]);
+    pointer(&mut word, 66, &mut table, clx);
+    let mut bins = Vec::new();
+    for (start, _, _) in &pages {
+        bins.extend_from_slice(&start.to_le_bytes());
+    }
+    if let Some((_, end, _)) = pages.last() {
+        bins.extend_from_slice(&end.to_le_bytes());
+    }
+    for (_, _, page) in &pages {
+        bins.extend_from_slice(&index(*page).to_le_bytes());
+    }
+    pointer(&mut word, 26, &mut table, bins);
+    let mut sheet = vec![0u8; 20];
+    put16(&mut sheet, 0, 18);
+    put16(&mut sheet, 2, u16::try_from(styles.len()).unwrap());
+    put16(&mut sheet, 4, 10);
+    for style in styles {
+        let mut std = vec![0u8; 10];
+        put16(&mut std, 0, style.built_in);
+        put16(&mut std, 2, 1 | (style.base << 4));
+        put16(&mut std, 4, 2);
+        let units: Vec<u16> = style.name.encode_utf16().collect();
+        std.extend_from_slice(&u16::try_from(units.len()).unwrap().to_le_bytes());
+        for unit in units {
+            std.extend_from_slice(&unit.to_le_bytes());
+        }
+        std.extend_from_slice(&[0, 0]);
+        let mut upx = 0u16.to_le_bytes().to_vec();
+        upx.extend_from_slice(style.sprms);
+        std.extend_from_slice(&u16::try_from(upx.len()).unwrap().to_le_bytes());
+        std.extend(upx);
+        std.resize(std.len().next_multiple_of(2), 0);
+        std.extend_from_slice(&[0, 0]);
+        sheet.extend_from_slice(&u16::try_from(std.len()).unwrap().to_le_bytes());
+        sheet.extend(std);
+    }
+    pointer(&mut word, 2, &mut table, sheet);
+    if !sections.is_empty() {
+        let mut plc = 0u32.to_le_bytes().to_vec();
+        for (end, _) in sections {
+            plc.extend_from_slice(&end.to_le_bytes());
+        }
+        for sepx in &sepx_at {
+            plc.extend_from_slice(&[0, 0]);
+            plc.extend_from_slice(&sepx.to_le_bytes());
+            plc.extend_from_slice(&[0; 6]);
+        }
+        pointer(&mut word, 12, &mut table, plc);
+    }
+    (word, table)
+}
+
+fn papx_size(papx: &[u8]) -> usize {
+    2 * (papx.len() / 2 + 1) + 2
 }

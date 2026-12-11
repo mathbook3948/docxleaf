@@ -15,21 +15,22 @@ pub(crate) fn is_compound(bytes: &[u8]) -> bool {
     bytes.starts_with(&SIGNATURE)
 }
 
+pub(crate) fn stream_size(bytes: &[u8], name: &str) -> Option<u64> {
+    let file = File::open(bytes)?;
+    let directory = file.chain_bytes(file.first_directory, usize::MAX)?;
+    let index = root_stream(&directory, name)?;
+    Entry::of(&directory.as_chunks::<ENTRY>().0[index]).map(|entry| entry.size)
+}
+
 pub(crate) fn stream(bytes: &[u8], name: &str, max_bytes: usize) -> Option<Vec<u8>> {
     let file = File::open(bytes)?;
     let directory = file.chain_bytes(file.first_directory, usize::MAX)?;
-    let mut root = None;
-    let mut found = None;
-    for entry in directory.as_chunks::<ENTRY>().0 {
-        let kind = *entry.get(0x42)?;
-        if kind == ROOT && root.is_none() {
-            root = Some(Entry::of(entry)?);
-        } else if kind == STREAM && found.is_none() && entry_name(entry).eq_ignore_ascii_case(name)
-        {
-            found = Some(Entry::of(entry)?);
-        }
-    }
-    let found = found?;
+    let entries = directory.as_chunks::<ENTRY>().0;
+    let root = entries
+        .first()
+        .filter(|entry| entry.get(0x42) == Some(&ROOT))
+        .and_then(|entry| Entry::of(entry));
+    let found = Entry::of(&entries[root_stream(&directory, name)?])?;
     let size = usize::try_from(found.size).ok()?;
     if size > max_bytes {
         return None;
@@ -61,6 +62,36 @@ pub(crate) fn stream(bytes: &[u8], name: &str, max_bytes: usize) -> Option<Vec<u
     }
     data.truncate(size);
     Some(data)
+}
+
+fn root_stream(directory: &[u8], name: &str) -> Option<usize> {
+    let entries = directory.as_chunks::<ENTRY>().0;
+    let root = entries
+        .first()
+        .filter(|entry| entry.get(0x42) == Some(&ROOT))?;
+    let mut pending = vec![u32_at(root, 0x4C)?];
+    let mut seen = vec![false; entries.len()];
+    while let Some(index) = pending.pop() {
+        let Some(index) = usize::try_from(index)
+            .ok()
+            .filter(|index| *index < entries.len())
+        else {
+            continue;
+        };
+        if std::mem::replace(&mut seen[index], true) {
+            continue;
+        }
+        let entry = &entries[index];
+        if entry.get(0x42) == Some(&STREAM) && entry_name(entry).eq_ignore_ascii_case(name) {
+            return Some(index);
+        }
+        pending.extend(
+            [u32_at(entry, 0x44), u32_at(entry, 0x48)]
+                .into_iter()
+                .flatten(),
+        );
+    }
+    None
 }
 
 struct Entry {

@@ -1,5 +1,6 @@
 use super::*;
 use crate::fixture::compound;
+use crate::fixture::compound_streams;
 
 #[test]
 fn a_small_stream_is_read_from_the_mini_stream() {
@@ -89,4 +90,16 @@ fn a_difat_that_loops_costs_work_in_proportion_to_the_file() {
     assert!(small >= sectors, "{small}");
     let large = read_work(&difat_loop(48 * 1024, true));
     assert!(large <= 5 * small, "{small} {large}");
+}
+
+#[test]
+fn only_streams_of_the_root_storage_are_found() {
+    let mut file = compound_streams(&[("WordDocument", b"main"), ("1Table", b"table")]);
+    assert_eq!(stream(&file, "1Table", 16), Some(b"table".to_vec()));
+    let right_sibling = 1024 + 128 + 0x48;
+    file[right_sibling..right_sibling + 4].fill(0xFF);
+    assert_eq!(stream(&file, "WordDocument", 16), Some(b"main".to_vec()));
+    assert_eq!(stream(&file, "1Table", 16), None);
+    assert_eq!(stream_size(&file, "WordDocument"), Some(4));
+    assert_eq!(stream_size(&file, "1Table"), None);
 }

@@ -1,0 +1,338 @@
+use super::*;
+use crate::fixture::WordParagraph;
+use crate::fixture::WordStyle;
+use crate::fixture::compound_streams;
+use crate::fixture::word_97;
+use crate::fixture::word_file;
+use crate::fixture::word_streams;
+
+const IN_TABLE: [u8; 3] = [0x16, 0x24, 1];
+const ROW_END: [u8; 6] = [0x16, 0x24, 1, 0x17, 0x24, 1];
+
+fn body(text: &str) -> WordParagraph<'_> {
+    WordParagraph {
+        text,
+        style: 0,
+        sprms: &[],
+    }
+}
+
+fn styled<'s>(text: &'s str, style: u16, sprms: &'s [u8]) -> WordParagraph<'s> {
+    WordParagraph { text, style, sprms }
+}
+
+fn styles() -> Vec<WordStyle<'static>> {
+    vec![
+        WordStyle {
+            built_in: 0,
+            name: "Normal",
+            base: 0x0FFF,
+            sprms: &[],
+        },
+        WordStyle {
+            built_in: 1,
+            name: "heading 1",
+            base: 0,
+            sprms: &[],
+        },
+        WordStyle {
+            built_in: 0x0FFE,
+            name: "Chapter",
+            base: 1,
+            sprms: &[],
+        },
+        WordStyle {
+            built_in: 0x0FFE,
+            name: "Breaking",
+            base: 0,
+            sprms: &[0x07, 0x24, 1],
+        },
+    ]
+}
+
+fn markdown(paragraphs: &[WordParagraph<'_>]) -> String {
+    crate::to_markdown(&word_97(paragraphs, &styles(), &[])).unwrap()
+}
+
+fn table_definition(edges: &[i16], flags: &[u16]) -> Vec<u8> {
+    let mut operand = vec![u8::try_from(edges.len() - 1).unwrap()];
+    for edge in edges {
+        operand.extend_from_slice(&edge.to_le_bytes());
+    }
+    for flag in flags {
+        let mut cell = [0u8; 20];
+        cell[..2].copy_from_slice(&flag.to_le_bytes());
+        operand.extend_from_slice(&cell);
+    }
+    let mut sprm = vec![0x08, 0xD6];
+    sprm.extend_from_slice(&u16::try_from(operand.len() + 1).unwrap().to_le_bytes());
+    sprm.extend(operand);
+    sprm
+}
+
+#[test]
+fn paragraphs_and_headings_read_from_styles() {
+    let text = markdown(&[
+        styled("Title\r", 1, &[]),
+        body("First paragraph.\r"),
+        styled("Inherited\r", 2, &[]),
+        styled("Outlined\r", 0, &[0x40, 0x26, 1]),
+        body("Line\u{b}break\r"),
+    ]);
+    assert_eq!(
+        text,
+        "# Title\n\nFirst paragraph.\n\n# Inherited\n\n## Outlined\n\nLine\\\nbreak\n"
+    );
+}
+
+#[test]
+fn a_field_shows_its_result() {
+    let text = markdown(&[body(
+        "Page \u{13} PAGE \u{14}7\u{15} of \u{13} NUMPAGES \u{15}.\r",
+    )]);
+    assert_eq!(text, "Page 7 of .\n");
+}
+
+#[test]
+fn control_characters_are_dropped() {
+    let text = markdown(&[body("a\u{1}b\u{81}c\u{9f}d\te\r")]);
+    assert_eq!(text, "abcd\te\n");
+}
+
+#[test]
+fn an_unclosed_field_hides_nothing() {
+    let text = markdown(&[
+        body("Before \u{13} REF x \u{14}shown\r"),
+        body("\u{13} PAGE \u{14}2\u{15} after\r"),
+    ]);
+    assert_eq!(text, "Before  REF x shown\n\n2 after\n");
+}
+
+#[test]
+fn many_sections_sharing_their_properties_stay_linear() {
+    let count = |sections: usize| -> usize {
+        let mut word = vec![0u8; sections * 3 + 2];
+        word[..2].copy_from_slice(&u16::try_from(sections * 3).unwrap().to_le_bytes());
+        for sprm in word[2..].as_chunks_mut::<3>().0 {
+            sprm.copy_from_slice(&[0x09, 0x30, 0x02]);
+        }
+        let mut plc = Vec::new();
+        for index in 0..=sections {
+            plc.extend_from_slice(&u32::try_from(index).unwrap().to_le_bytes());
+        }
+        plc.extend(std::iter::repeat_n(0u8, sections * 12));
+        let before = work();
+        let read = sections::Sections::read(&word, &plc, (0, u32::try_from(plc.len()).unwrap()));
+        assert_eq!(read.model().len(), sections);
+        work() - before
+    };
+    let small = count(1000);
+    let large = count(4000);
+    assert!(large <= 5 * small, "{small} {large}");
+}
+
+#[test]
+fn cells_and_rows_make_a_table() {
+    let text = markdown(&[
+        body("Before\r"),
+        styled("a\u{7}", 0, &IN_TABLE),
+        styled("b\u{7}", 0, &IN_TABLE),
+        styled("\u{7}", 0, &ROW_END),
+        styled("c\u{7}", 0, &IN_TABLE),
+        styled("d\u{7}", 0, &IN_TABLE),
+        styled("\u{7}", 0, &ROW_END),
+        body("After\r"),
+    ]);
+    assert_eq!(
+        text,
+        "Before\n\n| a | b |\n| --- | --- |\n| c | d |\n\nAfter\n"
+    );
+}
+
+#[test]
+fn merged_cells_follow_the_row_definition() {
+    let mut first = ROW_END.to_vec();
+    first.extend(table_definition(
+        &[0, 100, 200, 300],
+        &[0x0060, 0x0002, 0x0001],
+    ));
+    let mut second = ROW_END.to_vec();
+    second.extend(table_definition(&[0, 100, 200, 300], &[0x0020, 0, 0]));
+    let text = markdown(&[
+        styled("tall\u{7}", 0, &IN_TABLE),
+        styled("wide\u{7}", 0, &IN_TABLE),
+        styled("\u{7}", 0, &IN_TABLE),
+        styled("\u{7}", 0, &first),
+        styled("\u{7}", 0, &IN_TABLE),
+        styled("x\u{7}", 0, &IN_TABLE),
+        styled("y\u{7}", 0, &IN_TABLE),
+        styled("\u{7}", 0, &second),
+    ]);
+    assert_eq!(
+        text,
+        "| tall | wide |  |\n| --- | --- | --- |\n| tall | x | y |\n"
+    );
+}
+
+#[test]
+fn a_nested_table_stays_inside_its_cell() {
+    let inner = [0x16, 0x24, 1, 0x49, 0x66, 2, 0, 0, 0, 0x4B, 0x24, 1];
+    let inner_end = [
+        0x16, 0x24, 1, 0x49, 0x66, 2, 0, 0, 0, 0x4B, 0x24, 1, 0x4C, 0x24, 1,
+    ];
+    let text = markdown(&[
+        styled("outer\u{7}", 0, &IN_TABLE),
+        styled("1\r", 0, &inner),
+        styled("2\r", 0, &inner),
+        styled("\r", 0, &inner_end),
+        styled("\u{7}", 0, &IN_TABLE),
+        styled("\u{7}", 0, &ROW_END),
+    ]);
+    assert_eq!(
+        text,
+        "| outer | <table><tr><th>1</th><th>2</th></tr></table> |\n| --- | --- |\n"
+    );
+}
+
+#[test]
+fn page_and_section_breaks_start_pages() {
+    let file = word_97(
+        &[
+            body("One\r"),
+            body("Two\u{c}Three\r"),
+            styled("Four\r", 3, &[]),
+            body("Five\u{c}"),
+            body("Six\r"),
+        ],
+        &styles(),
+        &[(24, &[]), (28, &[0x09, 0x30, 2])],
+    );
+    let text = crate::to_markdown(&file).unwrap();
+    assert_eq!(
+        text,
+        "<!-- page 1 -->\n\nOne\n\nTwo\n\n<!-- page 2 -->\n\nThree\n\n<!-- page 3 -->\n\nFour\n\nFive\n\n<!-- page 4 -->\n\nSix\n"
+    );
+}
+
+#[test]
+fn old_encrypted_and_damaged_files_are_refused() {
+    let (word, table) = word_streams(&[body("x\r")], &styles(), &[]);
+    let mut old = word.clone();
+    old[2..4].copy_from_slice(&0x0068u16.to_le_bytes());
+    let error = crate::to_markdown(&word_file(&old, &table)).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::CompoundFile);
+    assert!(error.to_string().contains("Word 95"), "{error}");
+    let mut locked = word.clone();
+    locked[0x0A..0x0C].copy_from_slice(&0x0300u16.to_le_bytes());
+    let error = crate::to_markdown(&word_file(&locked, &table)).unwrap_err();
+    assert!(error.to_string().contains("password"), "{error}");
+    let error = crate::to_markdown(&word_file(&word[..100], &table)).unwrap_err();
+    assert!(error.to_string().contains("damaged"), "{error}");
+    let error = crate::to_markdown(&compound_streams(&[("WordDocument", &word)])).unwrap_err();
+    assert!(error.to_string().contains("damaged"), "{error}");
+}
+
+fn count(paragraphs: &[WordParagraph<'_>]) -> usize {
+    let file = word_97(paragraphs, &styles(), &[]);
+    let before = work();
+    let document = read(&file, &Limits::default()).unwrap();
+    let _ = crate::markdown::render(&document);
+    work() - before
+}
+
+fn assert_linear(build: impl Fn(usize) -> String, sprms: &[u8]) {
+    let small_text = build(500);
+    let large_text = build(2000);
+    let small = count(&[styled(&small_text, 0, sprms)]);
+    let large = count(&[styled(&large_text, 0, sprms)]);
+    assert!(large <= 5 * small + 1000, "{small} {large}");
+}
+
+#[test]
+fn unclosed_fields_stay_linear() {
+    assert_linear(|count| format!("{}x\r", "\u{13}".repeat(count)), &[]);
+    assert_linear(|count| format!("{}x\r", "\u{13}\u{14}".repeat(count)), &[]);
+}
+
+#[test]
+fn deep_tables_stay_linear() {
+    let deep = [0x16, 0x24, 1, 0x49, 0x66, 0xFF, 0xFF, 0xFF, 0x7F];
+    assert_linear(|count| "x\r\u{7}".repeat(count), &deep);
+    let paragraphs = |count: usize| -> usize {
+        let marks: Vec<WordParagraph<'_>> = (0..count)
+            .map(|index| {
+                if index % 2 == 0 {
+                    styled("x\r", 0, &deep)
+                } else {
+                    body("y\r")
+                }
+            })
+            .collect();
+        super::tests::count(&marks)
+    };
+    let small = paragraphs(200);
+    let large = paragraphs(800);
+    assert!(large <= 5 * small + 1000, "{small} {large}");
+}
+
+#[test]
+fn text_pieces_cannot_repeat_past_the_stream() {
+    let (mut word, mut table) = word_streams(&[body("abcdefgh\r")], &styles(), &[]);
+    let pieces = 4000u32;
+    let mut clx = vec![2u8];
+    clx.extend_from_slice(&(4 + pieces * 12).to_le_bytes());
+    for index in 0..=pieces {
+        clx.extend_from_slice(&(index * 9).to_le_bytes());
+    }
+    for _ in 0..pieces {
+        clx.extend_from_slice(&[0, 0]);
+        clx.extend_from_slice(&1024u32.to_le_bytes());
+        clx.extend_from_slice(&[0, 0]);
+    }
+    let at = u32::try_from(table.len()).unwrap();
+    let length = u32::try_from(clx.len()).unwrap();
+    table.extend(clx);
+    word[154 + 66 * 4..154 + 67 * 4].copy_from_slice(&at.to_le_bytes());
+    word[154 + 67 * 4..154 + 68 * 4].copy_from_slice(&length.to_le_bytes());
+    word[64 + 12..64 + 16].copy_from_slice(&u32::MAX.to_le_bytes());
+    let text = crate::to_markdown(&word_file(&word, &table)).unwrap();
+    assert!(text.len() <= 2 * word.len(), "{}", text.len());
+}
+
+#[test]
+fn a_style_loop_ends() {
+    let looped = vec![
+        WordStyle {
+            built_in: 0x0FFE,
+            name: "A",
+            base: 1,
+            sprms: &[],
+        },
+        WordStyle {
+            built_in: 0x0FFE,
+            name: "B",
+            base: 0,
+            sprms: &[],
+        },
+    ];
+    let file = word_97(&[body("x\r")], &looped, &[]);
+    assert_eq!(crate::to_markdown(&file).unwrap(), "x\n");
+}
+
+#[test]
+fn a_stream_past_the_limits_is_refused() {
+    let file = word_97(&[body("x\r")], &styles(), &[]);
+    let part = Limits {
+        max_part_bytes: 1000,
+        ..Limits::default()
+    };
+    let error = read(&file, &part).err().unwrap();
+    assert_eq!(error.kind(), ErrorKind::LimitExceeded);
+    let total = Limits {
+        max_total_bytes: 2100,
+        ..Limits::default()
+    };
+    let error = read(&file, &total).err().unwrap();
+    assert_eq!(error.kind(), ErrorKind::LimitExceeded);
+    assert!(read(&file, &Limits::default()).is_ok());
+}

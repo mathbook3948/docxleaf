@@ -1,4 +1,4 @@
-pub(super) fn table(page: u32) -> Option<&'static [u16; 128]> {
+pub(crate) fn table(page: u32) -> Option<&'static [u16; 128]> {
     match page {
         437 => Some(&CP437),
         850 => Some(&CP850),

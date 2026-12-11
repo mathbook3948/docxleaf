@@ -1,10 +1,10 @@
 # Reference corpus
 
-Each `.docx` here is a test file of another DOCX library, copied unchanged under that library's license. Its `.md` is the Markdown `docxleaf` produces for it, reviewed by hand, and its `.error` is the error kind it reads as instead. The `corpus` test reads every file and compares.
+Each `.docx` or `.doc` here is a test file of another DOCX library, copied unchanged under that library's license. Its `.md` is the Markdown `docxleaf` produces for it, reviewed by hand, and its `.error` is the error kind it reads as instead. The `corpus` test reads every file and compares.
 
-After a change to the output, write the `.md` again with `cargo run --example to_markdown -- <file>.docx > <file>.md` and review the difference by hand.
+After a change to the output, write the `.md` again with `cargo run --example to_markdown -- <file> > <file>.md` and review the difference by hand.
 
-`sweep.sh` clones every library below at its commit and reads every `.docx` in it, failing on a panic or a run past ten seconds. The `corpus` workflow runs it in CI.
+`sweep.sh` clones every library below at its commit and reads every `.docx` and `.doc` in it, failing on a panic or a run past ten seconds. The `corpus` workflow runs it in CI.
 
 ## Libraries
 
@@ -78,6 +78,14 @@ After a change to the output, write the `.md` again with `cargo run --example to
 | `poi/clusterfuzz-testcase-minimized-POIXWPFFuzzer-6442791109263360.docx` | `test-data/document/clusterfuzz-testcase-minimized-POIXWPFFuzzer-6442791109263360.docx` |
 | `poi/clusterfuzz-testcase-minimized-POIXWPFFuzzer-6733884933668864.docx` | `test-data/document/clusterfuzz-testcase-minimized-POIXWPFFuzzer-6733884933668864.docx` |
 | `poi/crash-517626e815e0afa9decd0ebb6d1dee63fb9907dd.docx` | `test-data/document/crash-517626e815e0afa9decd0ebb6d1dee63fb9907dd.docx` |
+| `poi/Bug44431.doc` | `test-data/document/Bug44431.doc` |
+| `poi/Bug45877.doc` | `test-data/document/Bug45877.doc` |
+| `poi/Lists.doc` | `test-data/document/Lists.doc` |
+| `poi/PasswordProtected.doc` | `test-data/document/PasswordProtected.doc` |
+| `poi/TestChineseProperties.doc` | `test-data/hpsf/TestChineseProperties.doc` |
+| `poi/Word6.doc` | `test-data/document/Word6.doc` |
+| `poi/innertable.doc` | `test-data/document/innertable.doc` |
+| `poi/page-break.doc` | `test-data/document/page-break.doc` |
 | `docx4j/2010-mcAlternateContent-MDP.docx` | `docx4j-core-tests/src/test/resources/2010/2010-mcAlternateContent-MDP.docx` |
 | `docx4j/bind-props.docx` | `docx4j-core-tests/src/test/resources/text-extraction/bind-props.docx` |
 | `docx4j/br-5-hyperlink.docx` | `docx4j-core-tests/src/test/resources/br-placement/br-5-hyperlink.docx` |

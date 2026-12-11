@@ -37,7 +37,9 @@ fn main() -> ExitCode {
         }
         Err(error) => {
             let reason = match error.kind() {
-                ErrorKind::CompoundFile => "it is a password-protected DOCX or a legacy .doc file",
+                ErrorKind::CompoundFile => {
+                    "it is password-protected, from Word 95 or earlier, or damaged"
+                }
                 ErrorKind::NotZip | ErrorKind::BadZip => "it is not a readable DOCX file",
                 ErrorKind::MissingPart | ErrorKind::BadXml => "its contents are damaged",
                 ErrorKind::LimitExceeded => "it is larger than this service accepts",

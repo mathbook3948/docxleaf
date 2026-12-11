@@ -41,7 +41,7 @@ while IFS= read -r -d '' file; do
       echo "exit $status: $file"
       ;;
   esac
-done < <(find "$work" -name '*.docx' -not -path '*/.git/*' -print0)
+done < <(find "$work" \( -name '*.docx' -o -name '*.doc' \) -not -path '*/.git/*' -print0)
 
 echo "$read_files files, $errors read as errors, $failures panics or timeouts"
 [ "$failures" -eq 0 ]
