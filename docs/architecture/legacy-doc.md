@@ -19,7 +19,7 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - A paragraph is a heading when its own outline level or its style chain says so, by a built-in heading style, a style named `heading N`, or a style's outline level, and levels past 6 read as body text.
 - A style chain is followed at most 64 steps, so a chain that loops ends.
 - A paragraph with page break before, set on it or on its style chain, starts a page.
-- Only field results show, and field instructions and fields without a result are left out, counting open fields so nesting costs nothing per character.
+- Other fields show only their results, and field instructions and fields without a result are left out, counting open fields so nesting costs nothing per character.
 - A field begin or separator mark whose field never ends is ignored, so one stray mark cannot hide the rest of the document.
 - A vertical tab is a line break, a non-breaking hyphen is `-`, and other control characters, such as the anchors of pictures and notes, are dropped for now.
 - A page break character starts a page and splits its paragraph into two with the same role, and inside a table it is dropped.
@@ -49,10 +49,15 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - An author name keeps only document characters, so a control character in a name can never reach the renderer.
 - Comment bounds are cut to the comment story and never go back, as note bounds are.
 - An author name shared by many comments shows only while the names shown so far fit in the bytes of the table stream, so one long name cannot multiply the output.
-- Headers and footers, text boxes, links, bookmarks, and pictures of `.doc` files are not read yet.
+- Each section's headers and footers are the header stories at its place in the header story table, after the six note separator stories, in the order even header, odd header, even footer, odd footer, first header, first footer.
+- An empty header or footer story takes the one of the section before, as Word shows it, and the first page uses the first-page ones only when the section says it has a title page.
+- Even pages use their own headers and footers when the document properties say pages face each other, as DOCX `evenAndOddHeaders` does.
+- Header story bounds are cut to the header story and never go back, as note bounds are, so a table whose entries overlap or repeat cannot build the same text twice.
+- A `PAGE`, `NUMPAGES`, or `SECTIONPAGES` field reads as a live page field with the same instruction parsing as DOCX, so each page shows its own number instead of the result Word saved.
+- Text boxes, links, bookmarks, and pictures of `.doc` files are not read yet.
 
 ## Open
 
-- Reading headers and footers, text boxes, links, bookmarks, and pictures of `.doc` files.
+- Reading text boxes, links, bookmarks, and pictures of `.doc` files.
 
 [MS-DOC]: https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-doc/ccd7b486-7881-484c-a137-51170af7cc22
