@@ -20,6 +20,7 @@ const POSITION: u16 = 0x2A48;
 const HIGHLIGHT: u16 = 0x2A0C;
 const STYLE: u16 = 0x4A30;
 const PICTURE: u16 = 0x6A03;
+const SYMBOL: u16 = 0x6A09;
 const SPECIAL: u16 = 0x0855;
 const OBJECT: u16 = 0x080A;
 const SAME_AS_STYLE: u8 = 0x80;
@@ -40,6 +41,7 @@ pub(super) struct Look {
     picture: Option<u32>,
     special: bool,
     object: bool,
+    symbol: Option<(u16, u16)>,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -97,6 +99,7 @@ pub(super) struct Change {
     picture: Option<u32>,
     special: Option<bool>,
     object: Option<bool>,
+    symbol: Option<(u16, u16)>,
 }
 
 impl Change {
@@ -121,6 +124,9 @@ impl Change {
                 PICTURE => change.picture = u32_at(operand, 0).or(change.picture),
                 SPECIAL => change.special = Some(value != 0),
                 OBJECT => change.object = Some(value != 0),
+                SYMBOL => {
+                    change.symbol = u16_at(operand, 0).zip(u16_at(operand, 2)).or(change.symbol);
+                }
                 POSITION => {
                     change.vertical = Some(match value {
                         1 => Vertical::Superscript,
@@ -149,6 +155,7 @@ impl Change {
             picture: later.picture.or(self.picture),
             special: later.special.or(self.special),
             object: later.object.or(self.object),
+            symbol: later.symbol.or(self.symbol),
         }
     }
 
@@ -167,6 +174,7 @@ impl Change {
             picture: self.picture.or(look.picture),
             special: self.special.unwrap_or(look.special),
             object: self.object.unwrap_or(look.object),
+            symbol: self.symbol.or(look.symbol),
         }
     }
 }
@@ -191,6 +199,10 @@ impl Look {
 
     pub(super) fn object(&self) -> Option<u32> {
         self.picture.filter(|_| self.special && self.object)
+    }
+
+    pub(super) fn symbol(&self) -> Option<(u16, u16)> {
+        self.symbol
     }
 
     pub(super) fn caps(&self) -> bool {

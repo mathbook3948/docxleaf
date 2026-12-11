@@ -45,6 +45,8 @@ const DRAWINGS: usize = 100;
 const TEXT_BOX_TEXTS: usize = 112;
 const TEXT_BOX_STORY: usize = 6;
 const MAIN_FIELDS: usize = 32;
+const FONTS: usize = 30;
+const FONT_NAME: usize = 39;
 const HEADER_FIELDS: usize = 34;
 const FOOTNOTE_FIELDS: usize = 36;
 const COMMENT_FIELDS: usize = 38;
@@ -146,6 +148,7 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, embed: bool) -> Result<Documen
         shown: &shown,
         objects: &objects,
         fields: &field_kinds,
+        fonts: &fonts(&table, fib.pair(FONTS)),
         bookmarks: &bookmarks,
         paragraphs: &paragraphs,
         characters: &characters,
@@ -373,6 +376,32 @@ fn bounds(plc: &[u8], (start, length): (u32, u32)) -> Vec<u32> {
             start.saturating_add(reached)
         })
         .collect()
+}
+
+fn fonts(table: &[u8], pair: (u32, u32)) -> Vec<String> {
+    let mut entries = slice(table, pair)
+        .and_then(|sttb| sttb.get(4..))
+        .unwrap_or_default();
+    let mut names = Vec::new();
+    while let Some((size, rest)) = entries.split_first() {
+        #[cfg(test)]
+        worked(1);
+        let Some(entry) = rest.get(..usize::from(*size)) else {
+            break;
+        };
+        let units: Vec<u16> = entry
+            .get(FONT_NAME..)
+            .unwrap_or_default()
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| u16::from_le_bytes(*pair))
+            .take_while(|unit| *unit != 0)
+            .collect();
+        names.push(String::from_utf16_lossy(&units));
+        entries = &rest[usize::from(*size)..];
+    }
+    names
 }
 
 fn slice(bytes: &[u8], (start, length): (u32, u32)) -> Option<&[u8]> {
