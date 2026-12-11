@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::collections::HashSet;
 
 use super::u16_at;
 use super::u32_at;
@@ -13,12 +14,14 @@ const GROUP: u16 = 0xF003;
 const SHAPE_RECORD: u16 = 0xF004;
 const SHAPE_ID: u16 = 0xF00A;
 const MAX_NESTING: usize = 64;
+const CLUSTER_ID: usize = 1;
 
 #[derive(Default)]
 pub(super) struct TextBoxes {
     ranges: Vec<(u32, u32)>,
-    by_shape: HashMap<u32, usize>,
+    by_shape: HashMap<u32, Vec<usize>>,
     anchors: Vec<(u32, u32)>,
+    anchored: HashSet<usize>,
 }
 
 impl TextBoxes {
@@ -54,7 +57,11 @@ impl TextBoxes {
                 continue;
             }
             let top = tops.get(&shape).copied().unwrap_or(shape);
-            boxes.by_shape.entry(top).or_insert(boxes.ranges.len());
+            boxes
+                .by_shape
+                .entry(top)
+                .or_default()
+                .push(boxes.ranges.len());
             boxes.ranges.push((start, end));
         }
         let plc = super::slice(table, shapes).unwrap_or_default();
@@ -69,6 +76,9 @@ impl TextBoxes {
             ) else {
                 break;
             };
+            if let Some(indices) = boxes.by_shape.get(&shape) {
+                boxes.anchored.extend(indices.iter().copied());
+            }
             boxes.anchors.push((cp, shape));
         }
         boxes.anchors.sort_by_key(|(cp, _)| *cp);
@@ -79,8 +89,12 @@ impl TextBoxes {
         &self.anchors
     }
 
-    pub(super) fn of_shape(&self, shape: u32) -> Option<usize> {
-        self.by_shape.get(&shape).copied()
+    pub(super) fn of_shape(&self, shape: u32) -> &[usize] {
+        self.by_shape.get(&shape).map_or(&[], Vec::as_slice)
+    }
+
+    pub(super) fn anchored(&self, index: usize) -> bool {
+        self.anchored.contains(&index)
     }
 
     pub(super) fn ranges(&self) -> &[(u32, u32)] {
@@ -107,12 +121,12 @@ fn drawing_groups(content: &[u8], tops: &mut HashMap<u32, u32>) {
         return;
     };
     let mut at = RECORD.saturating_add(first);
-    while let Some(rest) = content.get(at + 1..) {
+    while let Some(rest) = content.get(at + CLUSTER_ID..) {
         let Some((_, _, body)) = records(rest).next() else {
             break;
         };
         outside(body, 0, tops);
-        at += 1 + RECORD + body.len();
+        at += CLUSTER_ID + RECORD + body.len();
     }
 }
 

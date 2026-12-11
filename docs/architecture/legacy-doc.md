@@ -60,7 +60,8 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - Bookmarks become anchors where they start, and the shared anchor pass keeps only those a link points to and unwraps links to bookmarks that do not exist, as for DOCX.
 - A text box's text is its range of the text box story, and it shows after the paragraph that holds the anchor of its shape, as DOCX text boxes do.
 - A text box whose shape sits inside a group belongs to the group's top shape, found by walking the drawing's shape groups once, since only top shapes have anchors in the text.
-- A text box whose shape has no anchor still shows, at the end of the document, so its text is never lost.
+- Every text box of a group shows after the group's anchor, in the order of the text box story.
+- A text box whose shape has no anchor still shows, at the end of the document, so its text is never lost, while one whose anchor sits in hidden or deleted text stays hidden with it.
 - Each text box is built at most once however many anchors name its shape.
 - Text box bounds are cut to the text box story and never go back, as note bounds are, so text boxes cannot share text.
 - Header text boxes and pictures of `.doc` files are not read yet.

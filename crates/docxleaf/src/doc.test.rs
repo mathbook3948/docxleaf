@@ -1091,3 +1091,28 @@ fn text_box_ranges_that_go_back_share_no_text() {
     let output = crate::to_markdown(&file).unwrap().len();
     assert!(output <= 2 * file.len(), "{output} {}", file.len());
 }
+
+#[test]
+fn every_text_box_of_a_group_follows_its_anchor() {
+    let file = with_text_boxes(
+        "Before\u{8}after\rLast\r",
+        &[(2001, "First box\r"), (2002, "Second box\r")],
+        &[(6, 2000)],
+        &[&[2000, 2001, 2002]],
+    );
+    assert_eq!(
+        crate::to_markdown(&file).unwrap(),
+        "Beforeafter\n\nFirst box\n\nSecond box\n\nLast\n"
+    );
+}
+
+#[test]
+fn a_text_box_anchored_in_hidden_text_stays_hidden() {
+    let file = with_text_boxes(
+        "A\u{13} SET x \u{8}\u{14}\u{15}b\rLast\r",
+        &[(1025, "Secret box\r")],
+        &[(8, 1025)],
+        &[],
+    );
+    assert_eq!(crate::to_markdown(&file).unwrap(), "Ab\n\nLast\n");
+}

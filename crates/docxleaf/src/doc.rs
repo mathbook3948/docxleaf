@@ -123,7 +123,7 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits) -> Result<Document, Error> {
         Some(&boxes),
     );
     for (index, range) in boxes.ranges().iter().enumerate() {
-        if !main.boxes.contains(&index) {
+        if !boxes.anchored(index) {
             let mut blocks = build::story(&context, *range, None, None).blocks;
             main.blocks.append(&mut blocks);
         }

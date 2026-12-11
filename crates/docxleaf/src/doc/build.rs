@@ -47,7 +47,6 @@ pub(super) struct Context<'d> {
 pub(super) struct Story {
     pub(super) blocks: Vec<Block>,
     pub(super) references: Vec<Reference>,
-    pub(super) boxes: HashSet<usize>,
 }
 
 pub(super) fn story(
@@ -107,11 +106,10 @@ pub(super) fn story(
         while let Some((at, shape)) = anchors.get(next_anchor)
             && at <= cp
         {
-            if at == cp
-                && builder.hidden == 0
-                && let Some(text_box) = boxes.and_then(|boxes| boxes.of_shape(*shape))
-            {
-                builder.text_box(text_box, boxes);
+            if at == cp && builder.hidden == 0 && builder.look_at(*position).shown() {
+                for text_box in boxes.map_or(&[][..], |boxes| boxes.of_shape(*shape)) {
+                    builder.text_box(*text_box, boxes);
+                }
             }
             next_anchor += 1;
         }
@@ -183,7 +181,6 @@ pub(super) fn story(
     Story {
         blocks: builder.blocks,
         references: builder.references,
-        boxes: builder.boxes,
     }
 }
 
