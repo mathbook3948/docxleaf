@@ -36,7 +36,7 @@ const FOOTNOTE_TEXTS: usize = 3;
 const SECTIONS: usize = 6;
 const HEADERS: usize = 11;
 const PROPERTIES: usize = 31;
-const SEPARATOR_FLAGS: usize = 1;
+const DOP_SEPARATORS: usize = 1;
 const SLOTS: usize = 6;
 const OLD_HEADER_FLAGS: u8 = 153;
 const CHARACTER_BINS: usize = 12;
@@ -631,10 +631,9 @@ fn headers(plc: &[u8], properties: &[u8], sections: &[u8], word: &[u8]) -> Vec<u
     let Some(first) = bounds.first() else {
         return Vec::new();
     };
-    let count = sections.len().saturating_sub(4) / (4 + SED);
-    let flags = std::iter::once(properties.get(SEPARATOR_FLAGS).copied().unwrap_or(0)).chain(
-        (0..count).map(|index| {
-            u32_at(sections, (count + 1) * 4 + index * SED + SEPX_AT)
+    let flags = std::iter::once(properties.get(DOP_SEPARATORS).copied().unwrap_or(0)).chain(
+        sepx_slots(sections).map(|at| {
+            u32_at(sections, at)
                 .and_then(|sepx| {
                     old_sprms(old_sepx(word, sepx))
                         .filter(|(code, _)| *code == OLD_HEADER_FLAGS)
@@ -689,14 +688,17 @@ fn old_sepx(word: &[u8], sepx: u32) -> &[u8] {
         .unwrap_or_default()
 }
 
+fn sepx_slots(plc: &[u8]) -> impl Iterator<Item = usize> + use<> {
+    let count = plc.len().saturating_sub(4) / (4 + SED);
+    (0..count).map(move |index| (count + 1) * 4 + index * SED + SEPX_AT)
+}
+
 fn sections(plc: &[u8], word: &[u8], out: &mut Vec<u8>) -> Vec<u8> {
     let mut plc = plc.to_vec();
-    let count = plc.len().saturating_sub(4) / (4 + SED);
     let mut written = std::collections::HashMap::new();
-    for index in 0..count {
+    for at in sepx_slots(&plc) {
         #[cfg(test)]
         super::worked(1);
-        let at = (count + 1) * 4 + index * SED + SEPX_AT;
         let Some(sepx) = u32_at(&plc, at) else {
             break;
         };
