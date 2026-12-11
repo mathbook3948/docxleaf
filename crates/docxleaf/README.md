@@ -140,8 +140,8 @@ Converting the same generated files to Markdown on one machine. The first three 
 | Input | docxleaf | mammoth.js | markitdown | pandoc | docx2python | docling |
 | --- | --- | --- | --- | --- | --- | --- |
 | One page | 3.8 ms, 3.9 MiB | 9.4 x slower, 75 MiB | 31 x slower, 107 MiB | n/a (whole process only), 116 MiB | 1.2 x slower, 24 MiB | 4.7 x slower, 653 MiB |
-| 300-page report | 34.4 ms, 12.0 MiB | 13 x slower, 241 MiB | 87 x slower, 172 MiB | n/a (whole process only), 241 MiB | 54 x slower, 76 MiB | 98 x slower, 715 MiB |
-| 200 tables | 110.6 ms, 39.1 MiB | 13 x slower, 738 MiB | 122 x slower, 390 MiB | n/a (whole process only), 523 MiB | 80 x slower, 245 MiB | 62 x slower, 786 MiB |
+| 300-page report | 34.4 ms, 12.0 MiB | 13 x slower, 241 MiB | 87 x slower, 172 MiB | n/a (whole process only), 241 MiB | 54 x slower, 77 MiB | 98 x slower, 715 MiB |
+| 200 tables | 110.6 ms, 39.1 MiB | 13 x slower, 738 MiB | 122 x slower, 391 MiB | n/a (whole process only), 523 MiB | 80 x slower, 245 MiB | 62 x slower, 786 MiB |
 | One page, a fresh process | 5 ms | 147 ms, 28 x slower | 451 ms, 85 x slower | 103 ms, 19 x slower | 66 ms, 12 x slower | 3233 ms, 606 x slower |
 | 300-page report, a fresh process | 38 ms | 641 ms, 17 x slower | 3312 ms, 86 x slower | 1743 ms, 45 x slower | 1907 ms, 50 x slower | 6397 ms, 166 x slower |
 | 200 tables, a fresh process | 124 ms | 1765 ms, 14 x slower | 13443 ms, 109 x slower | 4316 ms, 35 x slower | 8887 ms, 72 x slower | 9872 ms, 80 x slower |
