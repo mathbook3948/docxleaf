@@ -1269,6 +1269,34 @@ fn equation_objects_read_as_latex() {
 }
 
 #[test]
+fn equations_in_hidden_or_deleted_text_stay_hidden() {
+    let with = |extra: &[u8]| -> String {
+        let text = "A \u{13} EMBED Equation.3 \u{14}\u{1}\u{15} B \u{13} EMBED Equation.3 \u{14}\u{1}\u{15}\r";
+        let first = text.find('\u{14}').unwrap();
+        let second = text.rfind('\u{14}').unwrap();
+        let mut hidden = object_run(7);
+        hidden.extend_from_slice(extra);
+        let shown = object_run(7);
+        let runs: [(usize, &[u8]); 4] = [
+            (2, &hidden),
+            (first + 1, &hidden),
+            (first + 4, &[]),
+            (second, &shown),
+        ];
+        let (word, table) = word_streams(&[formatted(text, 0, &runs)], &styles(), &[]);
+        let native = equation_native();
+        let file = compound_streams(&[
+            ("WordDocument", &word),
+            ("1Table", &table),
+            ("ObjectPool/_7/Equation Native", &native),
+        ]);
+        crate::to_markdown(&file).unwrap()
+    };
+    assert_eq!(with(&[0x3C, 0x08, 1]), "A B $x^{2}$\n");
+    assert_eq!(with(&[0x00, 0x08, 1]), "A B $x^{2}$\n");
+}
+
+#[test]
 fn many_objects_stay_linear() {
     let work_for = |count: usize| -> usize {
         let text = "\u{13} EMBED Equation.3 \u{14}x\u{15}".repeat(count) + "\r";

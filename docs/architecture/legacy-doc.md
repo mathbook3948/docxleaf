@@ -72,6 +72,7 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - A picture character of an embedded object is skipped, since its run names an object storage rather than a picture.
 - Alternative text shows only while the text shown so far fits in the bytes of the table and `Data` streams, so one picture named many times cannot multiply the output.
 - An embedded MathType or Equation Editor 3.0 object is found by the object id on the run of its field separator, and reads as inline LaTeX from the object's `Equation Native` stream with the same reader as DOCX, while the picture Word saved for it stays hidden.
+- An equation object anchored in hidden text or a tracked deletion stays hidden together with its saved picture, and is not read, so a later shown reference to the same object still shows it.
 - An equation object is read at most once, and its stream size is charged to a budget the size of the file, so a document that names many objects cannot read more than the file holds.
 - The compound file's directory is indexed once, so each object storage is found without walking the whole tree again.
 - An object that is not an equation, or that cannot be read, keeps the result Word saved for it.

@@ -25,16 +25,23 @@ impl<'c> Objects<'c> {
         }
     }
 
+    pub(super) fn is_equation(&self, id: u32) -> bool {
+        self.native(id).is_some()
+    }
+
     pub(super) fn equation(&self, id: u32) -> Option<String> {
         if !self.shown.borrow_mut().insert(id) {
             return None;
         }
-        let storage = format!("_{id}");
-        let index = self.compound.find(&[POOL, &storage, EQUATION])?;
+        let index = self.native(id)?;
         let size = usize::try_from(self.compound.size(index)?).ok()?;
         let budget = self.budget.get().checked_sub(size)?;
         self.budget.set(budget);
         let native = self.compound.read(index, size)?;
         math::equation(&native, self.max_depth)
+    }
+
+    fn native(&self, id: u32) -> Option<usize> {
+        self.compound.find(&[POOL, &format!("_{id}"), EQUATION])
     }
 }

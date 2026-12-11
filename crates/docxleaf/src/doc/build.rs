@@ -286,18 +286,23 @@ impl Builder<'_, '_> {
     }
 
     fn equation(&mut self, position: u32) -> bool {
-        let Some(id) = self.look_at(position).object() else {
+        let look = self.look_at(position);
+        let Some(id) = look
+            .object()
+            .filter(|id| self.context.objects.is_equation(*id))
+        else {
             return false;
         };
+        if self.hidden != 1 || !look.shown() {
+            return true;
+        }
         let Some(latex) = self.context.objects.equation(id) else {
             return false;
         };
-        if self.hidden == 1 {
-            self.inline(Inline::Math {
-                latex,
-                display: false,
-            });
-        }
+        self.inline(Inline::Math {
+            latex,
+            display: false,
+        });
         true
     }
 
