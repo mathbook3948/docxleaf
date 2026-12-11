@@ -35,7 +35,7 @@ The python-docx row is not a converter. It walks paragraphs and tables in body o
 
 Docling's own peak and the launcher's differ by about 80 MiB on `small.docx`, and this is what was checked, with the same command measured each way.
 
-- The gap is not child processes. `strace -f` on a conversion shows two, `ldconfig -p` and `uname -p`, each started with `vfork` and `exec` during import. `RUSAGE_CHILDREN` in the docling process shows them with 3 ms of user CPU and a peak of 595 MiB, below the process's own 663 MiB. A run that skips interpreter shutdown with `os._exit(0)` reports the same peak through `wait4` as it reports itself, so the children add nothing.
+- The gap is not child processes. `strace -f` on a conversion shows two, `ldconfig -p` and `uname -p`, each started with `vfork` and `exec` during import. `RUSAGE_CHILDREN` in the docling process shows them with 3 ms of user CPU and a peak of 595 MiB, below the process's own 663 MiB at the time of that check. A run that skips interpreter shutdown with `os._exit(0)` reports the same peak through `wait4` as it reports itself, so the children add nothing.
 - The gap comes after docling's own report. A normal exit adds the gap to what `wait4` reads, and the process's resident set grows during interpreter shutdown, after the report is printed. Markitdown does not do this. The cause of the growth was not investigated.
 - Threads are not the reason. Docling uses 10 threads at most, and they belong to one process, so they are already in its own peak.
 - The launcher value is the peak of the whole process including its shutdown, and the self-reported one stops before it. Both are published.
