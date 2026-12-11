@@ -2,6 +2,7 @@ use std::cell::RefCell;
 
 use crate::anchors;
 use crate::cfb;
+use crate::cfb::Compound;
 use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::limits::Limits;
@@ -16,6 +17,7 @@ mod boxes;
 mod build;
 mod characters;
 mod lists;
+mod objects;
 mod pictures;
 mod properties;
 mod references;
@@ -85,14 +87,16 @@ pub(crate) fn is_word_document(bytes: &[u8]) -> bool {
 }
 
 pub(crate) fn read(bytes: &[u8], limits: &Limits, embed: bool) -> Result<Document, Error> {
+    let compound = Compound::open(bytes).ok_or_else(damaged)?;
     let mut total = 0u64;
-    let word = stream(bytes, WORD_DOCUMENT, limits, &mut total)?;
+    let word = stream(&compound, WORD_DOCUMENT, limits, &mut total)?;
     let fib = Fib::read(&word)?;
-    let table = stream(bytes, fib.table, limits, &mut total)?;
-    let data = match cfb::stream_size(bytes, DATA) {
-        Some(_) => stream(bytes, DATA, limits, &mut total)?,
+    let table = stream(&compound, fib.table, limits, &mut total)?;
+    let data = match compound.find(&[DATA]) {
+        Some(_) => stream(&compound, DATA, limits, &mut total)?,
         None => Vec::new(),
     };
+    let objects = objects::Objects::new(&compound, bytes.len(), limits.max_depth);
     let text = text::read(&word, &table, &fib).ok_or_else(damaged)?;
     let drawings = pictures::Drawings::read(&table, fib.pair(DRAWINGS));
     let shown = RefCell::new(pictures::Shown::new(table.len().saturating_add(data.len())));
@@ -114,6 +118,7 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, embed: bool) -> Result<Documen
         data: &data,
         drawings: &drawings,
         shown: &shown,
+        objects: &objects,
         bookmarks: &bookmarks,
         paragraphs: &paragraphs,
         characters: &characters,
@@ -279,8 +284,14 @@ impl Fib {
     }
 }
 
-fn stream(bytes: &[u8], name: &str, limits: &Limits, total: &mut u64) -> Result<Vec<u8>, Error> {
-    let size = cfb::stream_size(bytes, name).ok_or_else(damaged)?;
+fn stream(
+    compound: &Compound<'_>,
+    name: &str,
+    limits: &Limits,
+    total: &mut u64,
+) -> Result<Vec<u8>, Error> {
+    let index = compound.find(&[name]).ok_or_else(damaged)?;
+    let size = compound.size(index).ok_or_else(damaged)?;
     if size > limits.max_part_bytes {
         return Err(Error::new(
             ErrorKind::LimitExceeded,
@@ -301,7 +312,7 @@ fn stream(bytes: &[u8], name: &str, limits: &Limits, total: &mut u64) -> Result<
         ));
     }
     let max = usize::try_from(size).unwrap_or(usize::MAX);
-    cfb::stream(bytes, name, max).ok_or_else(damaged)
+    compound.read(index, max).ok_or_else(damaged)
 }
 
 fn damaged() -> Error {

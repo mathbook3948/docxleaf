@@ -189,6 +189,10 @@ impl Look {
         self.picture.filter(|_| self.special && !self.object)
     }
 
+    pub(super) fn object(&self) -> Option<u32> {
+        self.picture.filter(|_| self.special && self.object)
+    }
+
     pub(super) fn caps(&self) -> bool {
         self.caps
     }
