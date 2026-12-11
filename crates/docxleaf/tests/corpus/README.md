@@ -80,6 +80,8 @@ After a change to the output, write the `.md` again with `cargo run --example to
 | `poi/crash-517626e815e0afa9decd0ebb6d1dee63fb9907dd.docx` | `test-data/document/crash-517626e815e0afa9decd0ebb6d1dee63fb9907dd.docx` |
 | `poi/Bug44431.doc` | `test-data/document/Bug44431.doc` |
 | `poi/Bug45877.doc` | `test-data/document/Bug45877.doc` |
+| `poi/endingnote.doc` | `test-data/document/endingnote.doc` |
+| `poi/footnote.doc` | `test-data/document/footnote.doc` |
 | `poi/Lists.doc` | `test-data/document/Lists.doc` |
 | `poi/PasswordProtected.doc` | `test-data/document/PasswordProtected.doc` |
 | `poi/TestChineseProperties.doc` | `test-data/hpsf/TestChineseProperties.doc` |

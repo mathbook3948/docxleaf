@@ -3,10 +3,12 @@ use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::limits::Limits;
 use crate::model::Document;
+use crate::model::Note;
 
 mod build;
 mod characters;
 mod lists;
+mod notes;
 mod properties;
 mod sections;
 mod text;
@@ -18,6 +20,13 @@ const ENCRYPTED: u16 = 0x0100;
 const TABLE_ONE: u16 = 0x0200;
 const FIB_BASE: usize = 32;
 const MAIN_LENGTH: usize = 3;
+const STORIES: usize = 8;
+const FOOTNOTE_STORY: usize = 1;
+const ENDNOTE_STORY: usize = 5;
+const FOOTNOTE_REFERENCES: usize = 4;
+const FOOTNOTE_TEXTS: usize = 6;
+const ENDNOTE_REFERENCES: usize = 92;
+const ENDNOTE_TEXTS: usize = 94;
 const STYLE_SHEET: usize = 2;
 const SECTIONS: usize = 12;
 const CHARACTER_BINS: usize = 24;
@@ -55,28 +64,44 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits) -> Result<Document, Error> {
     let word = stream(bytes, WORD_DOCUMENT, limits, &mut total)?;
     let fib = Fib::read(&word)?;
     let table = stream(bytes, fib.table, limits, &mut total)?;
-    let text = text::main_text(&word, &table, &fib).ok_or_else(damaged)?;
-    let paragraphs = properties::Paragraphs::read(&word, &table, fib.paragraphs);
-    let characters = characters::Characters::read(&word, &table, fib.characters);
-    let styles = properties::Styles::read(&table, fib.styles);
-    let sections = sections::Sections::read(&word, &table, fib.sections);
-    let numbering = lists::numbering(&table, fib.lists, fib.list_instances);
-    let deepest = (limits.max_depth / LEVELS_PER_TABLE).max(1);
-    let (blocks, sections) = build::blocks(
-        &text,
-        &paragraphs,
-        &characters,
-        &styles,
-        &numbering,
-        &sections,
-        deepest,
+    let text = text::read(&word, &table, &fib).ok_or_else(damaged)?;
+    let paragraphs = properties::Paragraphs::read(&word, &table, fib.pair(PARAGRAPH_BINS));
+    let characters = characters::Characters::read(&word, &table, fib.pair(CHARACTER_BINS));
+    let styles = properties::Styles::read(&table, fib.pair(STYLE_SHEET));
+    let sections = sections::Sections::read(&word, &table, fib.pair(SECTIONS));
+    let numbering = lists::numbering(&table, fib.pair(LISTS), fib.pair(LIST_INSTANCES));
+    let notes = notes::Notes::read(
+        &table,
+        fib.notes(FOOTNOTE_REFERENCES, FOOTNOTE_TEXTS, FOOTNOTE_STORY),
+        fib.notes(ENDNOTE_REFERENCES, ENDNOTE_TEXTS, ENDNOTE_STORY),
     );
+    let context = build::Context {
+        text: &text,
+        paragraphs: &paragraphs,
+        characters: &characters,
+        styles: &styles,
+        numbering: &numbering,
+        sections: &sections,
+        deepest: (limits.max_depth / LEVELS_PER_TABLE).max(1),
+    };
+    let main = build::story(&context, (0, fib.lengths[0]), Some(&notes));
+    let notes = main
+        .notes
+        .iter()
+        .map(|(kind, index)| Note {
+            kind: *kind,
+            blocks: notes
+                .text(*kind, *index)
+                .map(|range| build::story(&context, range, None).blocks)
+                .unwrap_or_default(),
+        })
+        .collect();
     Ok(Document {
-        blocks,
-        notes: Vec::new(),
+        blocks: main.blocks,
+        notes,
         comments: Vec::new(),
         running: Vec::new(),
-        sections,
+        sections: sections.model(),
         even_and_odd_headers: false,
         pictures: Vec::new(),
     })
@@ -84,14 +109,8 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits) -> Result<Document, Error> {
 
 struct Fib {
     table: &'static str,
-    main_length: u32,
-    clx: (u32, u32),
-    styles: (u32, u32),
-    sections: (u32, u32),
-    paragraphs: (u32, u32),
-    characters: (u32, u32),
-    lists: (u32, u32),
-    list_instances: (u32, u32),
+    lengths: [u32; STORIES],
+    blob: Vec<(u32, u32)>,
 }
 
 impl Fib {
@@ -117,29 +136,59 @@ impl Fib {
         let shorts = usize::from(u16_at(word, FIB_BASE).ok_or_else(damaged)?);
         let longs_at = FIB_BASE + 2 + shorts * 2;
         let longs = usize::from(u16_at(word, longs_at).ok_or_else(damaged)?);
-        let main_length = u32_at(word, longs_at + 2 + MAIN_LENGTH * 4).ok_or_else(damaged)?;
-        let blob = longs_at + 2 + longs * 4 + 2;
-        let pair = |index: usize| -> Result<(u32, u32), Error> {
-            Ok((
-                u32_at(word, blob + index * 4).ok_or_else(damaged)?,
-                u32_at(word, blob + index * 4 + 4).ok_or_else(damaged)?,
-            ))
-        };
-        Ok(Self {
+        let mut lengths = [0; STORIES];
+        for (index, length) in lengths.iter_mut().enumerate() {
+            *length = u32_at(word, longs_at + 2 + (MAIN_LENGTH + index) * 4).unwrap_or(0);
+        }
+        u32_at(word, longs_at + 2 + MAIN_LENGTH * 4).ok_or_else(damaged)?;
+        let blob_at = longs_at + 2 + longs * 4;
+        let pairs = usize::from(u16_at(word, blob_at).ok_or_else(damaged)?);
+        let blob = (0..pairs * 2)
+            .map_while(|index| u32_at(word, blob_at + 2 + index * 4))
+            .collect::<Vec<u32>>()
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|[start, length]| (*start, *length))
+            .collect();
+        let fib = Self {
             table: if flags & TABLE_ONE != 0 {
                 "1Table"
             } else {
                 "0Table"
             },
-            main_length,
-            clx: pair(CLX)?,
-            styles: pair(STYLE_SHEET)?,
-            sections: pair(SECTIONS)?,
-            paragraphs: pair(PARAGRAPH_BINS)?,
-            characters: pair(CHARACTER_BINS)?,
-            lists: pair(LISTS).unwrap_or_default(),
-            list_instances: pair(LIST_INSTANCES).unwrap_or_default(),
-        })
+            lengths,
+            blob,
+        };
+        for index in [CLX, STYLE_SHEET, SECTIONS, PARAGRAPH_BINS, CHARACTER_BINS] {
+            if index / 2 >= fib.blob.len() {
+                return Err(damaged());
+            }
+        }
+        Ok(fib)
+    }
+
+    fn pair(&self, index: usize) -> (u32, u32) {
+        self.blob.get(index / 2).copied().unwrap_or_default()
+    }
+
+    fn story_start(&self, story: usize) -> u32 {
+        self.lengths[..story]
+            .iter()
+            .fold(0u32, |sum, length| sum.saturating_add(*length))
+    }
+
+    fn total_length(&self) -> u32 {
+        let others = self.lengths[1..].iter().any(|length| *length > 0);
+        self.story_start(STORIES).saturating_add(u32::from(others))
+    }
+
+    fn notes(&self, references: usize, texts: usize, story: usize) -> notes::Plcs {
+        notes::Plcs {
+            references: self.pair(references),
+            texts: self.pair(texts),
+            story: self.story_start(story),
+        }
     }
 }
 

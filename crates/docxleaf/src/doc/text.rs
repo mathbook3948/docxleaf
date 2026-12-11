@@ -23,8 +23,8 @@ impl Text {
     }
 }
 
-pub(super) fn main_text(word: &[u8], table: &[u8], fib: &Fib) -> Option<Text> {
-    let clx = super::slice(table, fib.clx)?;
+pub(super) fn read(word: &[u8], table: &[u8], fib: &Fib) -> Option<Text> {
+    let clx = super::slice(table, fib.pair(super::CLX))?;
     let mut at = 0;
     while clx.get(at) == Some(&1) {
         let size = usize::from(super::u16_at(clx, at + 1)?);
@@ -36,7 +36,7 @@ pub(super) fn main_text(word: &[u8], table: &[u8], fib: &Fib) -> Option<Text> {
     let length = usize::try_from(u32_at(clx, at + 1)?).ok()?;
     let pieces = clx.get(at + 5..at.checked_add(5)?.checked_add(length)?)?;
     let count = length.checked_sub(4)? / (4 + PIECE);
-    let wanted = usize::try_from(fib.main_length).ok()?.min(word.len());
+    let wanted = usize::try_from(fib.total_length()).ok()?.min(word.len());
     let mut text = Text {
         characters: Vec::with_capacity(wanted),
         positions: Vec::with_capacity(wanted),
