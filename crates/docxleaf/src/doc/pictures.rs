@@ -9,6 +9,7 @@ use crate::model::Document;
 use crate::model::ImageTarget;
 use crate::model::Inline;
 use crate::model::PictureSource;
+use crate::xml::is_document_char;
 
 use super::objects::Objects;
 use super::u16_at;
@@ -472,7 +473,7 @@ fn described(text: &[u8]) -> String {
         .collect();
     String::from_utf16_lossy(&units)
         .chars()
-        .filter(|character| !character.is_control())
+        .filter(|character| is_document_char(*character))
         .collect()
 }
 
