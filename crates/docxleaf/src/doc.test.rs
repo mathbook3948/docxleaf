@@ -543,6 +543,24 @@ fn toggles_follow_the_paragraph_style() {
 }
 
 #[test]
+fn a_heading_drops_its_style_emphasis_before_direct_toggles() {
+    let mut styles = formatting_styles();
+    styles[1].character = &[0x35, 0x08, 1, 0x3E, 0x2A, 1];
+    let runs: [(usize, &[u8]); 3] = [(0, &[]), (5, &FLIP_BOLD), (10, &BOLD)];
+    let file = word_97(&[formatted("Head flip on\r", 1, &runs)], &styles, &[]);
+    assert_eq!(crate::to_markdown(&file).unwrap(), "# Head flip **on**\n");
+}
+
+#[test]
+fn headings_past_level_six_read_as_level_six() {
+    let text = markdown(&[
+        styled("Deep\r", 0, &[0x40, 0x26, 8]),
+        styled("Body\r", 0, &[0x40, 0x26, 9]),
+    ]);
+    assert_eq!(text, "###### Deep\n\nBody\n");
+}
+
+#[test]
 fn many_runs_stay_linear() {
     let runs = |count: usize| -> usize {
         let text = "ab".repeat(count) + "\r";

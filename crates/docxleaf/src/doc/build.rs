@@ -475,16 +475,12 @@ impl Builder<'_, '_> {
             return look;
         }
         let styles = self.context.styles;
-        let paragraph = styles.look(facts.style);
-        let paragraph = if key.2 {
-            paragraph.without_emphasis()
-        } else {
-            paragraph
-        };
-        let look = self
-            .context
-            .characters
-            .look(run, paragraph, &|character| styles.change(character));
+        let look = self.context.characters.look(
+            run,
+            styles.look(facts.style),
+            &|character| styles.change(character),
+            key.2,
+        );
         self.look = Some((key, look));
         look
     }
@@ -505,7 +501,7 @@ impl Builder<'_, '_> {
             .outline
             .map(|level| level + 1)
             .or(self.context.styles.role(facts.style).heading)
-            .filter(|level| *level <= MAX_HEADING)
+            .map(|level| level.min(MAX_HEADING))
     }
 
     fn inline(&mut self, inline: Inline) {
