@@ -202,6 +202,32 @@ fn start_override_restarts() {
 }
 
 #[test]
+fn an_overridden_parent_shown_in_a_label_counts_as_used() {
+    let n = numbering(&format!(
+        "{}{}{}",
+        abstract_num(
+            0,
+            &format!(
+                "{}{}",
+                lvl(0, Some(1), "decimal", "%1", ""),
+                lvl(1, Some(1), "decimal", "%1.%2", "")
+            )
+        ),
+        num(1, 0, ""),
+        num(
+            2,
+            0,
+            r#"<w:lvlOverride w:ilvl="0"><w:startOverride w:val="2"/></w:lvlOverride><w:lvlOverride w:ilvl="1"><w:startOverride w:val="99"/></w:lvlOverride>"#
+        )
+    ));
+    let mut c = Counters::default();
+    assert_eq!(c.next(&n, "1", 0), label("1"));
+    assert_eq!(c.next(&n, "2", 1), label("2.99"));
+    assert_eq!(c.next(&n, "1", 1), label("2.100"));
+    assert_eq!(c.next(&n, "1", 0), label("3"));
+}
+
+#[test]
 fn level_override_replaces_definition() {
     let n = numbering(&format!(
         "{}{}",

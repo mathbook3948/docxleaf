@@ -369,6 +369,11 @@ impl Counters {
         };
         state.value = Some(value);
         state.start_override = None;
+        for shallower in states.iter_mut().take(index) {
+            if shallower.value.is_none() {
+                shallower.value = shallower.start_override.take();
+            }
+        }
         for (deeper, state) in states.iter_mut().enumerate().skip(index.saturating_add(1)) {
             let restart = numbering
                 .definition(num, owner, deeper)
