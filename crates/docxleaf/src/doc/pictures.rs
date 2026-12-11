@@ -41,7 +41,7 @@ const UID: usize = 16;
 const DEFLATE: u8 = 0;
 const BITMAP_FILE_HEADER: usize = 14;
 const MAX_NESTING: usize = 64;
-const CLUSTER_ID: usize = 1;
+const DRAWING_LOCATION: usize = 1;
 const OBJECT: char = 'o';
 
 #[derive(Clone, Default)]
@@ -169,13 +169,13 @@ impl Drawings {
             }
         }
         let mut at = first_at + first.len();
-        while let Some(rest) = content.get(at + CLUSTER_ID..) {
+        while let Some(rest) = content.get(at + DRAWING_LOCATION..) {
             let Some((_, _, _, body)) = records(rest).next() else {
                 break;
             };
             collect_shapes(body, 0, &mut drawings.shapes);
             outside(body, 0, &mut drawings);
-            at += CLUSTER_ID + RECORD + body.len();
+            at += DRAWING_LOCATION + RECORD + body.len();
         }
         drawings
     }
