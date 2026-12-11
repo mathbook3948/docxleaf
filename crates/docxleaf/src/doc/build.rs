@@ -544,13 +544,24 @@ impl Builder<'_, '_> {
     }
 
     fn floating_shape(&mut self, id: u32, position: u32) {
+        if !self.look_at(position).shown() {
+            return;
+        }
+        self.drawn_shape(id);
+        let drawings = self.context.drawings;
+        let members = drawings.members(id);
+        if !members.is_empty() && self.context.shown.borrow_mut().first_group(id) {
+            for member in members {
+                self.drawn_shape(*member);
+            }
+        }
+    }
+
+    fn drawn_shape(&mut self, id: u32) {
         let drawings = self.context.drawings;
         let Some(shape) = drawings.shape(id) else {
             return;
         };
-        if !self.look_at(position).shown() {
-            return;
-        }
         if let Some(picture) = shape.picture {
             let alt = self.context.shown.borrow_mut().alt(&shape.alt);
             self.inline(Inline::Image {

@@ -1472,6 +1472,36 @@ fn objects_outside_fields_show_their_equation_or_saved_picture() {
 }
 
 #[test]
+fn pictures_inside_a_group_show_once_where_the_group_is_anchored() {
+    let (mut word, mut table) = story_streams(&Stories {
+        main: "Group\u{8}\rAgain\u{8}\r",
+        ..Stories::default()
+    });
+    let shapes = Shapes {
+        texts: 112,
+        anchors_at: 80,
+        boxes: &[],
+        anchors: &[(5, 2000), (12, 2000)],
+    };
+    place_shapes(&mut word, &mut table, &shapes);
+    let store = record(0x0F | (1 << 4), 0xF001, &blip_entry(&png_blip()));
+    let mut drawings = record(0x0F, 0xF000, &store);
+    drawings.push(0);
+    let mut members = described_shape(2000, None, "");
+    members.extend(described_shape(2001, Some(1), "First"));
+    members.extend(described_shape(2002, Some(1), "Second"));
+    let mut children = shape(1024);
+    children.extend(record(0x0F, 0xF003, &members));
+    drawings.extend(record(0x0F, 0xF002, &record(0x0F, 0xF003, &children)));
+    point_at(&mut word, &mut table, 100, &drawings);
+    let file = word_file(&word, &table);
+    assert_eq!(
+        crate::to_markdown(&file).unwrap(),
+        "Group![First]()![Second]()\n\nAgain\n"
+    );
+}
+
+#[test]
 fn every_text_box_of_a_group_follows_its_anchor() {
     let file = with_text_boxes(
         "Before\u{8}after\rLast\r",
