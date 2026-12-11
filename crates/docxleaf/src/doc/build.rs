@@ -79,7 +79,7 @@ pub(super) fn blocks(
             _ if builder.hidden > 0 => {}
             '\u{b}' => builder.inline(Inline::LineBreak),
             '\u{1e}' => builder.text.push('-'),
-            other if other == '\t' || other >= ' ' => builder.text.push(other),
+            other if other == '\t' || !other.is_control() => builder.text.push(other),
             _ => {}
         }
     }
