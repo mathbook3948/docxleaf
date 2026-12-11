@@ -14,7 +14,7 @@ fn corpus_files() -> Vec<PathBuf> {
             let file = file.unwrap().path();
             if file
                 .extension()
-                .is_some_and(|extension| extension == "docx")
+                .is_some_and(|extension| extension == "docx" || extension == "doc")
             {
                 files.push(file);
             }

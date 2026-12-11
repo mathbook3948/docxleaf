@@ -9,6 +9,7 @@ Programs that read Word documents for their content, such as search indexers and
 ## Decisions
 
 - docxleaf is a library crate that reads a DOCX file and returns its content as Markdown.
+- It also reads the legacy binary `.doc` format of Word 97 and later into the same Markdown, through the same functions, since readers still meet such files and the compound file reader is already there.
 - The Markdown keeps the document's headings, paragraphs, lists with their numbering, tables, links, emphasis, and footnotes and endnotes, in reading order.
 - Where the file records a page boundary, the Markdown carries a page marker.
 - Headers, footers, and comments are shown where Word shows them: headers and footers at the top and bottom of every page, and comments beside the text they belong to.
@@ -25,4 +26,4 @@ Programs that read Word documents for their content, such as search indexers and
 
 ## Open
 
-- Whether to read the legacy `.doc` format.
+None

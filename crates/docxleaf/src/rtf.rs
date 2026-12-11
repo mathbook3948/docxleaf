@@ -1,17 +1,18 @@
 use std::collections::HashMap;
 use std::mem;
 
+use crate::grid::CellShape;
+use crate::grid::Merge;
+use crate::grid::Nest;
+use crate::grid::RowShape;
 use crate::limits::Limits;
 use crate::model::Block;
-use crate::model::Cell;
 use crate::model::Inline;
 use crate::model::Marker;
 use crate::model::Note;
 use crate::model::NoteKind;
 use crate::model::Paragraph;
 use crate::model::Role;
-use crate::model::Row;
-use crate::model::Table;
 use crate::model::TextStyle;
 use crate::model::Vertical;
 use crate::symbols;
@@ -170,121 +171,6 @@ struct StyleInfo {
     outline: Option<u8>,
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-enum Merge {
-    #[default]
-    None,
-    First,
-    Continue,
-}
-
-#[derive(Clone, Copy, Default)]
-struct CellShape {
-    across: Merge,
-    down: Merge,
-    right: Option<i32>,
-}
-
-#[derive(Clone, Default)]
-struct RowShape {
-    left: i32,
-    cells: Vec<CellShape>,
-}
-
-struct RawRow {
-    shape: RowShape,
-    cells: Vec<Vec<Block>>,
-}
-
-#[derive(Default)]
-struct TableBuild {
-    rows: Vec<RawRow>,
-    cells: Vec<Vec<Block>>,
-    cell: Vec<Block>,
-}
-
-impl TableBuild {
-    fn end_row(&mut self, shape: Option<&RowShape>) {
-        let mut cells = mem::take(&mut self.cells);
-        if !self.cell.is_empty() {
-            cells.push(mem::take(&mut self.cell));
-        }
-        let shape = shape.map_or_else(RowShape::default, |shape| {
-            let used = shape.cells.len().min(cells.len());
-            #[cfg(test)]
-            worked(used);
-            RowShape {
-                left: shape.left,
-                cells: shape.cells.get(..used).unwrap_or_default().to_vec(),
-            }
-        });
-        self.rows.push(RawRow { shape, cells });
-    }
-
-    fn finish(mut self, shape: Option<&RowShape>) -> Option<Table> {
-        if !self.cells.is_empty() || !self.cell.is_empty() {
-            self.end_row(shape);
-        }
-        let mut edges: Vec<i32> = Vec::new();
-        for row in &self.rows {
-            #[cfg(test)]
-            worked(row.shape.cells.len() + 1);
-            edges.push(row.shape.left);
-            edges.extend(row.shape.cells.iter().filter_map(|cell| cell.right));
-        }
-        edges.sort_unstable();
-        edges.dedup();
-        let column_of = |x: i32| edges.partition_point(|edge| *edge < x);
-        let mut owners: HashMap<usize, (usize, usize)> = HashMap::new();
-        let mut rows: Vec<Row> = Vec::with_capacity(self.rows.len());
-        for (row_index, raw) in self.rows.into_iter().enumerate() {
-            let mut row = Row::default();
-            let mut left = raw.shape.left;
-            let mut column = column_of(left);
-            for (index, blocks) in raw.cells.into_iter().enumerate() {
-                #[cfg(test)]
-                worked(1);
-                let shape = raw.shape.cells.get(index).copied().unwrap_or_default();
-                let span = match shape.right {
-                    Some(right) if right > left => {
-                        let span = column_of(right).saturating_sub(column).max(1);
-                        left = right;
-                        span
-                    }
-                    _ => 1,
-                };
-                let start = column;
-                column = column.saturating_add(span);
-                let columns = u32::try_from(span).unwrap_or(u32::MAX);
-                if shape.across == Merge::Continue
-                    && let Some(last) = row.cells.last_mut()
-                {
-                    last.columns = last.columns.saturating_add(columns);
-                    continue;
-                }
-                if shape.down == Merge::Continue
-                    && let Some((owner_row, owner_cell)) = owners.get(&start).copied()
-                    && let Some(owner) = rows
-                        .get_mut(owner_row)
-                        .and_then(|row| row.cells.get_mut(owner_cell))
-                {
-                    let span = u32::try_from(row_index - owner_row + 1).unwrap_or(u32::MAX);
-                    owner.rows = owner.rows.max(span);
-                    continue;
-                }
-                owners.insert(start, (row_index, row.cells.len()));
-                row.cells.push(Cell {
-                    blocks,
-                    columns,
-                    rows: 1,
-                });
-            }
-            rows.push(row);
-        }
-        (!rows.is_empty()).then_some(Table { rows })
-    }
-}
-
 #[derive(Default)]
 struct Flow {
     blocks: Vec<Block>,
@@ -292,7 +178,7 @@ struct Flow {
     text: String,
     text_style: TextStyle,
     marker: String,
-    tables: Vec<TableBuild>,
+    tables: Nest,
     note: Option<usize>,
     depth: usize,
 }
@@ -914,66 +800,35 @@ impl Reader {
     }
 
     fn reach(&mut self, level: usize) {
-        let shapes = mem::take(&mut self.shapes);
-        let Some(flow) = self.flows.last_mut() else {
-            self.shapes = shapes;
-            return;
-        };
-        while flow.tables.len() > level {
-            let depth = flow.tables.len();
-            let Some(table) = flow.tables.pop() else {
-                break;
-            };
-            if let Some(table) = table.finish(shapes.get(depth - 1)) {
-                let block = Block::Table(table);
-                match flow.tables.last_mut() {
-                    Some(parent) => parent.cell.push(block),
-                    None => flow.blocks.push(block),
-                }
-            }
+        if let Some(flow) = self.flows.last_mut() {
+            flow.tables.reach(level, &mut flow.blocks, &self.shapes);
         }
-        while flow.tables.len() < level {
-            flow.tables.push(TableBuild::default());
-        }
-        self.shapes = shapes;
     }
 
     fn place(&mut self, block: Block, level: usize) {
-        self.reach(level);
-        let Some(flow) = self.flows.last_mut() else {
-            return;
-        };
-        match flow.tables.last_mut() {
-            Some(table) => table.cell.push(block),
-            None => flow.blocks.push(block),
+        if let Some(flow) = self.flows.last_mut() {
+            flow.tables
+                .place(block, level, &mut flow.blocks, &self.shapes);
         }
     }
 
     fn end_cell(&mut self, level: usize) {
         self.end_paragraph(Some(level));
-        self.reach(level);
-        if let Some(table) = self
-            .flows
-            .last_mut()
-            .and_then(|flow| flow.tables.last_mut())
-        {
-            let cell = mem::take(&mut table.cell);
-            table.cells.push(cell);
+        if let Some(flow) = self.flows.last_mut() {
+            flow.tables.end_cell(level, &mut flow.blocks, &self.shapes);
         }
     }
 
     fn end_row(&mut self, level: usize) {
         self.end_paragraph(Some(level));
-        self.reach(level);
-        let shapes = mem::take(&mut self.shapes);
-        if let Some(table) = self
-            .flows
-            .last_mut()
-            .and_then(|flow| flow.tables.last_mut())
-        {
-            table.end_row(shapes.get(level - 1));
+        if let Some(flow) = self.flows.last_mut() {
+            flow.tables.end_row(
+                level,
+                &mut flow.blocks,
+                &self.shapes,
+                self.shapes.get(level - 1),
+            );
         }
-        self.shapes = shapes;
     }
 
     fn start_result(&mut self) {
@@ -1150,18 +1005,8 @@ fn hyperlink(instruction: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-thread_local! {
-    static WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(test)]
-fn worked(steps: usize) {
-    WORK.with(|work| work.set(work.get().saturating_add(steps)));
-}
-
-#[cfg(test)]
 fn work() -> usize {
-    WORK.with(std::cell::Cell::get)
+    crate::grid::work()
 }
 
 #[cfg(test)]

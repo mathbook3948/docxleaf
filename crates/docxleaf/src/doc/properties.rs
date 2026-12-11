@@ -1,0 +1,413 @@
+use std::collections::HashSet;
+
+use crate::grid::CellShape;
+use crate::grid::Merge;
+use crate::grid::RowShape;
+
+use super::slice;
+use super::u16_at;
+use super::u32_at;
+
+const FKP: usize = 512;
+const PAGE_MASK: u32 = 0x003F_FFFF;
+const BX_PAP: usize = 13;
+const PARAGRAPH_STYLE: u16 = 1;
+const NO_STYLE: u16 = 0x0FFF;
+const MAX_STYLE_CHAIN: usize = 64;
+const HEADINGS: std::ops::RangeInclusive<u16> = 1..=9;
+const TITLE: u16 = 62;
+const BODY_OUTLINE: u8 = 9;
+const MAX_COLUMNS: usize = 63;
+const TC80: usize = 20;
+const PAGE_BREAK_BEFORE: u16 = 0x2407;
+const IN_TABLE: u16 = 0x2416;
+const ROW_END: u16 = 0x2417;
+const INNER_CELL: u16 = 0x244B;
+const INNER_ROW_END: u16 = 0x244C;
+const TABLE_DEPTH: u16 = 0x6649;
+const OUTLINE: u16 = 0x2640;
+const TABLE_DEFINITION: u16 = 0xD608;
+const VERTICAL_MERGE: u16 = 0xD62B;
+const HORIZONTAL_MERGE: u16 = 0x5624;
+const CHANGE_TABS: u16 = 0xC615;
+const LONG_OPERAND: u8 = 255;
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct Facts {
+    pub(super) style: u16,
+    pub(super) in_table: bool,
+    pub(super) row_end: bool,
+    pub(super) depth: u32,
+    pub(super) inner_cell: bool,
+    pub(super) inner_row_end: bool,
+    pub(super) outline: Option<u8>,
+    pub(super) page_break: Option<bool>,
+}
+
+impl Facts {
+    fn apply(&mut self, sprms: &[u8], mut shape: Option<&mut RowShape>) {
+        for (code, operand) in Sprms::new(sprms) {
+            #[cfg(test)]
+            super::worked(1);
+            let flag = operand.first().is_some_and(|value| *value != 0);
+            match code {
+                IN_TABLE => self.in_table = flag,
+                PAGE_BREAK_BEFORE => self.page_break = Some(flag),
+                ROW_END => self.row_end = flag,
+                INNER_CELL => self.inner_cell = flag,
+                INNER_ROW_END => self.inner_row_end = flag,
+                TABLE_DEPTH => self.depth = u32_at(operand, 0).unwrap_or(0),
+                OUTLINE => {
+                    self.outline = operand
+                        .first()
+                        .copied()
+                        .filter(|level| *level < BODY_OUTLINE)
+                }
+                TABLE_DEFINITION => {
+                    if let Some(shape) = shape.as_deref_mut() {
+                        *shape = row_shape(operand);
+                    }
+                }
+                VERTICAL_MERGE => {
+                    if let (Some(shape), Some(cell), Some(merge)) =
+                        (shape.as_deref_mut(), operand.first(), operand.get(1))
+                        && let Some(cell) = shape.cells.get_mut(usize::from(*cell))
+                    {
+                        cell.down = vertical(*merge);
+                    }
+                }
+                HORIZONTAL_MERGE => {
+                    if let (Some(shape), Some(first), Some(limit)) =
+                        (shape.as_deref_mut(), operand.first(), operand.get(1))
+                    {
+                        let (first, limit) = (usize::from(*first), usize::from(*limit));
+                        for (index, cell) in
+                            shape.cells.iter_mut().enumerate().take(limit).skip(first)
+                        {
+                            cell.across = if index == first {
+                                Merge::First
+                            } else {
+                                Merge::Continue
+                            };
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+fn row_shape(operand: &[u8]) -> RowShape {
+    let columns = operand
+        .first()
+        .map_or(0, |count| usize::from(*count).min(MAX_COLUMNS));
+    let edge = |index: usize| {
+        u16_at(operand, 1 + index * 2)
+            .map(|value| i32::from(i16::from_le_bytes(value.to_le_bytes())))
+    };
+    let formats = 1 + (columns + 1) * 2;
+    let mut shape = RowShape {
+        left: edge(0).unwrap_or(0),
+        cells: Vec::with_capacity(columns),
+    };
+    for column in 0..columns {
+        let Some(right) = edge(column + 1) else {
+            break;
+        };
+        let flags = u16_at(operand, formats + column * TC80).unwrap_or(0);
+        shape.cells.push(CellShape {
+            across: match flags & 0x0003 {
+                1 => Merge::Continue,
+                2 | 3 => Merge::First,
+                _ => Merge::None,
+            },
+            down: vertical(u8::try_from((flags >> 5) & 0x0003).unwrap_or(0)),
+            right: Some(right),
+        });
+    }
+    shape
+}
+
+fn vertical(flag: u8) -> Merge {
+    match flag {
+        1 => Merge::Continue,
+        3 => Merge::First,
+        _ => Merge::None,
+    }
+}
+
+pub(super) struct Run {
+    start: u32,
+    end: u32,
+    pub(super) facts: Facts,
+    pub(super) shape: Option<RowShape>,
+}
+
+#[derive(Default)]
+pub(super) struct Paragraphs {
+    runs: Vec<Run>,
+}
+
+impl Paragraphs {
+    pub(super) fn read(word: &[u8], table: &[u8], plc: (u32, u32)) -> Self {
+        let mut runs = Vec::new();
+        let Some(bins) = slice(table, plc) else {
+            return Self::default();
+        };
+        let count = bins.len().saturating_sub(4) / 8;
+        let mut seen = HashSet::new();
+        for index in 0..count {
+            #[cfg(test)]
+            super::worked(1);
+            let Some(page) = u32_at(bins, (count + 1) * 4 + index * 4).map(|pn| pn & PAGE_MASK)
+            else {
+                break;
+            };
+            if !seen.insert(page) {
+                continue;
+            }
+            let Some(fkp) = usize::try_from(page)
+                .ok()
+                .and_then(|page| page.checked_mul(FKP))
+                .and_then(|at| word.get(at..at.checked_add(FKP)?))
+            else {
+                continue;
+            };
+            read_fkp(fkp, &mut runs);
+        }
+        runs.sort_by_key(|run| run.start);
+        Self { runs }
+    }
+
+    pub(super) fn at(&self, position: u32) -> Option<&Run> {
+        let index = self.runs.partition_point(|run| run.end <= position);
+        self.runs.get(index).filter(|run| run.start <= position)
+    }
+}
+
+fn read_fkp(fkp: &[u8], runs: &mut Vec<Run>) {
+    let crun = usize::from(fkp[FKP - 1]);
+    for index in 0..crun {
+        #[cfg(test)]
+        super::worked(1);
+        let (Some(start), Some(end)) = (u32_at(fkp, index * 4), u32_at(fkp, (index + 1) * 4))
+        else {
+            return;
+        };
+        let Some(offset) = fkp
+            .get((crun + 1) * 4 + index * BX_PAP)
+            .map(|at| usize::from(*at) * 2)
+        else {
+            return;
+        };
+        if offset == 0 || start >= end {
+            continue;
+        }
+        let Some(group) = papx(fkp, offset) else {
+            continue;
+        };
+        let Some(style) = u16_at(group, 0) else {
+            continue;
+        };
+        let mut facts = Facts {
+            style,
+            ..Facts::default()
+        };
+        let mut shape = RowShape::default();
+        facts.apply(group.get(2..).unwrap_or_default(), Some(&mut shape));
+        let row_end = facts.row_end || facts.inner_row_end;
+        runs.push(Run {
+            start,
+            end,
+            facts,
+            shape: (row_end && !shape.cells.is_empty()).then_some(shape),
+        });
+    }
+}
+
+fn papx(fkp: &[u8], offset: usize) -> Option<&[u8]> {
+    let cb = usize::from(*fkp.get(offset)?);
+    let (at, length) = if cb == 0 {
+        (offset + 2, usize::from(*fkp.get(offset + 1)?) * 2)
+    } else {
+        (offset + 1, cb * 2 - 1)
+    };
+    fkp.get(at..at.checked_add(length)?)
+}
+
+pub(super) struct Sprms<'b> {
+    bytes: &'b [u8],
+    at: usize,
+}
+
+impl<'b> Sprms<'b> {
+    pub(super) fn new(bytes: &'b [u8]) -> Self {
+        Self { bytes, at: 0 }
+    }
+}
+
+impl<'b> Iterator for Sprms<'b> {
+    type Item = (u16, &'b [u8]);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let code = u16_at(self.bytes, self.at)?;
+        let start = self.at + 2;
+        let (operand_at, size) = match code >> 13 {
+            0 | 1 => (start, 1),
+            2 | 4 | 5 => (start, 2),
+            3 => (start, 4),
+            7 => (start, 3),
+            _ if code == TABLE_DEFINITION => (
+                start + 2,
+                usize::from(u16_at(self.bytes, start)?).saturating_sub(1),
+            ),
+            _ if code == CHANGE_TABS && self.bytes.get(start) == Some(&LONG_OPERAND) => {
+                let deleted = usize::from(*self.bytes.get(start + 1)?);
+                let added_at = start + 2 + deleted * 4;
+                let added = usize::from(*self.bytes.get(added_at)?);
+                (start + 1, 1 + deleted * 4 + 1 + added * 3)
+            }
+            _ => (start + 1, usize::from(*self.bytes.get(start)?)),
+        };
+        let operand = self.bytes.get(operand_at..operand_at.checked_add(size)?)?;
+        self.at = operand_at + size;
+        Some((code, operand))
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct StyleRole {
+    pub(super) heading: Option<u8>,
+    pub(super) title: bool,
+    pub(super) page_break: bool,
+}
+
+struct Style {
+    built_in: u16,
+    base: u16,
+    name: String,
+    outline: Option<u8>,
+    page_break: Option<bool>,
+}
+
+#[derive(Default)]
+pub(super) struct Styles {
+    roles: Vec<StyleRole>,
+}
+
+impl Styles {
+    pub(super) fn read(table: &[u8], range: (u32, u32)) -> Self {
+        let styles = read_styles(table, range);
+        let roles = (0..styles.len())
+            .map(|index| resolve(&styles, index))
+            .collect();
+        Self { roles }
+    }
+
+    pub(super) fn role(&self, style: u16) -> StyleRole {
+        self.roles
+            .get(usize::from(style))
+            .copied()
+            .unwrap_or_default()
+    }
+}
+
+fn resolve(styles: &[Option<Style>], index: usize) -> StyleRole {
+    let mut role = StyleRole::default();
+    let mut kind_known = false;
+    let mut page_break = None;
+    let mut current = index;
+    for _ in 0..MAX_STYLE_CHAIN {
+        #[cfg(test)]
+        super::worked(1);
+        let Some(Some(style)) = styles.get(current) else {
+            break;
+        };
+        page_break = page_break.or(style.page_break);
+        if !kind_known {
+            let name = style.name.to_ascii_lowercase();
+            role.title = style.built_in == TITLE || name == "title";
+            role.heading = HEADINGS
+                .contains(&style.built_in)
+                .then(|| u8::try_from(style.built_in).ok())
+                .flatten()
+                .or_else(|| {
+                    name.strip_prefix("heading ")
+                        .and_then(|level| level.trim().parse::<u8>().ok())
+                        .filter(|level| (1..=BODY_OUTLINE).contains(level))
+                })
+                .or(style.outline.map(|level| level + 1));
+            kind_known = role.title || role.heading.is_some();
+        }
+        if (kind_known && page_break.is_some())
+            || style.base == NO_STYLE
+            || usize::from(style.base) == current
+        {
+            break;
+        }
+        current = usize::from(style.base);
+    }
+    role.page_break = page_break.unwrap_or(false);
+    role
+}
+
+fn read_styles(table: &[u8], range: (u32, u32)) -> Vec<Option<Style>> {
+    let mut styles = Vec::new();
+    let Some(sheet) = slice(table, range) else {
+        return styles;
+    };
+    let (Some(header), Some(count), Some(base_size)) =
+        (u16_at(sheet, 0), u16_at(sheet, 2), u16_at(sheet, 4))
+    else {
+        return styles;
+    };
+    let base_size = usize::from(base_size);
+    let mut at = 2 + usize::from(header);
+    for _ in 0..count {
+        #[cfg(test)]
+        super::worked(1);
+        let Some(size) = u16_at(sheet, at).map(usize::from) else {
+            break;
+        };
+        let body = sheet.get(at + 2..(at + 2).saturating_add(size));
+        at = at.saturating_add(2 + size);
+        styles.push(
+            body.filter(|body| !body.is_empty())
+                .and_then(|body| style(body, base_size)),
+        );
+    }
+    styles
+}
+
+fn style(body: &[u8], base_size: usize) -> Option<Style> {
+    let built_in = u16_at(body, 0)? & 0x0FFF;
+    let second = u16_at(body, 2)?;
+    let length = usize::from(u16_at(body, base_size)?);
+    let name_end = (base_size + 2).checked_add(length.checked_mul(2)?)?;
+    let units: Vec<u16> = body
+        .get(base_size + 2..name_end)?
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| u16::from_le_bytes(*pair))
+        .collect();
+    let mut facts = Facts::default();
+    if second & 0x000F == PARAGRAPH_STYLE {
+        let mut at = name_end + 2;
+        at += at % 2;
+        if let Some(sprms) = u16_at(body, at)
+            .and_then(|size| body.get(at + 2..(at + 2).saturating_add(usize::from(size))))
+            .and_then(|upx| upx.get(2..))
+        {
+            facts.apply(sprms, None);
+        }
+    }
+    Some(Style {
+        built_in,
+        base: second >> 4,
+        name: String::from_utf16_lossy(&units),
+        outline: facts.outline,
+        page_break: facts.page_break,
+    })
+}

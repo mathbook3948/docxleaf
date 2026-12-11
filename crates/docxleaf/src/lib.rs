@@ -2,7 +2,8 @@
 //!
 //! [`to_markdown`] reads a DOCX file and renders its headings, paragraphs, lists, tables, links,
 //! images, and notes as CommonMark with GitHub tables and footnotes. [`to_markdown_with`] does the
-//! same within the [`Options`] it is given, which can also embed the pictures.
+//! same within the [`Options`] it is given, which can also embed the pictures. Both also read the
+//! binary `.doc` files of Word 97 to 2003.
 //!
 //! ```no_run
 //! let bytes = std::fs::read("report.docx")?;
@@ -21,10 +22,12 @@ mod binding;
 mod body;
 mod cfb;
 mod dates;
+mod doc;
 mod error;
 #[cfg(test)]
 mod fixture;
 mod flat;
+mod grid;
 mod html;
 mod limits;
 mod markdown;
@@ -53,6 +56,9 @@ pub fn to_markdown(bytes: &[u8]) -> Result<String, Error> {
 /// Reads a DOCX file and renders it as Markdown within `options`, failing with
 /// [`ErrorKind::LimitExceeded`] once it passes their [`Limits`].
 pub fn to_markdown_with(bytes: &[u8], options: &Options) -> Result<String, Error> {
+    if doc::is_word_document(bytes) {
+        return Ok(doc::read(bytes, &options.limits)?.to_markdown().text);
+    }
     let mut package = package::Package::open(bytes, &options.limits)?;
     let mut document = body::read(&mut package)?;
     if options.embed_images {

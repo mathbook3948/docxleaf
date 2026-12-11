@@ -69,7 +69,7 @@ impl<'a> Archive<'a> {
         if bytes.starts_with(&COMPOUND_FILE_MAGIC) {
             return Err(Error::new(
                 ErrorKind::CompoundFile,
-                "the file is an OLE compound file: a password-protected DOCX file or a legacy .doc file",
+                "the file is an OLE compound file but not a Word document, such as a password-protected DOCX file",
             ));
         }
         let end = find_end_record(bytes)?;

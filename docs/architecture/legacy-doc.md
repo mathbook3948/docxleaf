@@ -1,0 +1,35 @@
+# Reading legacy .doc files
+
+Decides how the binary `.doc` files of Word 97 to 2003 become the same document model as DOCX files.
+
+## Background
+
+Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument` stream and a table stream, described by the [MS-DOC] specification, and readers still meet such files.
+
+## Decisions
+
+- A file is read as a `.doc` when it is a compound file whose root storage holds a `WordDocument` stream, and every other input goes to the DOCX reader as before.
+- Streams are looked up only among the children of the root storage, so the streams of an embedded document in `ObjectPool` are never taken for the main ones.
+- A file whose FIB version is below Word 97's, as Word 6 and Word 95 save, fails with `CompoundFile` and says so, and so does a file marked encrypted.
+- A file that cannot be read whole, such as one whose piece table runs outside its streams, fails with `CompoundFile` as damaged rather than showing part of its text.
+- Each stream is bounded by `max_part_bytes`, and the streams read together by `max_total_bytes`, failing with `LimitExceeded` past either.
+- The main text comes from the piece table, with compressed pieces read in Windows-1252 and the rest in UTF-16 with surrogate pairs joined.
+- The main text never holds more characters than the `WordDocument` stream has bytes, so pieces that repeat the same bytes cannot multiply the output.
+- A paragraph takes its properties from the paragraph run of the formatted disk pages that covers its paragraph mark, and each page is read once however many entries name it.
+- A paragraph is a heading when its own outline level or its style chain says so, by a built-in heading style, a style named `heading N`, or a style's outline level, and levels past 6 read as body text.
+- A style chain is followed at most 64 steps, so a chain that loops ends.
+- A paragraph with page break before, set on it or on its style chain, starts a page.
+- Only field results show, and field instructions and fields without a result are left out, counting open fields so nesting costs nothing per character.
+- A vertical tab is a line break, a non-breaking hyphen is `-`, and other control characters, such as the anchors of pictures and notes, are dropped for now.
+- A page break character starts a page and splits its paragraph into two with the same role, and inside a table it is dropped.
+- A page break character at the end of a section ends the paragraph and the section, and the next section's break kind decides whether a page starts and with which parity.
+- Table cells and rows follow the cell and row marks and the nesting depth of each paragraph, with a depth deeper than a third of `max_depth` read at that depth.
+- A row takes its cell edges and merges from the table definition on its row mark, so merged cells read as they do in a DOCX file.
+- The tables of `.doc` files and of RTF are built by one shared table builder, so both read nesting, cell edges, and merges the same way.
+- Lists, character formatting, notes, comments, headers and footers, text boxes, links, bookmarks, and pictures of `.doc` files are not read yet.
+
+## Open
+
+- Reading lists, character formatting, notes, comments, headers and footers, text boxes, links, bookmarks, and pictures of `.doc` files.
+
+[MS-DOC]: https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-doc/ccd7b486-7881-484c-a137-51170af7cc22

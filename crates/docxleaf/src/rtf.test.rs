@@ -1,4 +1,7 @@
 use super::*;
+use crate::model::Cell;
+use crate::model::Row;
+use crate::model::Table;
 
 fn read_text(rtf: &str) -> Chunk {
     read(rtf.replace("#u", "\\u").as_bytes(), &Limits::default())

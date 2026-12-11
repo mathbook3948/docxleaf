@@ -118,18 +118,19 @@ End.
 - **Pages:** a marker where the file records a new page, with that page's header and footer and its `PAGE` and `NUMPAGES` numbers filled in.
 - **Everything else:** equations as LaTeX, text boxes, SmartArt as a list, charts as a table of their data, images by their alt text and path, ruby (furigana), and `Symbol` and `Wingdings` characters as Unicode.
 - **Tracked changes** read as if accepted, and hidden text is left out.
+- **Older `.doc` files** from Word 97 to 2003 read through the same functions. For now that covers their text, headings, tables, page and section breaks, and field results, and not yet their lists, notes, headers, formatting, links, or text boxes.
 
 Colors, fonts, sizes, and layout are left out on purpose, and so are the image files unless you ask for them with `Options::embed_images(true)`. Each picture is then written once at the end as a `data:` URI that every use refers to, as `![alt][image-1]`. That is meant for language models and your own renderer: GitHub's preview does not show data URIs. The full list of what is read and how is in [docs/architecture/reading.md](https://github.com/mathbook3948/docxleaf/blob/main/docs/architecture/reading.md).
 
 ## Untrusted files
 
-A DOCX file is untrusted input. docxleaf never panics on one, and its time and output grow linearly with the file, even for files built to blow up. `Limits` caps how much it decompresses, how much memory the parsed XML holds, and how deep that XML nests. Pass your own limits through `Options` to `to_markdown_with`. A failure is an `Error` whose `ErrorKind` says what went wrong, such as a password-protected file or a legacy `.doc`. The `upload` example shows both, and its `--embed-images` flag turns on `Options::embed_images`:
+A DOCX file is untrusted input. docxleaf never panics on one, and its time and output grow linearly with the file, even for files built to blow up. `Limits` caps how much it decompresses, how much memory the parsed XML holds, and how deep that XML nests. Pass your own limits through `Options` to `to_markdown_with`. A failure is an `Error` whose `ErrorKind` says what went wrong, such as a password-protected file or a `.doc` from Word 95 or earlier. The `upload` example shows both, and its `--embed-images` flag turns on `Options::embed_images`:
 
 ```sh
 cargo run --example upload -- report.docx
 ```
 
-Every change is tested against the sample files of mammoth.js, python-docx, docx2python, Apache POI, docx4j, and markitdown with their expected Markdown, and CI reads all 1675 DOCX files from those projects for panics and timeouts on every change to the reader and once a week. See [tests/corpus](https://github.com/mathbook3948/docxleaf/tree/main/crates/docxleaf/tests/corpus).
+Every change is tested against the sample files of mammoth.js, python-docx, docx2python, Apache POI, docx4j, and markitdown with their expected Markdown, and CI reads all 1675 DOCX files and 174 `.doc` files from those projects for panics and timeouts on every change to the reader and once a week. See [tests/corpus](https://github.com/mathbook3948/docxleaf/tree/main/crates/docxleaf/tests/corpus).
 
 docxleaf is in early development, and its API may change before 1.0.
 
