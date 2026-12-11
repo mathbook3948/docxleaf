@@ -37,6 +37,8 @@ pub(super) fn blocks(
         fields: Vec::new(),
         hidden: 0,
     };
+    let closed = closed_fields(&text.characters);
+    let (mut begins, mut separators) = (0usize, 0usize);
     let characters = text.characters.iter().zip(&text.positions).zip(&text.cps);
     for ((character, position), cp) in characters {
         #[cfg(test)]
@@ -53,16 +55,21 @@ pub(super) fn blocks(
                 None => {}
             },
             '\u{13}' => {
-                builder.fields.push(false);
-                builder.hidden += 1;
+                if closed.begins.get(begins).copied().unwrap_or(false) {
+                    builder.fields.push(false);
+                    builder.hidden += 1;
+                }
+                begins += 1;
             }
             '\u{14}' => {
-                if let Some(shown) = builder.fields.last_mut()
+                if closed.separators.get(separators).copied().unwrap_or(false)
+                    && let Some(shown) = builder.fields.last_mut()
                     && !*shown
                 {
                     *shown = true;
                     builder.hidden -= 1;
                 }
+                separators += 1;
             }
             '\u{15}' => {
                 if builder.fields.pop() == Some(false) {
@@ -81,6 +88,37 @@ pub(super) fn blocks(
     }
     builder.nest.reach(0, &mut builder.blocks, &[]);
     (builder.blocks, sections.model())
+}
+
+struct Fields {
+    begins: Vec<bool>,
+    separators: Vec<bool>,
+}
+
+fn closed_fields(characters: &[char]) -> Fields {
+    let mut begins = Vec::new();
+    let mut owners = Vec::new();
+    let mut open = Vec::new();
+    for character in characters {
+        match character {
+            '\u{13}' => {
+                open.push(begins.len());
+                begins.push(false);
+            }
+            '\u{14}' => owners.push(open.last().copied()),
+            '\u{15}' => {
+                if let Some(begin) = open.pop() {
+                    begins[begin] = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    let separators = owners
+        .into_iter()
+        .map(|owner| owner.is_some_and(|begin| begins[begin]))
+        .collect();
+    Fields { begins, separators }
 }
 
 struct Builder<'d> {

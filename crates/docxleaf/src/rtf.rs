@@ -15,10 +15,9 @@ use crate::model::Paragraph;
 use crate::model::Role;
 use crate::model::TextStyle;
 use crate::model::Vertical;
+use crate::pages;
 use crate::symbols;
 use crate::xml::is_document_char;
-
-mod pages;
 
 const MAX_WORD: usize = 32;
 const MAX_DIGITS: usize = 10;

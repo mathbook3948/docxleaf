@@ -1,38 +1,12 @@
+use crate::pages;
+
 use super::Fib;
 use super::u32_at;
 
 const COMPRESSED: u32 = 0x4000_0000;
 const FC_MASK: u32 = 0x3FFF_FFFF;
 const PIECE: usize = 8;
-
-const SPECIAL: [(u8, char); 26] = [
-    (0x82, '\u{201A}'),
-    (0x83, '\u{0192}'),
-    (0x84, '\u{201E}'),
-    (0x85, '\u{2026}'),
-    (0x86, '\u{2020}'),
-    (0x87, '\u{2021}'),
-    (0x88, '\u{02C6}'),
-    (0x89, '\u{2030}'),
-    (0x8A, '\u{0160}'),
-    (0x8B, '\u{2039}'),
-    (0x8C, '\u{0152}'),
-    (0x91, '\u{2018}'),
-    (0x92, '\u{2019}'),
-    (0x93, '\u{201C}'),
-    (0x94, '\u{201D}'),
-    (0x95, '\u{2022}'),
-    (0x96, '\u{2013}'),
-    (0x97, '\u{2014}'),
-    (0x98, '\u{02DC}'),
-    (0x99, '\u{2122}'),
-    (0x9A, '\u{0161}'),
-    (0x9B, '\u{203A}'),
-    (0x9C, '\u{0153}'),
-    (0x9F, '\u{0178}'),
-    (0x80, '\u{20AC}'),
-    (0x8E, '\u{017D}'),
-];
+const WINDOWS_LATIN: u32 = 1252;
 
 pub(super) struct Text {
     pub(super) characters: Vec<char>,
@@ -121,8 +95,11 @@ pub(super) fn main_text(word: &[u8], table: &[u8], fib: &Fib) -> Option<Text> {
 }
 
 fn ansi(byte: u8) -> char {
-    SPECIAL
-        .iter()
-        .find(|(code, _)| *code == byte)
-        .map_or(char::from(byte), |(_, character)| *character)
+    let high = byte
+        .checked_sub(0x80)
+        .zip(pages::table(WINDOWS_LATIN))
+        .and_then(|(index, table)| table.get(usize::from(index)).copied())
+        .filter(|unit| *unit != 0)
+        .and_then(|unit| char::from_u32(u32::from(unit)));
+    high.unwrap_or(char::from(byte))
 }

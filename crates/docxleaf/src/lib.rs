@@ -36,6 +36,7 @@ mod model;
 mod numbering;
 mod options;
 mod package;
+mod pages;
 mod pictures;
 mod rtf;
 mod styles;

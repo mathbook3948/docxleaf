@@ -20,8 +20,10 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - A style chain is followed at most 64 steps, so a chain that loops ends.
 - A paragraph with page break before, set on it or on its style chain, starts a page.
 - Only field results show, and field instructions and fields without a result are left out, counting open fields so nesting costs nothing per character.
+- A field begin or separator mark whose field never ends is ignored, so one stray mark cannot hide the rest of the document.
 - A vertical tab is a line break, a non-breaking hyphen is `-`, and other control characters, such as the anchors of pictures and notes, are dropped for now.
 - A page break character starts a page and splits its paragraph into two with the same role, and inside a table it is dropped.
+- The properties of each section are read once per place in the stream, however many sections share them.
 - A page break character at the end of a section ends the paragraph and the section, and the next section's break kind decides whether a page starts and with which parity.
 - Table cells and rows follow the cell and row marks and the nesting depth of each paragraph, with a depth deeper than a third of `max_depth` read at that depth.
 - A row takes its cell edges and merges from the table definition on its row mark, so merged cells read as they do in a DOCX file.

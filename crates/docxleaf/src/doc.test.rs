@@ -94,6 +94,38 @@ fn a_field_shows_its_result() {
 }
 
 #[test]
+fn an_unclosed_field_hides_nothing() {
+    let text = markdown(&[
+        body("Before \u{13} REF x \u{14}shown\r"),
+        body("\u{13} PAGE \u{14}2\u{15} after\r"),
+    ]);
+    assert_eq!(text, "Before  REF x shown\n\n2 after\n");
+}
+
+#[test]
+fn many_sections_sharing_their_properties_stay_linear() {
+    let count = |sections: usize| -> usize {
+        let mut word = vec![0u8; sections * 3 + 2];
+        word[..2].copy_from_slice(&u16::try_from(sections * 3).unwrap().to_le_bytes());
+        for sprm in word[2..].as_chunks_mut::<3>().0 {
+            sprm.copy_from_slice(&[0x09, 0x30, 0x02]);
+        }
+        let mut plc = Vec::new();
+        for index in 0..=sections {
+            plc.extend_from_slice(&u32::try_from(index).unwrap().to_le_bytes());
+        }
+        plc.extend(std::iter::repeat_n(0u8, sections * 12));
+        let before = work();
+        let read = sections::Sections::read(&word, &plc, (0, u32::try_from(plc.len()).unwrap()));
+        assert_eq!(read.model().len(), sections);
+        work() - before
+    };
+    let small = count(1000);
+    let large = count(4000);
+    assert!(large <= 5 * small, "{small} {large}");
+}
+
+#[test]
 fn cells_and_rows_make_a_table() {
     let text = markdown(&[
         body("Before\r"),

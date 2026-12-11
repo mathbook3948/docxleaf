@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crate::model::Section;
 use crate::model::SectionStart;
 
@@ -22,6 +24,7 @@ impl Sections {
         };
         let count = plc.len().saturating_sub(4) / (4 + SED);
         let mut ends = Vec::with_capacity(count);
+        let mut starts = HashMap::new();
         for index in 0..count {
             #[cfg(test)]
             super::worked(1);
@@ -31,7 +34,8 @@ impl Sections {
             ) else {
                 break;
             };
-            ends.push((end, start_of(word, sepx)));
+            let start = *starts.entry(sepx).or_insert_with(|| start_of(word, sepx));
+            ends.push((end, start));
         }
         ends.sort_by_key(|(end, _)| *end);
         Self { ends }
