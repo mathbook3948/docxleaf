@@ -2,6 +2,7 @@ use crate::numbering::LEVELS;
 use crate::numbering::Level;
 use crate::numbering::MAX_LABEL_CHARS;
 use crate::numbering::Numbering;
+use crate::xml::is_document_char;
 
 use super::properties::Facts;
 use super::u16_at;
@@ -115,7 +116,9 @@ fn level(table: &[u8], at: usize) -> Option<(Level, usize)> {
         .take(MAX_LABEL_CHARS)
         .map(|unit| match unit {
             0..=8 => format!("%{}", unit + 1),
-            _ => char::from_u32(u32::from(unit)).map_or_else(String::new, String::from),
+            _ => char::from_u32(u32::from(unit))
+                .filter(|character| is_document_char(*character))
+                .map_or_else(String::new, String::from),
         })
         .collect();
     let mut facts = Facts::default();

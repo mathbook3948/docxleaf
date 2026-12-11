@@ -39,7 +39,7 @@ pub(super) fn blocks(
         numbering,
         counters: Counters::default(),
         lists: Lists::default(),
-        level: 0,
+        table_depth: 0,
         deepest,
         blocks: Vec::new(),
         nest: Nest::default(),
@@ -139,7 +139,7 @@ struct Builder<'d> {
     numbering: &'d Numbering,
     counters: Counters,
     lists: Lists,
-    level: usize,
+    table_depth: usize,
     deepest: usize,
     blocks: Vec<Block>,
     nest: Nest,
@@ -185,9 +185,9 @@ impl Builder<'_> {
         } else {
             0
         };
-        if level != self.level {
+        if level != self.table_depth {
             self.lists.close();
-            self.level = level;
+            self.table_depth = level;
         }
         let role = self.role(&facts);
         let page_break = facts

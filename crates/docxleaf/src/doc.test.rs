@@ -405,3 +405,21 @@ fn lists_show_their_labels_and_nest_by_level() {
         "1. One\n   - 1.a) Inner\n2. Two\n\nBetween\n\n- Dot\n5. Five\n- Again\n\nPlain\n"
     );
 }
+
+#[test]
+fn control_characters_in_a_label_are_dropped() {
+    let levels = [WordLevel {
+        format: 0,
+        start: 1,
+        text: "\u{0}\u{e}\u{1f}.",
+        indent: 720,
+    }];
+    let lists = [WordList {
+        id: 7,
+        levels: &levels,
+        starts: &[],
+    }];
+    let paragraphs = [listed("One\r", &[0x0B, 0x46, 1, 0, 0x0A, 0x26, 0])];
+    let file = word_97_with_lists(&paragraphs, &styles(), &[], &lists);
+    assert_eq!(crate::to_markdown(&file).unwrap(), "1. One\n");
+}
