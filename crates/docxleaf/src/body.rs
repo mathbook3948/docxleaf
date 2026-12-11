@@ -2710,7 +2710,7 @@ fn format_switch(name: &str) -> Option<PageFormat> {
     }
 }
 
-fn link_instruction(instruction: &str) -> Option<String> {
+pub(crate) fn link_instruction(instruction: &str) -> Option<String> {
     let name = instruction.split_whitespace().next()?;
     if ["REF", "PAGEREF", "NOTEREF"]
         .iter()
@@ -2754,7 +2754,7 @@ fn reference_instruction(rest: &str) -> Option<String> {
         .then(|| format!("#{bookmark}"))
 }
 
-fn drop_page_leader(inlines: &mut Vec<Inline>) {
+pub(crate) fn drop_page_leader(inlines: &mut Vec<Inline>) {
     let Some(tab_at) = inlines
         .iter()
         .rposition(|inline| matches!(inline, Inline::Text { text, .. } if text.contains('\t')))
