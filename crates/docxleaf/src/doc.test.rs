@@ -626,6 +626,19 @@ fn a_heading_drops_its_style_emphasis_before_direct_toggles() {
 }
 
 #[test]
+fn a_heading_in_a_cell_keeps_its_style_emphasis() {
+    let paragraphs = [
+        styled("Head\u{7}", 1, &IN_TABLE),
+        styled("\u{7}", 0, &ROW_END),
+    ];
+    let file = word_97(&paragraphs, &formatting_styles(), &[]);
+    assert_eq!(
+        crate::to_markdown(&file).unwrap(),
+        "| **Head** |\n| --- |\n"
+    );
+}
+
+#[test]
 fn headings_past_level_six_read_as_level_six() {
     let text = markdown(&[
         styled("Deep\r", 0, &[0x40, 0x26, 8]),

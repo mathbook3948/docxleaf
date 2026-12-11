@@ -79,6 +79,7 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - Word's own saves of a direct `highlight` over a character style that has a `highlight` drop the direct one (probe H7 in highlight-char-styles and M6 in props-enum-styles), so those two probe pairs differ by Word's save loss, not by a docxleaf gap.
 - The non-toggles `dstrike`, `u`, `highlight`, `vertAlign`, and the code font take the most specific level that sets them, so a character style overrides a paragraph style.
 - A heading, title, quote, or code paragraph takes no bold, italic, underline, highlight, or strikethrough from `docDefaults` or its paragraph style, since its role already shows them, but it still takes caps, small caps, and `vertAlign`, and every character style and direct property still applies.
+- A heading, title, or quote paragraph inside a table cell keeps the emphasis of its paragraph style, as a cell shows it as plain text.
 - A run is an inline code span when its character style chain has a known code style name, such as `HTML Code` or `Verbatim Char`, or a monospace font, and a font the run sets itself decides instead.
 - A font slot that names a theme font is read as no font, since the theme decides it.
 - A monospace font that is the document's base font, from the default paragraph style or the document defaults, never marks code.

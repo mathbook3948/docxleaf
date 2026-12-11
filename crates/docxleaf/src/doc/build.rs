@@ -467,7 +467,8 @@ impl Builder<'_, '_> {
             run,
             modifier.map(|(group, _)| group),
             facts.style,
-            self.heading(&facts).is_some() || self.context.styles.role(facts.style).title,
+            !(facts.in_table || facts.depth > 0)
+                && (self.heading(&facts).is_some() || self.context.styles.role(facts.style).title),
         );
         if let Some((cached, look)) = self.look
             && cached == key

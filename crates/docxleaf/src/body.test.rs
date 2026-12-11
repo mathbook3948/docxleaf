@@ -3271,6 +3271,20 @@ fn a_heading_style_does_not_make_the_heading_bold() {
 }
 
 #[test]
+fn a_heading_in_a_table_cell_keeps_its_style_emphasis() {
+    let styles = r#"<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:rPr><w:b/><w:i/><w:u w:val="single"/></w:rPr></w:style>"#;
+    let table = format!(
+        "<w:tbl><w:tr><w:tc>{}</w:tc></w:tr></w:tbl>",
+        styled_paragraph("Heading1", &run("", "Cell heading"))
+    );
+
+    assert_eq!(
+        styled(styles, &table),
+        "| ***<u>Cell heading</u>*** |\n| --- |\n"
+    );
+}
+
+#[test]
 fn a_heading_style_still_upper_cases_and_raises_its_text() {
     let styles = r#"<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:rPr><w:b/><w:caps/><w:vertAlign w:val="superscript"/></w:rPr></w:style>"#;
 

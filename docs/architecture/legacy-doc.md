@@ -58,6 +58,7 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - Bold, italic, single and double strike, underline, highlight, superscript, subscript, all caps, and small caps map to the same text style as in DOCX, and all caps is shown as upper case.
 - Hidden text and text marked deleted by a tracked change are left out, so a document reads with its changes accepted.
 - A heading or title drops the bold, italic, strike, underline, and highlight of its paragraph style, as it does in a DOCX file, while character styles and direct formatting still show.
+- A heading or title inside a table cell keeps its paragraph style emphasis, as in a DOCX file.
 - A toggle that a character style or direct formatting sets relative to the style, such as Word's `0x81`, is resolved against the paragraph style before that style's emphasis is dropped, so an explicit "not bold" in a bold heading style stays plain.
 - The character style of each style is worked out once for the whole sheet, and each run's look is worked out once however many characters it covers.
 - The text of every story, from the main text through the header text boxes, is read once from the piece table, and each story is built from its own range of character positions.
