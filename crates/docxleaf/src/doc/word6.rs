@@ -28,6 +28,11 @@ const STYLES: usize = 1;
 const FOOTNOTE_REFERENCES: usize = 2;
 const FOOTNOTE_TEXTS: usize = 3;
 const SECTIONS: usize = 6;
+const HEADERS: usize = 11;
+const PROPERTIES: usize = 31;
+const SEPARATOR_FLAGS: usize = 1;
+const SLOTS: usize = 6;
+const OLD_HEADER_FLAGS: u8 = 153;
 const CHARACTER_BINS: usize = 12;
 const PARAGRAPH_BINS: usize = 13;
 const FONTS: usize = 15;
@@ -360,6 +365,12 @@ pub(super) fn upgrade(word: &[u8]) -> Option<Upgraded> {
         SECTIONS,
         &sections(part(SECTIONS), word, &mut out),
     );
+    put(
+        &mut table,
+        HEADERS,
+        &headers(part(HEADERS), part(PROPERTIES), part(SECTIONS), word),
+    );
+    put(&mut table, PROPERTIES, part(PROPERTIES));
     for index in FIELDS.chain([
         FOOTNOTE_REFERENCES,
         FOOTNOTE_TEXTS,
@@ -718,6 +729,56 @@ fn bookmark_names(sttb: &[u8], page: u32) -> Vec<u8> {
     out
 }
 
+fn headers(plc: &[u8], properties: &[u8], sections: &[u8], word: &[u8]) -> Vec<u8> {
+    let bounds: Vec<u32> = plc
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|cp| u32::from_le_bytes(*cp))
+        .collect();
+    let Some(first) = bounds.first() else {
+        return Vec::new();
+    };
+    let count = sections.len().saturating_sub(4) / (4 + SED);
+    let flags = std::iter::once(properties.get(SEPARATOR_FLAGS).copied().unwrap_or(0)).chain(
+        (0..count).map(|index| {
+            u32_at(sections, (count + 1) * 4 + index * SED + SEPX_AT)
+                .and_then(|sepx| {
+                    old_sprms(old_sepx(word, sepx))
+                        .filter(|(code, _)| *code == OLD_HEADER_FLAGS)
+                        .filter_map(|(_, operand)| operand.first().copied())
+                        .last()
+                })
+                .unwrap_or(0)
+        }),
+    );
+    let mut out = first.to_le_bytes().to_vec();
+    let mut at = 0;
+    for flags in flags {
+        for slot in 0..SLOTS {
+            #[cfg(test)]
+            super::worked(1);
+            if flags & (1 << slot) != 0 && at + 1 < bounds.len() {
+                at += 1;
+            }
+            out.extend_from_slice(&bounds[at].to_le_bytes());
+        }
+    }
+    out.extend_from_slice(&bounds[at].to_le_bytes());
+    out
+}
+
+fn old_sepx(word: &[u8], sepx: u32) -> &[u8] {
+    usize::try_from(sepx)
+        .ok()
+        .filter(|_| sepx != NO_SEPX)
+        .and_then(|start| {
+            let size = usize::from(u16_at(word, start)?);
+            word.get(start + 2..(start + 2).checked_add(size)?)
+        })
+        .unwrap_or_default()
+}
+
 fn sections(plc: &[u8], word: &[u8], out: &mut Vec<u8>) -> Vec<u8> {
     let mut plc = plc.to_vec();
     let count = plc.len().saturating_sub(4) / (4 + SED);
@@ -733,14 +794,7 @@ fn sections(plc: &[u8], word: &[u8], out: &mut Vec<u8>) -> Vec<u8> {
             continue;
         }
         let moved = *written.entry(sepx).or_insert_with(|| {
-            let grpprl = usize::try_from(sepx)
-                .ok()
-                .and_then(|start| {
-                    let size = usize::from(u16_at(word, start)?);
-                    word.get(start + 2..(start + 2).checked_add(size)?)
-                })
-                .unwrap_or_default();
-            let sprms = translate(grpprl, usize::from(u16::MAX));
+            let sprms = translate(old_sepx(word, sepx), usize::from(u16::MAX));
             out.resize(out.len().next_multiple_of(2), 0);
             let moved = u32::try_from(out.len()).unwrap_or(NO_SEPX);
             out.extend_from_slice(&u16::try_from(sprms.len()).unwrap_or(0).to_le_bytes());

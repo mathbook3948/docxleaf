@@ -685,6 +685,7 @@ pub(crate) struct Word6<'s> {
     pub(crate) styles: &'s [WordStyle<'s>],
     pub(crate) fonts: &'s [(&'s str, u8)],
     pub(crate) sections: &'s [(u32, &'s [u8])],
+    pub(crate) header: &'s [u8],
     pub(crate) language: u16,
     pub(crate) macintosh: bool,
     pub(crate) wide: bool,
@@ -742,10 +743,22 @@ pub(crate) fn word_6_stream(file: &Word6<'_>) -> Vec<u8> {
             }
         }
     }
+    let main = word.len();
+    let mut headers = Vec::new();
+    if !file.header.is_empty() {
+        word.extend_from_slice(file.header);
+        word.push(b'\r');
+        paragraphs.push((index(main), index(word.len()), vec![0, 0]));
+        let length = index(file.header.len() / width);
+        for cp in [0, length, length + 1] {
+            headers.extend_from_slice(&cp.to_le_bytes());
+        }
+    }
     let end = word.len();
     put32(&mut word, 0x18, index(TEXT_AT));
     put32(&mut word, 0x1C, index(end));
-    put32(&mut word, 0x34, index((end - TEXT_AT) / width));
+    put32(&mut word, 0x34, index((main - TEXT_AT) / width));
+    put32(&mut word, 0x3C, index(file.header.len() / width));
     let pack = |word: &mut Vec<u8>, runs: &[(u32, u32, Vec<u8>)], paragraphs: bool| {
         let entry = if paragraphs { 7 } else { 1 };
         let mut bins: Vec<(u32, u32, usize)> = Vec::new();
@@ -859,6 +872,7 @@ pub(crate) fn word_6_stream(file: &Word6<'_>) -> Vec<u8> {
         (12, character_bins),
         (13, paragraph_bins),
         (15, fonts),
+        (11, headers),
     ] {
         let at = index(word.len());
         put32(&mut word, 0x58 + pair * 8, at);
