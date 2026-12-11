@@ -62,7 +62,7 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - A text box whose shape sits inside a group belongs to the group's top shape, found by walking the drawing's shape groups once, since only top shapes have anchors in the text.
 - Every text box of a group shows after the group's anchor, in the order of the text box story.
 - A text box whose shape has no anchor still shows, at the end of the document, so its text is never lost, while one whose anchor sits in hidden or deleted text stays hidden with it.
-- Each text box is built at most once however many anchors name its shape.
+- The first anchor of a shape that the text passes takes all of its text boxes, shown or hidden, so each text box is built at most once and later anchors of the shape cost nothing.
 - Text box bounds are cut to the text box story and never go back, as note bounds are, so text boxes cannot share text.
 - Header text boxes and pictures of `.doc` files are not read yet.
 

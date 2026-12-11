@@ -122,11 +122,9 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits) -> Result<Document, Error> {
         Some(&references),
         Some(&boxes),
     );
-    for (index, range) in boxes.ranges().iter().enumerate() {
-        if !boxes.anchored(index) {
-            let mut blocks = build::story(&context, *range, None, None).blocks;
-            main.blocks.append(&mut blocks);
-        }
+    for range in boxes.untaken() {
+        let mut blocks = build::story(&context, range, None, None).blocks;
+        main.blocks.append(&mut blocks);
     }
     let mut notes = Vec::new();
     let mut comments = Vec::new();

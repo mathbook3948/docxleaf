@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 use std::mem;
 
 use crate::body::drop_page_leader;
@@ -75,7 +74,6 @@ pub(super) fn story(
         runs: 0,
         links: 0,
         floating: Vec::new(),
-        boxes: HashSet::new(),
         references: Vec::new(),
         notes: 0,
         comments: 0,
@@ -106,9 +104,13 @@ pub(super) fn story(
         while let Some((at, shape)) = anchors.get(next_anchor)
             && at <= cp
         {
-            if at == cp && builder.hidden == 0 && builder.look_at(*position).shown() {
-                for text_box in boxes.map_or(&[][..], |boxes| boxes.of_shape(*shape)) {
-                    builder.text_box(*text_box, boxes);
+            if at == cp {
+                let ranges = boxes.map(|boxes| boxes.take(*shape)).unwrap_or_default();
+                if builder.hidden == 0 && builder.look_at(*position).shown() {
+                    for range in ranges {
+                        let mut blocks = story(context, range, None, None).blocks;
+                        builder.floating.append(&mut blocks);
+                    }
                 }
             }
             next_anchor += 1;
@@ -256,7 +258,6 @@ struct Builder<'c, 'd> {
     runs: usize,
     links: usize,
     floating: Vec<Block>,
-    boxes: HashSet<usize>,
     references: Vec<Reference>,
     notes: usize,
     comments: usize,
@@ -477,17 +478,6 @@ impl Builder<'_, '_> {
         } else if cell_end {
             self.nest.end_cell(level, &mut self.blocks, &[]);
         }
-    }
-
-    fn text_box(&mut self, index: usize, boxes: Option<&TextBoxes>) {
-        let Some(range) = boxes.and_then(|boxes| boxes.ranges().get(index)) else {
-            return;
-        };
-        if !self.boxes.insert(index) {
-            return;
-        }
-        let mut blocks = story(self.context, *range, None, None).blocks;
-        self.floating.append(&mut blocks);
     }
 
     fn ended(&mut self, role: &Role, shown: bool) {

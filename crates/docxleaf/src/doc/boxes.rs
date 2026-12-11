@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::collections::HashSet;
 
@@ -21,7 +22,7 @@ pub(super) struct TextBoxes {
     ranges: Vec<(u32, u32)>,
     by_shape: HashMap<u32, Vec<usize>>,
     anchors: Vec<(u32, u32)>,
-    anchored: HashSet<usize>,
+    taken: RefCell<HashSet<usize>>,
 }
 
 impl TextBoxes {
@@ -76,9 +77,6 @@ impl TextBoxes {
             ) else {
                 break;
             };
-            if let Some(indices) = boxes.by_shape.get(&shape) {
-                boxes.anchored.extend(indices.iter().copied());
-            }
             boxes.anchors.push((cp, shape));
         }
         boxes.anchors.sort_by_key(|(cp, _)| *cp);
@@ -89,16 +87,31 @@ impl TextBoxes {
         &self.anchors
     }
 
-    pub(super) fn of_shape(&self, shape: u32) -> &[usize] {
-        self.by_shape.get(&shape).map_or(&[], Vec::as_slice)
+    pub(super) fn take(&self, shape: u32) -> Vec<(u32, u32)> {
+        let Some(indices) = self.by_shape.get(&shape) else {
+            return Vec::new();
+        };
+        let mut taken = self.taken.borrow_mut();
+        if indices.first().is_none_or(|index| taken.contains(index)) {
+            return Vec::new();
+        }
+        taken.extend(indices.iter().copied());
+        indices
+            .iter()
+            .map(|index| {
+                #[cfg(test)]
+                super::worked(1);
+                self.ranges[*index]
+            })
+            .collect()
     }
 
-    pub(super) fn anchored(&self, index: usize) -> bool {
-        self.anchored.contains(&index)
-    }
-
-    pub(super) fn ranges(&self) -> &[(u32, u32)] {
-        &self.ranges
+    pub(super) fn untaken(&self) -> Vec<(u32, u32)> {
+        let taken = self.taken.borrow();
+        (0..self.ranges.len())
+            .filter(|index| !taken.contains(index))
+            .map(|index| self.ranges[index])
+            .collect()
     }
 }
 

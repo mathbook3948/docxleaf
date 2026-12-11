@@ -1116,3 +1116,21 @@ fn a_text_box_anchored_in_hidden_text_stays_hidden() {
     );
     assert_eq!(crate::to_markdown(&file).unwrap(), "Ab\n\nLast\n");
 }
+
+#[test]
+fn many_anchors_to_a_group_of_many_boxes_stay_linear() {
+    let count = |boxes: u32| -> usize {
+        let main = format!("{}\r", "\u{8}".repeat(boxes as usize));
+        let boxes_of: Vec<(u32, &str)> = (0..boxes).map(|index| (3000 + index, "b\r")).collect();
+        let anchors: Vec<(u32, u32)> = (0..boxes).map(|index| (index, 2000)).collect();
+        let mut group = vec![2000u32];
+        group.extend((0..boxes).map(|index| 3000 + index));
+        let file = with_text_boxes(&main, &boxes_of, &anchors, &[&group]);
+        let before = work();
+        crate::to_markdown(&file).unwrap();
+        work() - before
+    };
+    let small = count(500);
+    let large = count(2000);
+    assert!(large <= 5 * small, "{small} {large}");
+}
