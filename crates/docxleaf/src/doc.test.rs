@@ -549,8 +549,24 @@ fn many_runs_stay_linear() {
 }
 
 fn with_notes(main: &str, footnotes: &[&str], endnotes: &[&str]) -> Vec<u8> {
+    with_stories(main, footnotes, endnotes, &[])
+}
+
+fn with_stories(
+    main: &str,
+    footnotes: &[&str],
+    endnotes: &[&str],
+    comments: &[(u16, &str)],
+) -> Vec<u8> {
+    let comment_texts: Vec<&str> = comments.iter().map(|(_, text)| *text).collect();
     let mut paragraphs = vec![body(main)];
-    paragraphs.extend(footnotes.iter().chain(endnotes).map(|text| body(text)));
+    paragraphs.extend(
+        footnotes
+            .iter()
+            .chain(&comment_texts)
+            .chain(endnotes)
+            .map(|text| body(text)),
+    );
     paragraphs.push(body("\r"));
     let (mut word, mut table) = word_streams(&paragraphs, &styles(), &[]);
     let length = |text: &str| u32::try_from(text.encode_utf16().count()).unwrap();
@@ -558,6 +574,7 @@ fn with_notes(main: &str, footnotes: &[&str], endnotes: &[&str]) -> Vec<u8> {
     let lengths = [
         (3, length(main)),
         (4, total(footnotes)),
+        (7, total(&comment_texts)),
         (8, total(endnotes)),
     ];
     for (index, value) in lengths {
@@ -570,17 +587,40 @@ fn with_notes(main: &str, footnotes: &[&str], endnotes: &[&str]) -> Vec<u8> {
         word[158 + slot * 4..162 + slot * 4].copy_from_slice(&size.to_le_bytes());
         table.extend(data);
     };
-    let marks: Vec<u32> = main
-        .encode_utf16()
-        .enumerate()
-        .filter(|(_, unit)| *unit == 2)
-        .map(|(cp, _)| u32::try_from(cp).unwrap())
-        .collect();
-    let (foot_marks, end_marks) = marks.split_at(footnotes.len());
-    for ((references, texts), (marks, notes)) in [(4, 6), (92, 94)]
-        .into_iter()
-        .zip([(foot_marks, footnotes), (end_marks, endnotes)])
-    {
+    let marks = |mark: u16| -> Vec<u32> {
+        main.encode_utf16()
+            .enumerate()
+            .filter(|(_, unit)| *unit == mark)
+            .map(|(cp, _)| u32::try_from(cp).unwrap())
+            .collect()
+    };
+    let note_marks = marks(2);
+    let (foot_marks, end_marks) = note_marks.split_at(footnotes.len());
+    let comment_marks = marks(5);
+    let mut entries = Vec::new();
+    for (author, _) in comments {
+        let mut entry = [0u8; 30];
+        entry[20..22].copy_from_slice(&author.to_le_bytes());
+        entries.push(entry.to_vec());
+    }
+    let stories = [
+        (
+            4,
+            6,
+            foot_marks,
+            footnotes,
+            vec![vec![1, 0]; footnotes.len()],
+        ),
+        (
+            92,
+            94,
+            end_marks,
+            endnotes,
+            vec![vec![1, 0]; endnotes.len()],
+        ),
+        (8, 10, &comment_marks[..], &comment_texts[..], entries),
+    ];
+    for (references, texts, marks, notes, entries) in stories {
         if notes.is_empty() {
             continue;
         }
@@ -589,7 +629,7 @@ fn with_notes(main: &str, footnotes: &[&str], endnotes: &[&str]) -> Vec<u8> {
             plc.extend_from_slice(&mark.to_le_bytes());
         }
         plc.extend_from_slice(&length(main).to_le_bytes());
-        plc.extend(std::iter::repeat_n([1, 0], marks.len()).flatten());
+        plc.extend(entries.into_iter().flatten());
         point(references, plc);
         let mut starts = vec![0u32];
         for note in notes {
@@ -601,6 +641,13 @@ fn with_notes(main: &str, footnotes: &[&str], endnotes: &[&str]) -> Vec<u8> {
             starts.iter().flat_map(|cp| cp.to_le_bytes()).collect(),
         );
     }
+    let long = "a".repeat(4000);
+    let mut owners = Vec::new();
+    for name in ["Ann", "Bo", &long] {
+        owners.extend_from_slice(&u16::try_from(name.len()).unwrap().to_le_bytes());
+        owners.extend(name.encode_utf16().flat_map(u16::to_le_bytes));
+    }
+    point(72, owners);
     word_file(&word, &table)
 }
 
@@ -674,4 +721,32 @@ fn note_ranges_that_go_back_build_no_text_twice() {
     file[at..at + honest.len()].copy_from_slice(&hostile);
     let output = crate::to_markdown(&file).unwrap().len();
     assert!(output <= 2 * file.len(), "{output} {}", file.len());
+}
+
+#[test]
+fn comments_show_beside_their_text_with_their_authors() {
+    let file = with_stories(
+        "One\u{5} two\u{2} three\u{5}\r",
+        &["\u{2} Note\r"],
+        &[],
+        &[(1, "\u{5} Second\r"), (7, "\u{5}Unknown\r")],
+    );
+    assert_eq!(
+        crate::to_markdown(&file).unwrap(),
+        "One[^c1] two[^1] three[^c2]\n\n[^1]: Note\n[^c1]: **Bo**: Second\n[^c2]: Unknown\n"
+    );
+}
+
+#[test]
+fn one_long_author_is_not_repeated_past_the_file() {
+    let main = "x\u{5}".repeat(2000) + "\r";
+    let comments = vec![(2, "\u{5}c\r"); 2000];
+    let file = with_stories(&main, &[], &[], &comments);
+    let text = crate::to_markdown(&file).unwrap();
+    assert!(
+        text.len() <= 2 * file.len(),
+        "{} {}",
+        text.len(),
+        file.len()
+    );
 }

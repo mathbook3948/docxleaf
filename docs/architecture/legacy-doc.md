@@ -44,10 +44,14 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - A footnote or endnote reference shows where its reference position falls in the main text, and the note's text is the range of the note story that the note's entry gives.
 - Notes are numbered in the order their references show, as in DOCX, and a reference left out with hidden text, a deleted change, or a field instruction leaves its note out too.
 - Each note's bounds are cut to its story and never go back, so note ranges cannot overlap or reach into another story, and building every note costs no more than the note story's text.
-- Comments, headers and footers, text boxes, links, bookmarks, and pictures of `.doc` files are not read yet.
+- A comment shows where its reference position falls in the main text, with the author its entry names from the list of comment authors, as DOCX comments do.
+- Comments carry no reply links in Word 97 to 2003 data, so each comment reads as its own thread.
+- Comment bounds are cut to the comment story and never go back, as note bounds are.
+- An author name shared by many comments shows only while the names shown so far fit in the bytes of the table stream, so one long name cannot multiply the output.
+- Headers and footers, text boxes, links, bookmarks, and pictures of `.doc` files are not read yet.
 
 ## Open
 
-- Reading comments, headers and footers, text boxes, links, bookmarks, and pictures of `.doc` files.
+- Reading headers and footers, text boxes, links, bookmarks, and pictures of `.doc` files.
 
 [MS-DOC]: https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-doc/ccd7b486-7881-484c-a137-51170af7cc22

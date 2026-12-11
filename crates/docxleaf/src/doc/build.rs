@@ -6,7 +6,6 @@ use crate::lists::OpenList;
 use crate::lists::default_indent;
 use crate::model::Block;
 use crate::model::Inline;
-use crate::model::NoteKind;
 use crate::model::Paragraph;
 use crate::model::Parity;
 use crate::model::Role;
@@ -17,10 +16,11 @@ use crate::numbering::Numbering;
 
 use super::characters::Characters;
 use super::characters::Look;
-use super::notes::Notes;
 use super::properties::Facts;
 use super::properties::Paragraphs;
 use super::properties::Styles;
+use super::references::Reference;
+use super::references::References;
 use super::sections::Sections;
 use super::text::Text;
 
@@ -40,13 +40,13 @@ pub(super) struct Context<'d> {
 
 pub(super) struct Story {
     pub(super) blocks: Vec<Block>,
-    pub(super) notes: Vec<(NoteKind, usize)>,
+    pub(super) references: Vec<Reference>,
 }
 
 pub(super) fn story(
     context: &Context<'_>,
     (start, end): (u32, u32),
-    notes: Option<&Notes>,
+    references: Option<&References>,
 ) -> Story {
     let text = context.text;
     let first = text.cps.partition_point(|cp| *cp < start);
@@ -65,9 +65,11 @@ pub(super) fn story(
         text_style: TextStyle::default(),
         fields: Vec::new(),
         hidden: 0,
-        notes: Vec::new(),
+        references: Vec::new(),
+        notes: 0,
+        comments: 0,
     };
-    let references = notes.map_or(&[][..], Notes::references);
+    let references = references.map_or(&[][..], References::at);
     let mut next_reference = 0;
     let closed = closed_fields(&text.characters[first..last]);
     let (mut begins, mut separators) = (0usize, 0usize);
@@ -80,16 +82,14 @@ pub(super) fn story(
         super::worked(1);
         while references
             .get(next_reference)
-            .is_some_and(|(at, _, _)| at < cp)
+            .is_some_and(|(at, _)| at < cp)
         {
             next_reference += 1;
         }
-        if let Some((_, kind, index)) = references.get(next_reference).filter(|(at, _, _)| at == cp)
-        {
+        if let Some((_, reference)) = references.get(next_reference).filter(|(at, _)| at == cp) {
             next_reference += 1;
             if builder.hidden == 0 && builder.look_at(*position).shown() {
-                builder.inline(Inline::NoteRef(builder.notes.len()));
-                builder.notes.push((*kind, *index));
+                builder.reference(*reference);
             }
             continue;
         }
@@ -136,7 +136,7 @@ pub(super) fn story(
     builder.nest.reach(0, &mut builder.blocks, &[]);
     Story {
         blocks: builder.blocks,
-        notes: builder.notes,
+        references: builder.references,
     }
 }
 
@@ -187,10 +187,27 @@ struct Builder<'c, 'd> {
     text_style: TextStyle,
     fields: Vec<bool>,
     hidden: usize,
-    notes: Vec<(NoteKind, usize)>,
+    references: Vec<Reference>,
+    notes: usize,
+    comments: usize,
 }
 
 impl Builder<'_, '_> {
+    fn reference(&mut self, reference: Reference) {
+        let inline = match reference {
+            Reference::Note(..) => {
+                self.notes += 1;
+                Inline::NoteRef(self.notes - 1)
+            }
+            Reference::Comment(_) => {
+                self.comments += 1;
+                Inline::CommentRef(self.comments - 1)
+            }
+        };
+        self.inline(inline);
+        self.references.push(reference);
+    }
+
     fn flush_text(&mut self) {
         if !self.text.is_empty() {
             self.inlines.push(Inline::Text {

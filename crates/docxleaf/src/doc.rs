@@ -2,14 +2,17 @@ use crate::cfb;
 use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::limits::Limits;
+use crate::model::Comment;
 use crate::model::Document;
 use crate::model::Note;
+
+use references::Reference;
 
 mod build;
 mod characters;
 mod lists;
-mod notes;
 mod properties;
+mod references;
 mod sections;
 mod text;
 
@@ -22,7 +25,11 @@ const FIB_BASE: usize = 32;
 const MAIN_LENGTH: usize = 3;
 const STORIES: usize = 8;
 const FOOTNOTE_STORY: usize = 1;
+const COMMENT_STORY: usize = 4;
 const ENDNOTE_STORY: usize = 5;
+const COMMENT_REFERENCES: usize = 8;
+const COMMENT_TEXTS: usize = 10;
+const COMMENT_AUTHORS: usize = 72;
 const FOOTNOTE_REFERENCES: usize = 4;
 const FOOTNOTE_TEXTS: usize = 6;
 const ENDNOTE_REFERENCES: usize = 92;
@@ -70,10 +77,12 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits) -> Result<Document, Error> {
     let styles = properties::Styles::read(&table, fib.pair(STYLE_SHEET));
     let sections = sections::Sections::read(&word, &table, fib.pair(SECTIONS));
     let numbering = lists::numbering(&table, fib.pair(LISTS), fib.pair(LIST_INSTANCES));
-    let notes = notes::Notes::read(
+    let references = references::References::read(
         &table,
-        fib.notes(FOOTNOTE_REFERENCES, FOOTNOTE_TEXTS, FOOTNOTE_STORY),
-        fib.notes(ENDNOTE_REFERENCES, ENDNOTE_TEXTS, ENDNOTE_STORY),
+        fib.stories(FOOTNOTE_REFERENCES, FOOTNOTE_TEXTS, FOOTNOTE_STORY),
+        fib.stories(ENDNOTE_REFERENCES, ENDNOTE_TEXTS, ENDNOTE_STORY),
+        fib.stories(COMMENT_REFERENCES, COMMENT_TEXTS, COMMENT_STORY),
+        fib.pair(COMMENT_AUTHORS),
     );
     let context = build::Context {
         text: &text,
@@ -84,22 +93,33 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits) -> Result<Document, Error> {
         sections: &sections,
         deepest: (limits.max_depth / LEVELS_PER_TABLE).max(1),
     };
-    let main = build::story(&context, (0, fib.lengths[0]), Some(&notes));
-    let notes = main
-        .notes
-        .iter()
-        .map(|(kind, index)| Note {
-            kind: *kind,
-            blocks: notes
-                .text(*kind, *index)
-                .map(|range| build::story(&context, range, None).blocks)
-                .unwrap_or_default(),
-        })
-        .collect();
+    let main = build::story(&context, (0, fib.lengths[0]), Some(&references));
+    let mut notes = Vec::new();
+    let mut comments = Vec::new();
+    let mut author_budget = table.len();
+    for reference in main.references {
+        let blocks = references
+            .text(reference)
+            .map(|range| build::story(&context, range, None).blocks)
+            .unwrap_or_default();
+        match reference {
+            Reference::Note(kind, _) => notes.push(Note { kind, blocks }),
+            Reference::Comment(index) => {
+                let author = references.author(index);
+                let shown = author.len() <= author_budget;
+                author_budget = author_budget.saturating_sub(author.len());
+                comments.push(Comment {
+                    author: if shown { author } else { "" }.to_string(),
+                    blocks,
+                    ..Comment::default()
+                });
+            }
+        }
+    }
     Ok(Document {
         blocks: main.blocks,
         notes,
-        comments: Vec::new(),
+        comments,
         running: Vec::new(),
         sections: sections.model(),
         even_and_odd_headers: false,
@@ -183,8 +203,8 @@ impl Fib {
         self.story_start(STORIES).saturating_add(u32::from(others))
     }
 
-    fn notes(&self, references: usize, texts: usize, story: usize) -> notes::Plcs {
-        notes::Plcs {
+    fn stories(&self, references: usize, texts: usize, story: usize) -> references::Plcs {
+        references::Plcs {
             references: self.pair(references),
             texts: self.pair(texts),
             story: (self.story_start(story), self.lengths[story]),
