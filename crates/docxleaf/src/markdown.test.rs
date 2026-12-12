@@ -2445,3 +2445,18 @@ fn a_bare_url_ending_in_many_parentheses_stays_linear() {
     assert!(output.starts_with("[http://a.com/x\\_y](http://a.com/x_y)"));
     assert!(output.len() < 2 * text.len());
 }
+
+#[test]
+fn an_entity_in_a_link_target_is_kept_as_written() {
+    assert_eq!(
+        render_inlines(vec![link(
+            "http://a.com/?a=1&amp;b=2&#65;",
+            vec![plain("x")]
+        )]),
+        "[x](http://a.com/?a=1&amp;amp;b=2&amp;#65;)\n"
+    );
+    assert_eq!(
+        render_inlines(vec![plain("www.a.com/x_y?a=1&copy;b")]),
+        "[www.a.com/x\\_y?a=1\\&copy;b](http://www.a.com/x_y?a=1&amp;copy;b)\n"
+    );
+}

@@ -1656,8 +1656,12 @@ fn number_pictures(text: String) -> Rendered {
 fn destination(target: &str, in_table: bool) -> String {
     let wrap = target.contains([' ', '(', ')', '<', '>']);
     let mut out = String::new();
-    for character in target.chars() {
+    for (index, character) in target.char_indices() {
+        let rest = target
+            .get(index.saturating_add(character.len_utf8())..)
+            .unwrap_or_default();
         match character {
+            '&' if starts_entity(rest) => out.push_str("&amp;"),
             '<' if wrap => out.push_str("%3C"),
             '>' if wrap => out.push_str("%3E"),
             '\\' => out.push_str("%5C"),
