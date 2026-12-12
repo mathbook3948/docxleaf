@@ -424,3 +424,28 @@ fn word_6_pictures_that_overlap_copy_no_more_than_the_stream() {
         assert!(work <= 3 * size, "{pictures} {work} {size}");
     }
 }
+
+#[test]
+fn many_tiny_word_6_pictures_rebuild_no_more_data_than_the_stream() {
+    let pictures = 2000;
+    let text = [vec![1u8; pictures], b"\r".to_vec()].concat();
+    let file = with_old_pictures(&text, |base| {
+        let mut bytes = Vec::new();
+        let mut locations = Vec::new();
+        for _ in 0..pictures {
+            locations.push(base + u32::try_from(bytes.len()).unwrap());
+            bytes.extend(old_picture(b"w"));
+        }
+        (locations, bytes)
+    });
+    let shown = crate::to_markdown(&file).unwrap();
+    assert!(shown.contains("![]()"));
+    let word = crate::cfb::stream(&file, "WordDocument", usize::MAX).unwrap();
+    let upgraded = super::upgrade(&word).unwrap();
+    assert!(
+        upgraded.data.len() <= word.len(),
+        "{} {}",
+        upgraded.data.len(),
+        word.len()
+    );
+}

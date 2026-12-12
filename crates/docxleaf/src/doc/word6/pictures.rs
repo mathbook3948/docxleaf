@@ -10,7 +10,7 @@ const LAST_METAFILE_MODE: u16 = 8;
 const HEADER: usize = 0x44;
 const HEADER_SIZE: usize = 4;
 const MAPPING_MODE: usize = 6;
-const ANISOTROPIC: u16 = 8;
+const SHAPE: u16 = 0x64;
 const RECORD: usize = 8;
 const ENTRY: u16 = 0xF007;
 const ENTRY_VERSION: u16 = 2;
@@ -68,22 +68,25 @@ impl<'w> Pictures<'w> {
             return None;
         }
         let metafile = word.get(at.checked_add(header)?..at.checked_add(length)?)?;
-        if metafile.is_empty() || metafile.len() > self.budget {
+        if metafile.is_empty() {
             return None;
         }
-        self.budget -= metafile.len();
-        #[cfg(test)]
-        super::super::worked(metafile.len());
-        let size = |value: usize| u32::try_from(value).ok();
         let blip = UID + METAFILE_HEADER + metafile.len();
         let entry = ENTRY_HEADER + RECORD + blip;
         let total = HEADER + RECORD + entry;
+        if total > self.budget {
+            return None;
+        }
+        self.budget -= total;
+        #[cfg(test)]
+        super::super::worked(total);
+        let size = |value: usize| u32::try_from(value).ok();
         let start = size(self.data.len())?;
         let mut picture = vec![0u8; HEADER];
         picture[..HEADER_SIZE].copy_from_slice(&size(total)?.to_le_bytes());
         picture[HEADER_SIZE..HEADER_SIZE + 2]
             .copy_from_slice(&u16::try_from(HEADER).ok()?.to_le_bytes());
-        picture[MAPPING_MODE..MAPPING_MODE + 2].copy_from_slice(&ANISOTROPIC.to_le_bytes());
+        picture[MAPPING_MODE..MAPPING_MODE + 2].copy_from_slice(&SHAPE.to_le_bytes());
         record(
             &mut picture,
             ENTRY_VERSION | (u16::from(WMF_KIND) << 4),
