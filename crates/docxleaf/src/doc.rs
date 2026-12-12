@@ -17,6 +17,7 @@ mod boxes;
 mod build;
 mod characters;
 mod fields;
+mod forms;
 mod lists;
 mod modifiers;
 mod objects;
