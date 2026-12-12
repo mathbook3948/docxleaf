@@ -42,6 +42,7 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - A paragraph whose properties start with `sprmPHugePapx` takes them from the `PrcData` at that offset of the `Data` stream, as Word stores properties too large for a page, such as those of a wide row's end mark.
 - Each such offset is read once, and all of them together read no more bytes than the `Data` stream holds, so pointers into overlapping ranges cost no more than the stream.
 - A `sprmPIstd` inside a paragraph's properties applies its style anew, so it clears the list, level, indent, outline level, and page break set before it, which is how Word records the new state after a tracked paragraph change (`sprmPWall`).
+- The outline level a `sprmPIstd` clears comes back from the style itself, which for the built-in heading styles 1 to 9 gives the same level the specification assigns to their style index.
 - List instances and their lists become the same numbering model as DOCX numbering, with Word's number formats mapped to their DOCX names, so labels, restarts, and start overrides are computed the same way.
 - A negative list index names the same instance as its absolute value, and a level of 12 keeps the paragraph out of its list's numbering.
 - A numbered paragraph's indent is its own, then its level's, then its style's, so list nesting follows indentation as it does for DOCX.
@@ -54,9 +55,11 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - A character style applies over the paragraph style, so a toggle the character style turns to opposite of style switches off what the paragraph style turned on, as DOCX toggles do between styles.
 - The toggles of a style chain compose into one change per style, worked out once, so applying a character style costs the same however long its chain is.
 - A symbol character names its font and character code in its run, and reads through the same `Symbol` and `Wingdings` tables as a DOCX `w:sym`, or as the code itself outside the private use area, so the placeholder Word stores in the text never shows.
+- A symbol character comes only from a run's own properties, never from a paragraph or character style.
 - Bold, italic, single and double strike, underline, highlight, superscript, subscript, all caps, and small caps map to the same text style as in DOCX, and all caps is shown as upper case.
 - Hidden text and text marked deleted by a tracked change are left out, so a document reads with its changes accepted.
 - A heading or title drops the bold, italic, strike, underline, and highlight of its paragraph style, as it does in a DOCX file, while character styles and direct formatting still show.
+- A heading or title inside a table cell keeps its paragraph style emphasis, as in a DOCX file.
 - A toggle that a character style or direct formatting sets relative to the style, such as Word's `0x81`, is resolved against the paragraph style before that style's emphasis is dropped, so an explicit "not bold" in a bold heading style stays plain.
 - The character style of each style is worked out once for the whole sheet, and each run's look is worked out once however many characters it covers.
 - The text of every story, from the main text through the header text boxes, is read once from the piece table, and each story is built from its own range of character positions.
@@ -78,6 +81,7 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - A link whose result spans a paragraph or page break shows its result as plain text, since a Markdown link cannot hold a break, and a link field inside another link's result shows only its result, since Markdown links cannot nest.
 - Field instructions keep only document characters, so a control character in an instruction can never reach a link target.
 - A field reads by the field type its story's field table gives, so a field whose name Word wrote in another language, such as `RENVOIPAGE` for `PAGEREF` or `LIEN HYPERTEXTE` for `HYPERLINK`, reads as the field it is, and a field the table does not name reads by its instruction.
+- A reference field whose instruction starts with a bookmark name instead of a field name, as Word writes `{ Target \h }`, keeps that bookmark as its target.
 - Bookmarks become anchors where they start, and the shared anchor pass keeps only those a link points to and unwraps links to bookmarks that do not exist, as for DOCX.
 - A text box's text is its range of the text box story, and it shows after the paragraph that holds the anchor of its shape, as DOCX text boxes do.
 - A text box whose shape sits inside a group belongs to the group's top shape, found by walking the drawing's shape groups once, since only top shapes have anchors in the text.

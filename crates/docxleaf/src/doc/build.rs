@@ -327,7 +327,7 @@ impl Builder<'_, '_> {
             return false;
         };
         if let Some(kind) = field.kind {
-            instruction = named(&instruction, kind);
+            instruction = self.context.fields.named(kind, instruction);
         }
         if let Some(page) = page_field(&instruction) {
             if self.hidden == 1 && self.look_at(position).shown() {
@@ -467,7 +467,8 @@ impl Builder<'_, '_> {
             run,
             modifier.map(|(group, _)| group),
             facts.style,
-            self.heading(&facts).is_some() || self.context.styles.role(facts.style).title,
+            !(facts.in_table || facts.depth > 0)
+                && (self.heading(&facts).is_some() || self.context.styles.role(facts.style).title),
         );
         if let Some((cached, look)) = self.look
             && cached == key
@@ -717,12 +718,4 @@ fn list_index(value: u16) -> Option<u16> {
         value
     };
     (1..=LAST_LIST).contains(&index).then_some(index)
-}
-
-fn named(instruction: &str, kind: &str) -> String {
-    let trimmed = instruction.trim_start();
-    let rest = trimmed
-        .find(char::is_whitespace)
-        .map_or("", |end| &trimmed[end..]);
-    format!("{kind}{rest}")
 }

@@ -306,7 +306,7 @@ impl<'w> Characters<'w> {
         modifier: &[u8],
         paragraph: Look,
         styles: &impl Fn(u16) -> Change,
-        role_shows_emphasis: bool,
+        drops_style_emphasis: bool,
     ) -> Look {
         let sprms = index
             .and_then(|index| self.runs.get(index))
@@ -316,13 +316,13 @@ impl<'w> Characters<'w> {
             .filter(|(code, _)| *code == STYLE)
             .filter_map(|(_, operand)| u16_at(operand, 0))
             .last();
-        let change = character
-            .map(styles)
-            .unwrap_or_default()
-            .then(Change::read(sprms))
-            .then(Change::read(modifier));
-        let look = change.over(paragraph);
-        if role_shows_emphasis {
+        let direct = Change::read(sprms).then(Change::read(modifier));
+        let change = character.map(styles).unwrap_or_default().then(direct);
+        let look = Look {
+            symbol: direct.symbol,
+            ..change.over(paragraph)
+        };
+        if drops_style_emphasis {
             change.own_emphasis(look)
         } else {
             look

@@ -79,6 +79,7 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - Word's own saves of a direct `highlight` over a character style that has a `highlight` drop the direct one (probe H7 in highlight-char-styles and M6 in props-enum-styles), so those two probe pairs differ by Word's save loss, not by a docxleaf gap.
 - The non-toggles `dstrike`, `u`, `highlight`, `vertAlign`, and the code font take the most specific level that sets them, so a character style overrides a paragraph style.
 - A heading, title, quote, or code paragraph takes no bold, italic, underline, highlight, or strikethrough from `docDefaults` or its paragraph style, since its role already shows them, but it still takes caps, small caps, and `vertAlign`, and every character style and direct property still applies.
+- A heading, title, or quote paragraph inside a table cell keeps the emphasis of its paragraph style, as a cell shows it as plain text.
 - A run is an inline code span when its character style chain has a known code style name, such as `HTML Code` or `Verbatim Char`, or a monospace font, and a font the run sets itself decides instead.
 - A font slot that names a theme font is read as no font, since the theme decides it.
 - A monospace font that is the document's base font, from the default paragraph style or the document defaults, never marks code.
@@ -233,7 +234,7 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - An `altChunk` in a header, footer, note, or comment is skipped, since Word imports only those of the main document.
 - An RTF chunk is recognized by its `{\rtf` signature, whatever content type the package declares.
 - RTF is read in one pass over its control words and groups, keeping paragraphs, bold, italic, underline, strike, superscript and subscript, capitals, highlight, line breaks, and tabs, and leaving out hidden and deleted text.
-- An RTF paragraph is a heading when its style is named `heading 1` to `heading 6` or it has an outline level 0 to 5, a title or quote by its style name, and a list item when it has a list or `listtext`, whose text gives the marker.
+- An RTF paragraph is a heading when its style is named `heading 1` to `heading 9` or it has an outline level 0 to 8, with levels past six read as six as in a DOCX file, a title or quote by its style name, and a list item when it has a list or `listtext`, whose text gives the marker.
 - RTF tables read from `\trowd`, `\cell`, and `\row`, with nested tables from `\itap`, `\nestcell`, and `\nestrow`, and a cell spans the grid columns between its left edge and its `\cellx`, so a wide cell needs no merge marks, while `\clmrg` and `\clvmrg` merge across and down.
 - An RTF `HYPERLINK` field becomes a link to its address and `\l` bookmark, any other field shows its result, and `\footnote` groups become footnotes or, with `\ftnalt`, endnotes.
 - RTF text boxes show the text of `\shptxt` and skip the old drawing objects in `\shprslt`, and a picture shows as an image with no target.

@@ -16,10 +16,15 @@ const KINDS: [(u8, &str); 7] = [
 #[derive(Default)]
 pub(super) struct FieldKinds {
     begins: Vec<(u32, &'static str)>,
+    marks: Vec<String>,
 }
 
 impl FieldKinds {
-    pub(super) fn read(table: &[u8], stories: &[((u32, u32), u32)]) -> Self {
+    pub(super) fn read(
+        table: &[u8],
+        stories: &[((u32, u32), u32)],
+        bookmarks: &[(u32, String)],
+    ) -> Self {
         let mut begins = Vec::new();
         for (plc, start) in stories {
             let plc = super::slice(table, *plc).unwrap_or_default();
@@ -44,11 +49,32 @@ impl FieldKinds {
         }
         begins.sort_by_key(|(cp, _)| *cp);
         begins.dedup_by_key(|(cp, _)| *cp);
-        Self { begins }
+        let mut marks: Vec<String> = bookmarks.iter().map(|(_, name)| name.clone()).collect();
+        marks.sort_unstable();
+        Self { begins, marks }
     }
 
     pub(super) fn kind_at(&self, cp: u32) -> Option<&'static str> {
         let index = self.begins.binary_search_by_key(&cp, |(at, _)| *at).ok()?;
         Some(self.begins[index].1)
+    }
+
+    pub(super) fn named(&self, kind: &'static str, instruction: String) -> String {
+        let trimmed = instruction.trim_start();
+        let end = trimmed.find(char::is_whitespace).unwrap_or(trimmed.len());
+        let (word, rest) = trimmed.split_at(end);
+        if word.eq_ignore_ascii_case(kind) {
+            return instruction;
+        }
+        if kind == "REF" && self.is_bookmark(word) {
+            return format!("{kind} {trimmed}");
+        }
+        format!("{kind}{rest}")
+    }
+
+    fn is_bookmark(&self, word: &str) -> bool {
+        self.marks
+            .binary_search_by(|mark| mark.as_str().cmp(word))
+            .is_ok()
     }
 }

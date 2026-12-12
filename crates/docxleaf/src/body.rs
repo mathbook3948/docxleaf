@@ -1327,10 +1327,16 @@ impl<'e> Reader<'_, 'e> {
     }
 
     fn paragraph_run(&mut self, id: Option<&str>, role: &Role) -> RunBase {
-        let base = self.plain_paragraph_run(id, role);
-        match self.table_styles.last() {
-            Some(table) => base.in_table(*table),
-            None => base,
+        match self.table_styles.last().copied() {
+            Some(table) => {
+                let shown = if matches!(role, Role::Code) {
+                    role
+                } else {
+                    &Role::Body
+                };
+                self.plain_paragraph_run(id, shown).in_table(table)
+            }
+            None => self.plain_paragraph_run(id, role),
         }
     }
 

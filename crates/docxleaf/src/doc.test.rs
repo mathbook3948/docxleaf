@@ -522,6 +522,14 @@ fn a_style_applied_after_a_tracked_change_clears_the_old_list() {
     assert_eq!(crate::to_markdown(&file).unwrap(), "1. One\n\nPlain now\n");
 }
 
+#[test]
+fn a_style_applied_after_a_tracked_change_keeps_the_table() {
+    let mut cell = IN_TABLE.to_vec();
+    cell.extend_from_slice(&[0x64, 0x26, 1, 0x00, 0x46, 0, 0]);
+    let text = markdown(&[styled("a\u{7}", 0, &cell), styled("\u{7}", 0, &ROW_END)]);
+    assert_eq!(text, "| a |\n| --- |\n");
+}
+
 const BOLD: [u8; 3] = [0x35, 0x08, 1];
 
 fn formatted<'s>(text: &'s str, style: u16, runs: &'s [(usize, &'s [u8])]) -> WordParagraph<'s> {
@@ -623,6 +631,19 @@ fn a_heading_drops_its_style_emphasis_before_direct_toggles() {
     let runs: [(usize, &[u8]); 3] = [(0, &[]), (5, &FLIP_BOLD), (10, &BOLD)];
     let file = word_97(&[formatted("Head flip on\r", 1, &runs)], &styles, &[]);
     assert_eq!(crate::to_markdown(&file).unwrap(), "# Head flip **on**\n");
+}
+
+#[test]
+fn a_heading_in_a_cell_keeps_its_style_emphasis() {
+    let paragraphs = [
+        styled("Head\u{7}", 1, &IN_TABLE),
+        styled("\u{7}", 0, &ROW_END),
+    ];
+    let file = word_97(&paragraphs, &formatting_styles(), &[]);
+    assert_eq!(
+        crate::to_markdown(&file).unwrap(),
+        "| **Head** |\n| --- |\n"
+    );
 }
 
 #[test]
@@ -985,6 +1006,14 @@ fn point_at(word: &mut [u8], table: &mut Vec<u8>, slot: usize, data: &[u8]) {
 }
 
 fn with_bookmarks(paragraphs: &[WordParagraph<'_>], bookmarks: &[(u32, &str)]) -> Vec<u8> {
+    let (word, table) = bookmark_streams(paragraphs, bookmarks);
+    word_file(&word, &table)
+}
+
+fn bookmark_streams(
+    paragraphs: &[WordParagraph<'_>],
+    bookmarks: &[(u32, &str)],
+) -> (Vec<u8>, Vec<u8>) {
     let (mut word, mut table) = word_streams(paragraphs, &styles(), &[]);
     let mut names = vec![0xFF, 0xFF];
     names.extend_from_slice(&u16::try_from(bookmarks.len()).unwrap().to_le_bytes());
@@ -1003,7 +1032,7 @@ fn with_bookmarks(paragraphs: &[WordParagraph<'_>], bookmarks: &[(u32, &str)]) -
     starts.extend(std::iter::repeat_n([0u8; 4], bookmarks.len()).flatten());
     point_at(&mut word, &mut table, 42, &names);
     point_at(&mut word, &mut table, 44, &starts);
-    word_file(&word, &table)
+    (word, table)
 }
 
 #[test]
@@ -1672,7 +1701,34 @@ fn localized_field_names_read_by_their_field_type() {
 }
 
 #[test]
-fn symbol_characters_read_through_their_font() {
+fn reference_fields_written_without_their_name_keep_their_bookmark() {
+    let paragraphs = [
+        body(
+            "Go \u{13} Target \\h \u{14}there\u{15} and \u{13} SIEHE Target \\h \u{14}here\u{15}\r",
+        ),
+        body("Target text\r"),
+    ];
+    let units: Vec<u16> = paragraphs[0].text.encode_utf16().collect();
+    let target = u32::try_from(units.len()).unwrap();
+    let (mut word, mut table) = bookmark_streams(&paragraphs, &[(target, "Target")]);
+    let mut plc = Vec::new();
+    let begins: Vec<usize> = (0..units.len()).filter(|at| units[*at] == 0x13).collect();
+    for at in &begins {
+        plc.extend_from_slice(&u32::try_from(*at).unwrap().to_le_bytes());
+    }
+    plc.extend_from_slice(&(target + 1).to_le_bytes());
+    for _ in &begins {
+        plc.extend_from_slice(&[0x13, 0x03]);
+    }
+    point_at(&mut word, &mut table, 32, &plc);
+    assert_eq!(
+        crate::to_markdown(&word_file(&word, &table)).unwrap(),
+        "Go [there](#Target) and [here](#Target)\n\n<a id=\"Target\"></a>Target text\n"
+    );
+}
+
+#[test]
+fn symbol_characters_read_through_their_font_but_not_their_style() {
     let text = "5 ( and ( and (\r";
     let mu: &[u8] = &[0x09, 0x6A, 1, 0, 0x6D, 0xF0];
     let unknown: &[u8] = &[0x09, 0x6A, 9, 0, 0x41, 0x00];
@@ -1685,7 +1741,9 @@ fn symbol_characters_read_through_their_font() {
         (14, private),
         (15, &[]),
     ];
-    let (mut word, mut table) = word_streams(&[formatted(text, 0, &runs)], &styles(), &[]);
+    let mut sheet = styles();
+    sheet[0].character = mu;
+    let (mut word, mut table) = word_streams(&[formatted(text, 0, &runs)], &sheet, &[]);
     let mut fonts = vec![2, 0, 0, 0];
     for name in ["Times New Roman", "Symbol"] {
         let mut entry = vec![0u8; 39];

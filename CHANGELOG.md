@@ -11,6 +11,8 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 ### Fixed
 
 - A list level whose start was overridden and that showed only as the parent in a deeper item's label, such as the `2` in `2.99`, now counts as used, so the next item at that level is `3` instead of `2` again.
+- An RTF chunk paragraph in a `heading 7` to `heading 9` style or at outline level 6 to 8 is now a level 6 heading, as in a DOCX file, instead of body text.
+- A heading, title, or quote paragraph inside a table cell keeps the bold, italic, underline, highlight, and strike of its paragraph style, since a cell shows it as plain text, in DOCX and `.doc` files alike.
 
 ## 0.1.6
 
