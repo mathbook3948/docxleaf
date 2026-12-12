@@ -125,11 +125,28 @@ fn a_matrix_fills_rows_in_order() {
 }
 
 #[test]
+fn specials_in_text_are_written_in_math_mode() {
+    let text = line(&[
+        glyph(0x81, 'a'),
+        glyph(0x81, '^'),
+        glyph(0x81, 'b'),
+        glyph(0x81, '~'),
+        glyph(0x81, '\\'),
+        glyph(0x81, 'c'),
+        glyph(0x81, '{'),
+    ]);
+    assert_eq!(
+        read(&text).as_deref(),
+        Some("\\text{a}\\hat{}\\text{b}\\sim\\backslash\\text{c}\\{")
+    );
+}
+
+#[test]
 fn faces_choose_functions_text_and_symbols() {
     let function = line(&[glyph(0x82, 's'), glyph(0x82, 'i'), glyph(0x82, 'n'), x('x')]);
     assert_eq!(read(&function).as_deref(), Some("\\sin x"));
     let text = line(&[glyph(0x81, 'i'), glyph(0x81, 'f'), glyph(0x81, '_')]);
-    assert_eq!(read(&text).as_deref(), Some("\\text{if\\_}"));
+    assert_eq!(read(&text).as_deref(), Some("\\text{if}\\_"));
     let greek = line(&[
         glyph(0x84, '\u{3B1}'),
         glyph(0x86, '\u{2264}'),

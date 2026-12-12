@@ -646,21 +646,37 @@ impl Writer {
             self.raw("\\ ");
             return;
         }
-        self.raw("\\text{");
+        let mut open = false;
         for character in word.chars() {
+            if is_unreadable(character) {
+                self.lost = true;
+                continue;
+            }
+            let special = matches!(
+                character,
+                '{' | '}' | '$' | '%' | '#' | '&' | '_' | '\\' | '^' | '~'
+            );
+            if special && open {
+                self.raw("}");
+                open = false;
+            } else if !special && !open {
+                self.raw("\\text{");
+                open = true;
+            }
             match character {
-                '{' | '}' | '$' | '%' | '#' | '&' | '_' => {
+                '\\' => self.command("backslash"),
+                '^' => self.raw("\\hat{}"),
+                '~' => self.command("sim"),
+                _ if special => {
                     self.raw("\\");
                     self.out.push(character);
                 }
-                '\\' => self.raw("\\textbackslash{}"),
-                '^' => self.raw("\\textasciicircum{}"),
-                '~' => self.raw("\\textasciitilde{}"),
-                _ if is_unreadable(character) => self.lost = true,
                 _ => self.out.push(character),
             }
         }
-        self.raw("}");
+        if open {
+            self.raw("}");
+        }
     }
 
     fn node(&mut self, node: &Node, first: bool) {

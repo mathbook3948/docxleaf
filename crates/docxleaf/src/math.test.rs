@@ -287,7 +287,7 @@ fn latex_specials_are_escaped() {
     let body = r#"<m:r><m:t>a#b$c%d&amp;e_f{g}h~i^j\k</m:t></m:r>"#;
     assert_eq!(
         latex(body),
-        r#"a\#b\$c\%d\&e\_f\{g\}h\textasciitilde{}i\textasciicircum{}j\backslash k"#
+        r#"a\#b\$c\%d\&e\_f\{g\}h\sim i\hat{}j\backslash k"#
     );
 }
 
@@ -319,6 +319,8 @@ fn a_plain_letter_is_not_text() {
 fn operator_names_escape_specials() {
     let body = r#"<m:func><m:fName><m:r><m:t>a_b</m:t></m:r></m:fName><m:e/></m:func>"#;
     assert_eq!(latex(body), r#"\operatorname{a\_b}{}"#);
+    let body = r#"<m:func><m:fName><m:r><m:t>a^b\c</m:t></m:r></m:fName><m:e/></m:func>"#;
+    assert_eq!(latex(body), r#"\operatorname{a\hat{}b\backslash c}{}"#);
 }
 
 #[test]

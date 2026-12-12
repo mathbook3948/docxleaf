@@ -96,6 +96,7 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - An equation inside a paragraph is inline math `$...$`, and a display equation, alone or inside a paragraph, is a block `$$` of its own that splits the paragraph around it.
 - A display equation in a list item stays in the item, so the `$$` block and the text after it are indented as the item's continuation.
 - In an equation array only an `&` at the row's own level aligns the row, and an `&` inside a nested construct is a literal `\&`.
+- A LaTeX special character in an equation is written with a math-mode command, such as `\_`, `\hat{}` for `^`, `\sim` for `~`, and `\backslash`, even inside a function name or between two parts of a `\text{}` word, since KaTeX and MathJax reject text-mode commands such as `\textasciicircum` in math and MathJax shows commands inside `\text{}` as written.
 - In a table cell a display equation is inline math, and in a code line an equation is its LaTeX.
 - An embedded OLE object whose `ProgID` starts with `Equation.`, as MathType and Equation Editor 3.0 save them, is read from the MTEF data in its `Equation Native` stream into inline LaTeX in place of its picture.
 - Only the parts of equation objects are opened, so other embedded objects cost nothing beyond their picture.

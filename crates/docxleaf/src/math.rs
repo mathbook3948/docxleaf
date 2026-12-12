@@ -192,9 +192,7 @@ impl Writer {
                 return;
             }
             if is_word(word) {
-                self.put("\\text{");
-                self.text_mode(&text);
-                self.put("}");
+                self.word(&text);
                 return;
             }
         }
@@ -203,47 +201,41 @@ impl Writer {
 
     fn text(&mut self, text: &str) {
         for character in text.chars() {
-            if let Some(command) = command_for(character) {
-                self.command(command);
-                continue;
-            }
-            let mut buffer = [0u8; 4];
-            match character {
-                '&' if self.align_depth == Some(self.depth) => {
-                    self.alignments = self.alignments.saturating_add(1);
-                    self.put("&");
-                }
-                '&' | '#' | '$' | '%' | '_' | '{' | '}' => {
-                    self.put("\\");
-                    self.out.push(character);
-                }
-                '~' => self.put("\\textasciitilde{}"),
-                '^' => self.put("\\textasciicircum{}"),
-                '\u{2212}' => self.put("-"),
-                '\u{b0}' => self.put("^{\\circ}"),
-                '\\' => self.command("backslash"),
-                '\u{2061}'..='\u{2064}' => {}
-                other if other.is_whitespace() => self.put(" "),
-                other => self.put(other.encode_utf8(&mut buffer)),
+            if character == '&' && self.align_depth == Some(self.depth) {
+                self.alignments = self.alignments.saturating_add(1);
+                self.put("&");
+            } else {
+                self.character(character);
             }
         }
     }
 
-    fn text_mode(&mut self, text: &str) {
-        for character in text.chars() {
-            let mut buffer = [0u8; 4];
-            match character {
-                '&' | '#' | '$' | '%' | '_' | '{' | '}' => {
-                    self.put("\\");
-                    self.out.push(character);
-                }
-                '~' => self.put("\\textasciitilde{}"),
-                '^' => self.put("\\textasciicircum{}"),
-                '\\' => self.put("\\textbackslash{}"),
-                other if other.is_whitespace() => self.put(" "),
-                other => self.put(other.encode_utf8(&mut buffer)),
-            }
+    fn character(&mut self, character: char) {
+        if let Some(command) = command_for(character) {
+            self.command(command);
+            return;
         }
+        let mut buffer = [0u8; 4];
+        match character {
+            '&' | '#' | '$' | '%' | '_' | '{' | '}' => {
+                self.put("\\");
+                self.out.push(character);
+            }
+            '~' => self.command("sim"),
+            '^' => self.put("\\hat{}"),
+            '\u{2212}' => self.put("-"),
+            '\u{b0}' => self.put("^{\\circ}"),
+            '\\' => self.command("backslash"),
+            '\u{2061}'..='\u{2064}' => {}
+            other if other.is_whitespace() => self.put(" "),
+            other => self.put(other.encode_utf8(&mut buffer)),
+        }
+    }
+
+    fn word(&mut self, word: &str) {
+        self.put("\\text{");
+        self.put(&word.replace(char::is_whitespace, " "));
+        self.put("}");
     }
 
     fn script(&mut self, element: Element<'_>, subscript: bool, superscript: bool) {
@@ -409,7 +401,7 @@ impl Writer {
                 Some(text) if FUNCTIONS.contains(&text.as_str()) => self.command(&text),
                 Some(text) if !text.is_empty() => {
                     self.put("\\operatorname{");
-                    self.text_mode(&text);
+                    text.chars().for_each(|character| self.character(character));
                     self.put("}");
                 }
                 Some(_) => {}
