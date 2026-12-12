@@ -5,11 +5,14 @@ use super::Fib;
 use super::STORIES;
 use super::u16_at;
 use super::u32_at;
+use pictures::Pictures;
 use sprms::character_style_of;
 use sprms::font_of;
 use sprms::old_sprms;
 use sprms::translate;
+use sprms::translate_with;
 
+mod pictures;
 mod sprms;
 
 #[cfg(test)]
@@ -165,20 +168,28 @@ pub(super) fn upgrade(word: &[u8]) -> Option<Upgraded> {
         base.saturating_add(fc.clamp(low, high).saturating_sub(low).saturating_mul(2) / width)
     };
     let mut table = Vec::new();
-    let mut data = Vec::new();
+    let mut pictures = Pictures::new(word);
     let mut blob = vec![(0u32, 0u32); BLOB_PAIRS];
     let mut put = |table: &mut Vec<u8>, index: usize, bytes: &[u8]| {
         let start = u32::try_from(table.len()).unwrap_or(u32::MAX);
         table.extend_from_slice(bytes);
         blob[index] = (start, u32::try_from(bytes.len()).unwrap_or(0));
     };
-    put(&mut table, CLX, &clx(&groups, &pieces, map));
+    put(
+        &mut table,
+        CLX,
+        &clx(&groups, &pieces, map, &mut |fc| pictures.place(fc)),
+    );
     put(&mut table, STYLES, &style_sheet(&sheet, page));
     put(&mut table, FONTS, &font_table(&fonts));
     let runs: Vec<(u32, u32, Vec<u8>)> = characters
         .iter()
-        .map(|run| (map(run.start), map(run.end), translate(run.sprms, MAX_CHPX)))
+        .map(|run| {
+            let sprms = translate_with(run.sprms, MAX_CHPX, &mut |fc| pictures.place(fc));
+            (map(run.start), map(run.end), sprms)
+        })
         .collect();
+    let mut data = pictures.data;
     put(&mut table, CHARACTER_BINS, &pack(&mut out, &runs, false));
     let runs: Vec<(u32, u32, Vec<u8>)> = paragraphs
         .iter()
@@ -361,7 +372,12 @@ fn old_pieces(clx: &[u8]) -> Option<(Vec<&[u8]>, Vec<Piece>)> {
     Some((groups, pieces))
 }
 
-fn clx(groups: &[&[u8]], pieces: &[Piece], map: impl Fn(u32) -> u32) -> Vec<u8> {
+fn clx(
+    groups: &[&[u8]],
+    pieces: &[Piece],
+    map: impl Fn(u32) -> u32,
+    place: &mut impl FnMut(u32) -> Option<u32>,
+) -> Vec<u8> {
     let cap = usize::from(i16::MAX.unsigned_abs());
     let mut prcs: Vec<Vec<u8>> = Vec::new();
     let mut add = |sprms: Vec<u8>| -> Option<u16> {
@@ -371,7 +387,7 @@ fn clx(groups: &[&[u8]], pieces: &[Piece], map: impl Fn(u32) -> u32) -> Vec<u8> 
     };
     let placed: Vec<Option<u16>> = groups
         .iter()
-        .map(|group| add(translate(group, cap)))
+        .map(|group| add(translate_with(group, cap, place)))
         .collect();
     let modifiers: Vec<u16> = pieces
         .iter()
@@ -385,7 +401,7 @@ fn clx(groups: &[&[u8]], pieces: &[Piece], map: impl Fn(u32) -> u32) -> Vec<u8> 
                     .copied()
                     .flatten()
             } else {
-                add(translate(&[low >> 1, value], cap))
+                add(translate_with(&[low >> 1, value], cap, place))
             };
             group.map_or(0, |group| (group << 1) | 1)
         })
@@ -745,12 +761,12 @@ fn pack(out: &mut Vec<u8>, runs: &[(u32, u32, Vec<u8>)], paragraphs: bool) -> Ve
             let filler = bounds.last().is_some_and(|last| last < start);
             let count = offsets.len() + 1 + usize::from(filler);
             let header = (count + 1) * 4 + count * entry;
-            let at = if item.is_empty() {
-                Some(0)
+            let lowest = if item.is_empty() {
+                Some(top)
             } else {
                 top.checked_sub(item.len()).map(|at| at & !1)
             };
-            let Some(at) = at.filter(|at| header <= LAST && (*at == 0 || *at >= header)) else {
+            let Some(lowest) = lowest.filter(|lowest| header <= *lowest) else {
                 if offsets.is_empty() {
                     runs.next();
                     continue;
@@ -764,6 +780,7 @@ fn pack(out: &mut Vec<u8>, runs: &[(u32, u32, Vec<u8>)], paragraphs: bool) -> Ve
                 offsets.push(0);
                 bounds.push(*start);
             }
+            let at = if item.is_empty() { 0 } else { lowest };
             if at != 0 {
                 page[at..at + item.len()].copy_from_slice(item);
                 top = at;

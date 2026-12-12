@@ -10,6 +10,8 @@ const OLD_CELL: usize = 10;
 const OLD_CHANGE_TABS: u8 = 23;
 const OLD_CHARACTER_STYLE: u8 = 80;
 const OLD_FONT: u8 = 93;
+const OLD_PICTURE: u8 = 68;
+const PICTURE: u16 = 0x6A03;
 const SYMBOL: u16 = 0x6A09;
 const TABLE_DEFINITION: u16 = 0xD608;
 const OLD_SYMBOL: u8 = 74;
@@ -227,6 +229,14 @@ pub(super) fn character_style_of(grpprl: &[u8]) -> Option<u16> {
 }
 
 pub(super) fn translate(grpprl: &[u8], cap: usize) -> Vec<u8> {
+    translate_with(grpprl, cap, &mut |_| None)
+}
+
+pub(super) fn translate_with(
+    grpprl: &[u8],
+    cap: usize,
+    place: &mut impl FnMut(u32) -> Option<u32>,
+) -> Vec<u8> {
     let mut out = Vec::new();
     for (code, operand) in old_sprms(grpprl) {
         #[cfg(test)]
@@ -240,6 +250,13 @@ pub(super) fn translate(grpprl: &[u8], cap: usize) -> Vec<u8> {
                 sprm.extend_from_slice(&SYMBOL.to_le_bytes());
                 sprm.extend_from_slice(&font.to_le_bytes());
                 sprm.extend_from_slice(&u16::from(*code).to_le_bytes());
+            }
+            OLD_PICTURE => {
+                let Some(offset) = super::u32_at(operand, 0).and_then(&mut *place) else {
+                    continue;
+                };
+                sprm.extend_from_slice(&PICTURE.to_le_bytes());
+                sprm.extend_from_slice(&offset.to_le_bytes());
             }
             OLD_TABLE_DEFINITION => {
                 let Some(definition) = table_definition(operand) else {
