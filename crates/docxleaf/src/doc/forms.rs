@@ -45,8 +45,10 @@ pub(super) fn value(data: &[u8], offset: u32) -> Option<String> {
             let length = usize::from(u16_at(data, at)?);
             let units: Vec<u16> = data
                 .get(at + 2..at.checked_add(2 + 2 * length)?)?
-                .chunks_exact(2)
-                .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|pair| u16::from_le_bytes(*pair))
                 .collect();
             Some(
                 char::decode_utf16(units)
