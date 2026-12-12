@@ -22,11 +22,13 @@ use crate::model::Table;
 use crate::model::TextStyle;
 use crate::numbering::format_number;
 
+use self::bare_url::github_links;
 use self::cell_list::CellList;
 use self::emphasis::Emphasis;
 use self::emphasis::MARK_COUNT;
 use self::emphasis::marks_of;
 
+mod bare_url;
 mod cell_list;
 mod emphasis;
 
@@ -73,6 +75,7 @@ enum Kind {
 struct Context {
     mode: Mode,
     indent: usize,
+    in_link: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -727,6 +730,7 @@ fn render_paragraph(paragraph: &Paragraph, lists: &mut Layout) -> Option<(String
             let context = Context {
                 mode: Mode::Block,
                 indent: width,
+                in_link: false,
             };
             let text = inline_text(&paragraph.inlines, context, true);
             (!text.is_empty()).then(|| (format!("{}{text}", " ".repeat(width)), Kind::Continuation))
@@ -735,6 +739,7 @@ fn render_paragraph(paragraph: &Paragraph, lists: &mut Layout) -> Option<(String
             let context = Context {
                 mode: Mode::Block,
                 indent: 0,
+                in_link: false,
             };
             let text = inline_text(&paragraph.inlines, context, true);
             (!text.is_empty()).then_some((text, Kind::Body))
@@ -743,6 +748,7 @@ fn render_paragraph(paragraph: &Paragraph, lists: &mut Layout) -> Option<(String
             let context = Context {
                 mode: Mode::Block,
                 indent: 0,
+                in_link: false,
             };
             let text = inline_text(&paragraph.inlines, context, true);
             if text.is_empty() {
@@ -764,6 +770,7 @@ fn render_paragraph(paragraph: &Paragraph, lists: &mut Layout) -> Option<(String
             let context = Context {
                 mode: Mode::Heading,
                 indent: 0,
+                in_link: false,
             };
             let text = labelled(
                 &paragraph.role,
@@ -791,6 +798,7 @@ fn render_paragraph(paragraph: &Paragraph, lists: &mut Layout) -> Option<(String
             let context = Context {
                 mode: Mode::Block,
                 indent: width,
+                in_link: false,
             };
             let line_start = !matches!(marker, Marker::Label(label) if !label.is_empty());
             let text = inline_text(&paragraph.inlines, context, line_start);
@@ -1029,6 +1037,7 @@ fn cell_text(cell: &Cell) -> String {
     let context = Context {
         mode: Mode::Cell,
         indent: 0,
+        in_link: false,
     };
     let mut out = String::new();
     let mut list = CellList::default();
@@ -1292,17 +1301,12 @@ fn code_span(text: &str, in_table: bool) -> String {
 
 fn inline_text(inlines: &[Inline], context: Context, line_start: bool) -> String {
     let mut pieces = Vec::new();
-    flatten(inlines, context, false, &mut pieces);
+    flatten(inlines, context, &mut pieces);
     trim_edges(&mut pieces);
     render_pieces(&pieces, context, line_start)
 }
 
-fn flatten<'t>(
-    inlines: &'t [Inline],
-    context: Context,
-    in_link: bool,
-    pieces: &mut Vec<Piece<'t>>,
-) {
+fn flatten<'t>(inlines: &'t [Inline], context: Context, pieces: &mut Vec<Piece<'t>>) {
     for inline in inlines {
         match inline {
             Inline::Text { text, style } => push_text(text, *style, pieces),
@@ -1325,7 +1329,7 @@ fn flatten<'t>(
             }
             Inline::Page(field) => pieces.push(Piece::Atom(slot_of(*field).to_string())),
             Inline::Math { latex, display } => {
-                if *display && context.mode == Mode::Block && !in_link {
+                if *display && context.mode == Mode::Block && !context.in_link {
                     pieces.push(Piece::Display(latex.clone()));
                 } else {
                     let atom = math_atom(latex, context.mode == Mode::Cell);
@@ -1339,8 +1343,8 @@ fn flatten<'t>(
                 pieces.push(Piece::Atom(image_atom(alt, target.as_ref(), context)));
             }
             Inline::Link { target, inlines } => {
-                if in_link {
-                    flatten(inlines, context, true, pieces);
+                if context.in_link {
+                    flatten(inlines, context, pieces);
                 } else if let Some(atom) = link_atom(target, inlines, context) {
                     pieces.push(Piece::Atom(atom));
                 }
@@ -1503,7 +1507,7 @@ fn render_pieces(pieces: &[Piece<'_>], context: Context, line_start: bool) -> St
                 } else {
                     emphasis.apply(run, content_end, Some(out.len()));
                     let escape_start = at_line_start && !emphasis.is_open() && !in_table;
-                    escape_into(&mut out, core, in_table, escape_start);
+                    escape_into(&mut out, core, context, escape_start);
                 }
                 content_end = out.len();
                 out.push_str(text.get(trail_start..).unwrap_or_default());
@@ -1533,10 +1537,8 @@ fn render_pieces(pieces: &[Piece<'_>], context: Context, line_start: bool) -> St
             }
             Piece::Atom(atom) | Piece::Math(atom) => {
                 emphasis.close_all(content_end);
-                if atom.starts_with('[') && out.ends_with('!') && !emphasis.has_event_at(out.len())
-                {
-                    out.pop();
-                    out.push_str("\\!");
+                if atom.starts_with('[') && !emphasis.has_event_at(out.len()) {
+                    escape_before_bracket(&mut out);
                 }
                 out.push_str(atom);
                 content_end = out.len();
@@ -1573,8 +1575,12 @@ fn render_pieces(pieces: &[Piece<'_>], context: Context, line_start: bool) -> St
 }
 
 fn link_atom(target: &str, inlines: &[Inline], context: Context) -> Option<String> {
+    let context = Context {
+        in_link: true,
+        ..context
+    };
     let mut pieces = Vec::new();
-    flatten(inlines, context, true, &mut pieces);
+    flatten(inlines, context, &mut pieces);
     trim_edges(&mut pieces);
     let mut label = render_pieces(&pieces, context, false);
     if label.is_empty() {
@@ -1650,8 +1656,12 @@ fn number_pictures(text: String) -> Rendered {
 fn destination(target: &str, in_table: bool) -> String {
     let wrap = target.contains([' ', '(', ')', '<', '>']);
     let mut out = String::new();
-    for character in target.chars() {
+    for (index, character) in target.char_indices() {
+        let rest = target
+            .get(index.saturating_add(character.len_utf8())..)
+            .unwrap_or_default();
         match character {
+            '&' if starts_entity(rest) => out.push_str("&amp;"),
             '<' if wrap => out.push_str("%3C"),
             '>' if wrap => out.push_str("%3E"),
             '\\' => out.push_str("%5C"),
@@ -1667,11 +1677,71 @@ fn destination(target: &str, in_table: bool) -> String {
 
 fn escape(text: &str, in_table: bool, line_start: bool) -> String {
     let mut out = String::with_capacity(text.len());
-    escape_into(&mut out, text, in_table, line_start);
+    escape_plain(&mut out, text, in_table, line_start, None);
     out
 }
 
-fn escape_into(out: &mut String, text: &str, in_table: bool, line_start: bool) {
+fn escape_into(out: &mut String, text: &str, context: Context, line_start: bool) {
+    let in_table = context.mode == Mode::Cell;
+    if context.in_link {
+        escape_plain(out, text, in_table, line_start, None);
+        return;
+    }
+    let mut escaped = String::with_capacity(text.len());
+    let mut escapes = Vec::new();
+    escape_plain(&mut escaped, text, in_table, line_start, Some(&mut escapes));
+    let sources: Vec<usize> = escapes
+        .iter()
+        .enumerate()
+        .map(|(count, escape)| escape.saturating_sub(count))
+        .collect();
+    let to_text = |at: usize| at.saturating_sub(escapes.partition_point(|escape| *escape < at));
+    let to_escaped = |at: usize| at.saturating_add(sources.partition_point(|source| *source < at));
+    let mut copied = 0;
+    for link in github_links(&escaped) {
+        let start = to_text(link.start);
+        let end = to_text(link.end);
+        let label_end = to_escaped(end);
+        let linked = escaped.get(link.start..link.end).unwrap_or_default();
+        if !linked.contains('\\') {
+            continue;
+        }
+        let label = escaped.get(link.start..label_end).unwrap_or_default();
+        out.push_str(escaped.get(copied..link.start).unwrap_or_default());
+        escape_before_bracket(out);
+        let address = text.get(start..end).unwrap_or_default();
+        let target = if link.needs_scheme {
+            format!("http://{address}")
+        } else {
+            address.to_string()
+        };
+        out.push('[');
+        out.push_str(label);
+        out.push_str("](");
+        out.push_str(&destination(&target, in_table));
+        out.push(')');
+        copied = label_end;
+    }
+    out.push_str(escaped.get(copied..).unwrap_or_default());
+}
+
+fn escape_before_bracket(out: &mut String) {
+    if let Some(kept) = out.strip_suffix(['!', '^']).map(str::len)
+        && let Some(mark) = out.get(kept..).and_then(|tail| tail.chars().next())
+    {
+        out.truncate(kept);
+        out.push('\\');
+        out.push(mark);
+    }
+}
+
+fn escape_plain(
+    out: &mut String,
+    text: &str,
+    in_table: bool,
+    line_start: bool,
+    mut escapes: Option<&mut Vec<usize>>,
+) {
     out.reserve(text.len());
     let leading_digits = text.bytes().take_while(u8::is_ascii_digit).count();
     for (index, character) in text.char_indices() {
@@ -1693,6 +1763,9 @@ fn escape_into(out: &mut String, text: &str, in_table: bool, line_start: bool) {
             _ => false,
         };
         if needs_escape {
+            if let Some(escapes) = escapes.as_deref_mut() {
+                escapes.push(out.len());
+            }
             out.push('\\');
         }
         out.push(character);
