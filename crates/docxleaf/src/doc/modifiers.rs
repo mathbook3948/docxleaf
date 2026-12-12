@@ -125,16 +125,17 @@ impl Modifiers {
 fn compact(group: &[u8]) -> Vec<u8> {
     let mut kept: Vec<(u16, &[u8])> = Vec::new();
     let mut last: HashMap<u16, usize> = HashMap::new();
-    let mut from = 0;
-    for (code, operand) in Sprms::new(group) {
+    let mut sprms = Sprms::new(group);
+    loop {
+        let from = sprms.position();
+        let Some((code, _)) = sprms.next() else {
+            break;
+        };
         #[cfg(test)]
         super::worked(1);
-        let to = (operand.as_ptr() as usize - group.as_ptr() as usize) + operand.len();
-        let sprm = group.get(from..to).unwrap_or_default();
-        from = to;
         if is_paragraph_fact(code) || is_character_fact(code) {
             last.insert(code, kept.len());
-            kept.push((code, sprm));
+            kept.push((code, group.get(from..sprms.position()).unwrap_or_default()));
         }
     }
     kept.iter()

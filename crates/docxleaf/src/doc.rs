@@ -32,6 +32,7 @@ const WORD_DOCUMENT: &str = "WordDocument";
 const DATA: &str = "Data";
 const IDENT: u16 = 0xA5EC;
 const FIRST_TABLE_FORMAT: u16 = 0x00C1;
+const FLAGS: usize = 0x0A;
 const ENCRYPTED: u16 = 0x0100;
 const TABLE_ONE: u16 = 0x0200;
 const FIB_BASE: usize = 32;
@@ -106,7 +107,7 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, embed: bool) -> Result<Documen
     let mut total = 0u64;
     let word = stream(&compound, WORD_DOCUMENT, limits, &mut total)?;
     let (word, table, data, fib) = if word6::is_word6(&word) {
-        if u16_at(&word, 0x0A).ok_or_else(damaged)? & ENCRYPTED != 0 {
+        if u16_at(&word, FLAGS).ok_or_else(damaged)? & ENCRYPTED != 0 {
             return Err(encrypted());
         }
         let upgraded = word6::upgrade(&word).ok_or_else(damaged)?;
@@ -283,7 +284,7 @@ impl Fib {
         if ident != IDENT {
             return Err(damaged());
         }
-        let flags = u16_at(word, 0x0A).ok_or_else(damaged)?;
+        let flags = u16_at(word, FLAGS).ok_or_else(damaged)?;
         if flags & ENCRYPTED != 0 {
             return Err(encrypted());
         }
