@@ -345,6 +345,124 @@ fn ganada_and_chosung_cycle() {
 }
 
 #[test]
+fn text_formats_spell_english_numbers() {
+    let cases = [
+        ("cardinalText", 1, "One"),
+        ("cardinalText", 21, "Twenty-one"),
+        ("cardinalText", 101, "One hundred one"),
+        (
+            "cardinalText",
+            12345,
+            "Twelve thousand three hundred forty-five",
+        ),
+        ("ordinalText", 2, "Second"),
+        ("ordinalText", 12, "Twelfth"),
+        ("ordinalText", 20, "Twentieth"),
+        ("ordinalText", 99, "Ninety-ninth"),
+        ("ordinalText", 1000, "One thousandth"),
+    ];
+    for (format, number, text) in cases {
+        assert_eq!(format_number(format, number), text, "{format} {number}");
+    }
+}
+
+#[test]
+fn digit_formats_replace_each_digit() {
+    let cases = [
+        ("hex", 26, "1A"),
+        ("decimalFullWidth", 105, "１０５"),
+        ("decimalFullWidth2", 7, "７"),
+        ("decimalHalfWidth", 7, "7"),
+        ("hindiNumbers", 42, "४२"),
+        ("thaiNumbers", 42, "๔๒"),
+        ("ideographDigital", 105, "一〇五"),
+        ("taiwaneseDigital", 20, "二○"),
+        ("koreanDigital", 10, "일영"),
+        ("koreanDigital2", 10, "一零"),
+    ];
+    for (format, number, text) in cases {
+        assert_eq!(format_number(format, number), text, "{format} {number}");
+    }
+}
+
+#[test]
+fn counting_formats_follow_each_language() {
+    let cases = [
+        ("chineseCounting", 10, "十"),
+        ("chineseCounting", 21, "二十一"),
+        ("chineseCounting", 105, "一○五"),
+        ("chineseCountingThousand", 110, "一百一十"),
+        ("chineseCountingThousand", 1001, "一千零一"),
+        ("chineseCountingThousand", 10_001, "一万零一"),
+        ("taiwaneseCountingThousand", 20_000, "二萬"),
+        ("japaneseCounting", 101, "百一"),
+        ("japaneseCounting", 1234, "千二百三十四"),
+        ("koreanCounting", 10, "십"),
+        ("koreanCounting", 111, "백십일"),
+        ("koreanCounting", 10_000, "만"),
+        ("koreanLegal", 1, "하나"),
+        ("koreanLegal", 21, "스물하나"),
+        ("koreanLegal", 100, "백"),
+        ("ideographLegalTraditional", 10, "壹拾"),
+        ("ideographLegalTraditional", 101, "壹佰零壹"),
+        ("chineseLegalSimplified", 12, "壹拾贰"),
+    ];
+    for (format, number, text) in cases {
+        assert_eq!(format_number(format, number), text, "{format} {number}");
+    }
+}
+
+#[test]
+fn table_formats_stop_cycle_or_repeat_past_their_end() {
+    let cases = [
+        ("decimalEnclosedFullstop", 1, "⒈"),
+        ("decimalEnclosedParen", 20, "⒇"),
+        ("decimalEnclosedParen", 21, "21"),
+        ("decimalEnclosedCircleChinese", 3, "③"),
+        ("ideographEnclosedCircle", 10, "㈩"),
+        ("ideographEnclosedCircle", 11, "11"),
+        ("ideographTraditional", 3, "丙"),
+        ("ideographTraditional", 11, "11"),
+        ("ideographZodiac", 12, "亥"),
+        ("ideographZodiacTraditional", 11, "甲戌"),
+        ("ideographZodiacTraditional", 60, "癸亥"),
+        ("ideographZodiacTraditional", 61, "61"),
+        ("chicago", 5, "**"),
+        ("aiueo", 1, "ｱ"),
+        ("aiueo", 47, "ｱ"),
+        ("aiueoFullWidth", 46, "ン"),
+        ("iroha", 25, "ヰ"),
+        ("irohaFullWidth", 49, "イ"),
+        ("russianLower", 10, "к"),
+        ("russianUpper", 30, "АА"),
+        ("hebrew2", 22, "ת"),
+        ("arabicAlpha", 3, "ت"),
+        ("arabicAbjad", 3, "ج"),
+        ("hindiVowels", 1, "क"),
+        ("thaiLetters", 3, "ค"),
+    ];
+    for (format, number, text) in cases {
+        assert_eq!(format_number(format, number), text, "{format} {number}");
+    }
+}
+
+#[test]
+fn hebrew_numerals_avoid_the_divine_name() {
+    let cases = [
+        (1, "א"),
+        (11, "יא"),
+        (15, "טו"),
+        (16, "טז"),
+        (115, "קטו"),
+        (999, "תתקצט"),
+    ];
+    for (number, text) in cases {
+        assert_eq!(format_number("hebrew1", number), text, "{number}");
+    }
+    assert_eq!(format_number("hebrew1", 1000), "1000");
+}
+
+#[test]
 fn ganada_marker() {
     let n = numbering(&format!(
         "{}{}",
