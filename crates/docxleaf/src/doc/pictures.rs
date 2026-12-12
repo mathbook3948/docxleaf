@@ -9,6 +9,7 @@ use crate::model::Document;
 use crate::model::ImageTarget;
 use crate::model::Inline;
 use crate::model::PictureSource;
+use crate::xml::is_document_char;
 
 use super::objects::Objects;
 use super::u16_at;
@@ -368,11 +369,15 @@ fn outside(bytes: &[u8], depth: usize, drawings: &mut Drawings) {
         return;
     }
     for (header, kind, _, body) in records(bytes) {
+        #[cfg(test)]
+        super::worked(1);
         if header & CONTAINER != CONTAINER {
             continue;
         }
         if kind == GROUP {
             for (_, child, _, inner) in records(body) {
+                #[cfg(test)]
+                super::worked(1);
                 if child != GROUP && child != SHAPE_CONTAINER {
                     continue;
                 }
@@ -402,6 +407,8 @@ fn inside(bytes: &[u8], depth: usize, found: &mut Vec<u32>) {
         return;
     }
     for (header, kind, _, body) in records(bytes) {
+        #[cfg(test)]
+        super::worked(1);
         if kind == SHAPE_ID {
             found.extend(u32_at(body, 0));
         } else if header & CONTAINER == CONTAINER {
@@ -472,7 +479,7 @@ fn described(text: &[u8]) -> String {
         .collect();
     String::from_utf16_lossy(&units)
         .chars()
-        .filter(|character| !character.is_control())
+        .filter(|character| is_document_char(*character))
         .collect()
 }
 

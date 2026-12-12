@@ -124,7 +124,7 @@ pub(super) fn story(
             if at == cp {
                 let ranges = boxes.map(|boxes| boxes.take(*shape)).unwrap_or_default();
                 if builder.hidden == 0 && builder.look_at(*position).shown() {
-                    builder.floating_shape(*shape, *position);
+                    builder.floating_shape(*shape);
                     for range in ranges {
                         let mut blocks = story(context, range, None, None).blocks;
                         builder.floating.append(&mut blocks);
@@ -589,10 +589,7 @@ impl Builder<'_, '_> {
         }
     }
 
-    fn floating_shape(&mut self, id: u32, position: u32) {
-        if !self.look_at(position).shown() {
-            return;
-        }
+    fn floating_shape(&mut self, id: u32) {
         self.drawn_shape(id);
         let drawings = self.context.drawings;
         let members = drawings.members(id);

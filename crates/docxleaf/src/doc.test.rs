@@ -1384,7 +1384,7 @@ fn equation_objects_read_as_latex() {
     ]);
     assert_eq!(
         crate::to_markdown(&file).unwrap(),
-        "Area $x^{2}$ and again and paint\n"
+        "Area $x^{2}$ and $x^{2}$ and paint\n"
     );
 }
 
@@ -1544,7 +1544,7 @@ fn objects_outside_fields_show_their_equation_or_saved_picture() {
     let (word, table) = word_streams(&[formatted(text, 0, &runs)], &styles(), &[]);
     let native = equation_native();
     let mut metafile = vec![8, 0, 0, 0, 0, 0, 0, 0];
-    metafile.extend_from_slice(b"WMF!");
+    metafile.extend_from_slice(&[1, 0, 9, 0, 0, 3]);
     let file = compound_streams(&[
         ("WordDocument", &word),
         ("1Table", &table),
@@ -1559,8 +1559,19 @@ fn objects_outside_fields_show_their_equation_or_saved_picture() {
         crate::to_markdown_with(&file, &crate::Options::default().embed_images(true)).unwrap();
     assert_eq!(
         embedded,
-        "A $x^{2}$ B ![][image-1] C ![]()\n\n[image-1]: data:image/wmf;base64,V01GIQ==\n"
+        "A $x^{2}$ B ![][image-1] C ![]()\n\n[image-1]: data:image/wmf;base64,AQAJAAAD\n"
     );
+    let mut broken = vec![8, 0, 0, 0, 0, 0, 0, 0];
+    broken.extend_from_slice(b"WMF!");
+    let file = compound_streams(&[
+        ("WordDocument", &word),
+        ("1Table", &table),
+        ("ObjectPool/_7/Equation Native", &native),
+        ("ObjectPool/_8/\u{3}META", &broken),
+    ]);
+    let embedded =
+        crate::to_markdown_with(&file, &crate::Options::default().embed_images(true)).unwrap();
+    assert_eq!(embedded, "A $x^{2}$ B ![]() C ![]()\n");
 }
 
 #[test]
@@ -1591,6 +1602,54 @@ fn pictures_inside_a_group_show_once_where_the_group_is_anchored() {
         crate::to_markdown(&file).unwrap(),
         "Group![First]()![Second]()\n\nAgain\n"
     );
+}
+
+fn nested_groups(depth: usize, siblings: usize, next: &mut u32) -> Vec<u8> {
+    let mut members = Vec::new();
+    for _ in 0..=siblings {
+        members.extend(shape(*next));
+        *next += 1;
+    }
+    if depth > 0 {
+        members.extend(nested_groups(depth - 1, siblings, next));
+    }
+    record(0x0F, 0xF003, &members)
+}
+
+#[test]
+fn deep_and_wide_shape_groups_stay_linear() {
+    let work_for = |depth: usize, siblings: usize| -> usize {
+        let (mut word, mut table) = story_streams(&Stories {
+            main: "Group\u{8}\r",
+            ..Stories::default()
+        });
+        let shapes = Shapes {
+            texts: 112,
+            anchors_at: 80,
+            boxes: &[],
+            anchors: &[(5, 2000)],
+        };
+        place_shapes(&mut word, &mut table, &shapes);
+        let mut next = 2000;
+        let mut children = shape(1024);
+        for _ in 0..siblings {
+            children.extend(nested_groups(depth, siblings, &mut next));
+        }
+        let mut drawings = record(0x0F, 0xF000, &[]);
+        drawings.push(0);
+        drawings.extend(record(0x0F, 0xF002, &record(0x0F, 0xF003, &children)));
+        point_at(&mut word, &mut table, 100, &drawings);
+        let file = word_file(&word, &table);
+        let before = work();
+        let _ = crate::to_markdown(&file).unwrap();
+        work() - before
+    };
+    let small = work_for(30, 10);
+    let large = work_for(30, 20);
+    assert!(large <= 5 * small + 1000, "{small} {large}");
+    let shallow = work_for(15, 10);
+    let deep = work_for(60, 10);
+    assert!(deep <= 5 * shallow + 1000, "{shallow} {deep}");
 }
 
 #[test]
