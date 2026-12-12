@@ -1663,7 +1663,10 @@ fn superscript_nests_inside_bold_italic_and_strike() {
         )
     );
 
-    assert_eq!(markdown(&body), "~~***<sup>n</sup>***~~\n");
+    assert_eq!(
+        markdown(&body),
+        "~~<strong><em><sup>n</sup></em></strong>~~\n"
+    );
 }
 
 #[test]
@@ -2893,7 +2896,10 @@ fn underline_nests_inside_emphasis_and_around_raised_text() {
         ),
     );
 
-    assert_eq!(underlined(&body), "~~**<u><sup>n</sup></u>**~~\n");
+    assert_eq!(
+        underlined(&body),
+        "~~<strong><u><sup>n</sup></u></strong>~~\n"
+    );
 }
 
 #[test]
@@ -3239,7 +3245,7 @@ fn direct_properties_override_the_paragraph_style_absolutely() {
         ),
     );
 
-    assert_eq!(styled(&styles, &body), "*off* ***on***\n");
+    assert_eq!(styled(&styles, &body), "*off **on***\n");
 }
 
 #[test]

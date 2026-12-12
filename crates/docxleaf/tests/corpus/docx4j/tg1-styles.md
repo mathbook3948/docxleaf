@@ -28,7 +28,7 @@ T08 \[\] END
 | T12 \[\] END |
 | --- |
 
-~~S01 \[~~S01\_STRIKE\_P\_AND\_C~~\] END~~
+<del>S01 \[</del>S01\_STRIKE\_P\_AND\_C<del>\] END</del>
 
 ~~S02 \[S02\_STRIKE\_P\_ONLY\] END~~
 
@@ -36,7 +36,7 @@ T08 \[\] END
 
 ~~S04 \[S04\_DSTRIKE\_P\_ONLY\] END~~
 
-**B01 \[**B01\_BOLD\_P\_AND\_C**\] END**
+<strong>B01 \[</strong>B01\_BOLD\_P\_AND\_C<strong>\] END</strong>
 
 **B02 \[B02\_BOLD\_P\_ONLY\] END**
 
