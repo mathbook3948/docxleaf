@@ -49,6 +49,7 @@ fn file<'s>(
         fonts,
         sections: &[],
         header: &[],
+        boxes: &[],
         language: 0x0409,
         macintosh: false,
         wide: false,
@@ -217,6 +218,16 @@ fn word_6_headers_follow_the_flags_of_their_section() {
         text,
         "body\n\n<!-- footer -->\n\nOdd header\n\n<!-- /footer -->\n"
     );
+}
+
+#[test]
+fn word_6_text_boxes_read_after_the_body() {
+    let styles = styles();
+    let paragraphs = [paragraph(b"body\r")];
+    let mut boxed = file(&paragraphs, &styles, &[("Arial", 0)]);
+    let boxes: [&[u8]; 2] = [b"first box\r", b"second box\r"];
+    boxed.boxes = &boxes;
+    assert_eq!(markdown(&boxed), "body\n\nfirst box\n\nsecond box\n");
 }
 
 #[test]

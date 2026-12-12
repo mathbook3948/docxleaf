@@ -41,6 +41,11 @@ const BOOKMARK_NAMES: usize = 21;
 const BOOKMARK_STARTS: usize = 22;
 const BOOKMARK_ENDS: usize = 23;
 const CLX: usize = 33;
+const LATER_PAIRS: usize = 0x192;
+const OLD_TEXT_BOXES: usize = 18;
+const TEXT_BOXES: usize = 56;
+const TEXT_BOX_ENTRY: usize = 22;
+const TEXT_BOX_SHAPE: usize = 14;
 const PAGE: usize = 512;
 const LAST: usize = PAGE - 1;
 const OLD_BIN: usize = 2;
@@ -381,6 +386,15 @@ pub(super) fn upgrade(word: &[u8]) -> Option<Upgraded> {
         &headers(part(HEADERS), part(PROPERTIES), part(SECTIONS), word),
     );
     put(&mut table, PROPERTIES, part(PROPERTIES));
+    let later = |index: usize| {
+        let at = LATER_PAIRS + index * 8;
+        super::slice(word, (u32_at(word, at)?, u32_at(word, at + 4)?))
+    };
+    put(
+        &mut table,
+        TEXT_BOXES,
+        &text_boxes(later(OLD_TEXT_BOXES).unwrap_or_default()),
+    );
     for index in FIELDS.chain([
         FOOTNOTE_REFERENCES,
         FOOTNOTE_TEXTS,
@@ -823,6 +837,24 @@ fn headers(plc: &[u8], properties: &[u8], sections: &[u8], word: &[u8]) -> Vec<u
         }
     }
     out.extend_from_slice(&bounds[at].to_le_bytes());
+    out
+}
+
+fn text_boxes(plc: &[u8]) -> Vec<u8> {
+    let bounds = plc.as_chunks::<4>().0;
+    let count = bounds.len().saturating_sub(1);
+    let mut out = Vec::with_capacity(bounds.len() * 4 + count * TEXT_BOX_ENTRY);
+    for bound in bounds {
+        out.extend_from_slice(bound);
+    }
+    for index in 0..count {
+        #[cfg(test)]
+        super::worked(1);
+        let mut entry = [0u8; TEXT_BOX_ENTRY];
+        let shape = u32::try_from(index + 1).unwrap_or(u32::MAX);
+        entry[TEXT_BOX_SHAPE..TEXT_BOX_SHAPE + 4].copy_from_slice(&shape.to_le_bytes());
+        out.extend_from_slice(&entry);
+    }
     out
 }
 
