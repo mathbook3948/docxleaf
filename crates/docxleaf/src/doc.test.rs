@@ -1489,6 +1489,39 @@ fn many_objects_stay_linear() {
     assert!(large <= 5 * small + 1000, "{small} {large}");
 }
 
+#[test]
+fn a_long_equation_repeated_stops_at_the_object_budget() {
+    let mut body = vec![5, 1, 0, 6, 9];
+    body.extend_from_slice(b"DSMT6\0");
+    body.extend_from_slice(&[0, 1, 0]);
+    body.extend([2, 0, 0x83, b'a', 0].repeat(4000));
+    body.extend_from_slice(&[0, 0]);
+    let mut native = vec![0u8; 28];
+    native[0] = 28;
+    native[8..12].copy_from_slice(&u32::try_from(body.len()).unwrap().to_le_bytes());
+    native.extend(body);
+    let count = 2000;
+    let text = "\u{13} EMBED Equation.3 \u{14}x\u{15}".repeat(count) + "\r";
+    let run = object_run(7);
+    let runs: Vec<(usize, &[u8])> = (0..count)
+        .flat_map(|index| [(index * 22 + 19, &run[..]), (index * 22 + 20, &[][..])])
+        .collect();
+    let (word, table) = word_streams(&[formatted(&text, 0, &runs)], &styles(), &[]);
+    let file = compound_streams(&[
+        ("WordDocument", &word),
+        ("1Table", &table),
+        ("ObjectPool/_7/Equation Native", &native),
+    ]);
+    let markdown = crate::to_markdown(&file).unwrap();
+    assert!(markdown.contains(&"a".repeat(4000)));
+    assert!(
+        markdown.len() <= 2 * file.len(),
+        "{} {}",
+        markdown.len(),
+        file.len()
+    );
+}
+
 fn word_art_shape(id: u32, text: &str) -> Vec<u8> {
     let mut fsp = id.to_le_bytes().to_vec();
     fsp.extend_from_slice(&[0; 4]);
