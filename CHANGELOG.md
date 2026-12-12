@@ -2,11 +2,22 @@
 
 All notable changes to `docxleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
-## Unreleased
+## 0.2.0
 
 ### Added
 
-- The binary `.doc` files of Word 97 to 2003 now read into Markdown through `to_markdown` and `to_markdown_with`, with their paragraphs, headings, bulleted and numbered lists with the labels Word shows, tables with nested tables and merged cells, character formatting such as bold, italic, underline, strike, superscript, and caps, also where a fast save stored it on pieces of the text, symbol characters such as `μ` from the `Symbol` font, footnotes, endnotes, and comments with their authors, headers and footers with live page numbers and their own pictures, text boxes, and WordArt watermarks, links to web pages and bookmarks, also from fields Word named in another language, text boxes, pictures with their alternative text, including those inside shape groups, embedded with `embed_images`, MathType and Equation Editor 3.0 equations as inline LaTeX, the saved pictures of other embedded objects, legacy form check boxes and drop-down lists with their state, page and section breaks, line breaks, and field results. Hidden text and tracked deletions are left out. Word 6 and Word 95 files read too, with their text in the code page of each font, headings, character formatting, tables, sections, headers and footers, text boxes, metafile pictures, footnotes, links, and bookmarks. A `.doc` older than Word 6, a password-protected one, and a damaged one still fail with `ErrorKind::CompoundFile`.
+- The binary `.doc` files of Word 97 to 2003 now read into Markdown through `to_markdown` and `to_markdown_with`.
+  - Text: paragraphs, headings, bulleted and numbered lists with the labels Word shows, and tables with nested tables and merged cells.
+  - Formatting: bold, italic, underline, strike, superscript, and caps, also where a fast save stored it on pieces of the text, and symbol characters such as `μ` from the `Symbol` font.
+  - Notes and comments: footnotes, endnotes, and comments with their authors.
+  - Headers and footers, with live page numbers and their own pictures, text boxes, and WordArt watermarks.
+  - Links to web pages and bookmarks, also from fields Word named in another language.
+  - Text boxes in the body, and pictures with their alternative text, including those inside shape groups, embedded with `embed_images`.
+  - MathType and Equation Editor 3.0 equations as inline LaTeX, and the saved pictures of other embedded objects.
+  - Legacy form check boxes and drop-down lists with their state, page and section breaks, line breaks, and field results.
+  - Hidden text and tracked deletions are left out.
+- Word 6 and Word 95 files read too, with their text in the code page of each font, headings, character formatting, tables, sections, headers and footers, text boxes, metafile pictures, footnotes, links, and bookmarks.
+- A `.doc` older than Word 6, a password-protected one, and a damaged one still fail with `ErrorKind::CompoundFile`.
 
 ### Fixed
 
