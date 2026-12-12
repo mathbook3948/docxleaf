@@ -1521,7 +1521,7 @@ fn render_pieces(pieces: &[Piece<'_>], context: Context, line_start: bool) -> St
                 match context.mode {
                     Mode::Block => {
                         break_at = Some(out.len());
-                        out.push_str("\\\n");
+                        out.push_str(hard_break(&out));
                         out.push_str(&" ".repeat(context.indent));
                         at_line_start = true;
                     }
@@ -1723,6 +1723,17 @@ fn escape_into(out: &mut String, text: &str, context: Context, line_start: bool)
         copied = label_end;
     }
     out.push_str(escaped.get(copied..).unwrap_or_default());
+}
+
+fn hard_break(before: &str) -> &'static str {
+    let last_word = before
+        .rfind(|c: char| c.is_whitespace() || c == '<')
+        .map_or(before, |at| before.get(at..).unwrap_or_default());
+    if github_links(last_word).is_empty() {
+        "\\\n"
+    } else {
+        "  \n"
+    }
 }
 
 fn escape_before_bracket(out: &mut String) {

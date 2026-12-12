@@ -2460,3 +2460,19 @@ fn an_entity_in_a_link_target_is_kept_as_written() {
         "[www.a.com/x\\_y?a=1\\&copy;b](http://www.a.com/x_y?a=1&amp;copy;b)\n"
     );
 }
+
+#[test]
+fn a_line_break_after_an_address_does_not_join_github_s_link() {
+    assert_eq!(
+        render_inlines(vec![
+            plain("visit http://a.org/"),
+            Inline::LineBreak,
+            plain("next"),
+        ]),
+        "visit http://a.org/  \nnext\n"
+    );
+    assert_eq!(
+        render_inlines(vec![plain("a.b"), Inline::LineBreak, plain("c")]),
+        "a.b\\\nc\n"
+    );
+}
