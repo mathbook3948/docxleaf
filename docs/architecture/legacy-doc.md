@@ -84,6 +84,8 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - Field instructions keep only document characters, so a control character in an instruction can never reach a link target.
 - A field reads by the field type its story's field table gives, so a field whose name Word wrote in another language, such as `RENVOIPAGE` for `PAGEREF` or `LIEN HYPERTEXTE` for `HYPERLINK`, reads as the field it is, and a field the table does not name reads by its instruction.
 - A reference field whose instruction starts with a bookmark name instead of a field name, as Word writes `{ Target \h }`, keeps that bookmark as its target.
+- A `FORMCHECKBOX` or `FORMDROPDOWN` field reads its form data from the `Data` stream at the picture location of the mark in its instruction, and shows the check box state as `☐` or `☒` and a drop-down list as its chosen entry, with an undefined choice taking the field's default, as in DOCX.
+- The text of a chosen drop-down entry is charged to the shared show budget, so one long entry named by many fields cannot grow the output past the input.
 - Bookmarks become anchors where they start, and the shared anchor pass keeps only those a link points to and unwraps links to bookmarks that do not exist, as for DOCX.
 - A text box's text is its range of the text box story, and it shows after the paragraph that holds the anchor of its shape, as DOCX text boxes do.
 - A text box whose shape sits inside a group belongs to the group's top shape, found by walking the drawing's shape groups once, since only top shapes have anchors in the text.

@@ -2,6 +2,7 @@ use std::cell::RefCell;
 use std::mem;
 
 use crate::body::drop_page_leader;
+use crate::body::is_form_choice;
 use crate::body::link_instruction;
 use crate::body::page_field;
 use crate::grid::Nest;
@@ -25,6 +26,7 @@ use super::boxes::TextBoxes;
 use super::characters::Characters;
 use super::characters::Look;
 use super::fields::FieldKinds;
+use super::forms;
 use super::modifiers::Modifiers;
 use super::objects::Objects;
 use super::pictures::Drawings;
@@ -186,6 +188,12 @@ pub(super) fn story(
                     }
                 }
             }
+            '\u{1}' if builder.hidden > 0 => {
+                let form = builder.look_at(*position).picture();
+                if let Some(field) = builder.fields.last_mut() {
+                    field.form = field.form.or(form);
+                }
+            }
             _ if builder.hidden > 0 => {
                 if let Some(field) = builder.fields.last_mut()
                     && let Some(instruction) = field.instruction.as_mut()
@@ -245,6 +253,7 @@ struct Field {
     kind: Option<&'static str>,
     instruction: Option<String>,
     link: Option<OpenLink>,
+    form: Option<u32>,
 }
 
 struct OpenLink {
@@ -260,6 +269,7 @@ impl Default for Field {
             kind: None,
             instruction: Some(String::new()),
             link: None,
+            form: None,
         }
     }
 }
@@ -332,6 +342,19 @@ impl Builder<'_, '_> {
         if let Some(page) = page_field(&instruction) {
             if self.hidden == 1 && self.look_at(position).shown() {
                 self.inline(page);
+            }
+            return true;
+        }
+        if is_form_choice(&instruction)
+            && let Some(value) = field
+                .form
+                .and_then(|offset| forms::value(self.context.data, offset))
+        {
+            if self.hidden == 1 {
+                let value = self.context.shown.borrow_mut().alt(&value);
+                for character in value.chars() {
+                    self.character(character, position);
+                }
             }
             return true;
         }

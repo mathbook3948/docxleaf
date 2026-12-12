@@ -2674,7 +2674,7 @@ fn form_value(data: Element<'_>) -> Option<String> {
         .map(str::to_string)
 }
 
-fn is_form_choice(instruction: &str) -> bool {
+pub(crate) fn is_form_choice(instruction: &str) -> bool {
     instruction.split_whitespace().next().is_some_and(|name| {
         name.eq_ignore_ascii_case("FORMCHECKBOX") || name.eq_ignore_ascii_case("FORMDROPDOWN")
     })
