@@ -108,6 +108,9 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A compound file stream's size is the low 32 bits of its directory entry, since version 3 files may leave garbage in the high bits.
 - In Equation Editor 3.0 data each embellishment record is followed by an end byte before the list's own end, as every such equation in the docx2python samples shows, though the published MTEF description leaves it out.
 - In Markdown `$` is escaped, so text with dollar signs never reads as math.
+- A web address in the text that GitHub would link by itself, starting with `http://`, `https://`, `ftp://`, or `www.`, is written as a Markdown link when it holds a character that needs a backslash, since GitHub keeps the backslash inside the address it links, and otherwise stays plain text.
+- That link ends where GitHub's own link would end, or earlier at a character that cannot go on in an address, such as a quote or an angle bracket.
+- A `!` or `^` right before a written link is escaped, so the link does not read as an image or an inline footnote.
 - Deleted text, text hidden with `vanish`, and field instructions are left out, and inserted text and field results are read.
 - An `instrText` outside any field is text, read like a text element with its breaks.
 - A `PAGE`, `NUMPAGES`, or `SECTIONPAGES` field shows its page's number, the page count of the Markdown, or the page count of its section instead of the result Word saved.
