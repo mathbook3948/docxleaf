@@ -1,6 +1,7 @@
 use super::*;
 use crate::model::NoteKind;
 use crate::model::Row;
+use crate::model::Vertical;
 
 fn style(bold: bool, italic: bool, strike: bool) -> TextStyle {
     TextStyle {
@@ -359,13 +360,93 @@ fn adjacent_equal_styles_are_merged() {
 }
 
 #[test]
-fn adjacent_different_styles_close_before_opening() {
+fn adjacent_different_styles_never_share_a_delimiter_run() {
     assert_eq!(
         render_inlines(vec![
             styled("a", style(true, false, false)),
             styled("b", style(false, true, false)),
         ]),
-        "**a***b*\n"
+        "<strong>a</strong>*b*\n"
+    );
+}
+
+#[test]
+fn emphasis_that_cannot_flank_its_punctuation_uses_tags() {
+    assert_eq!(
+        render_inlines(vec![
+            styled("\"quoted\"", style(true, false, false)),
+            plain("word "),
+            styled("(aside)", style(false, true, false)),
+            plain("x"),
+        ]),
+        "<strong>\"quoted\"</strong>word <em>(aside)</em>x\n"
+    );
+    assert_eq!(
+        render_inlines(vec![
+            plain("中文"),
+            styled("（注）", style(true, false, false)),
+            plain("中文"),
+        ]),
+        "中文<strong>（注）</strong>中文\n"
+    );
+}
+
+#[test]
+fn emphasis_inside_a_word_keeps_its_delimiters() {
+    assert_eq!(
+        render_inlines(vec![
+            plain("mid"),
+            styled("dle", style(true, false, false)),
+            plain("word "),
+            styled("\"q\"", style(true, false, false)),
+            plain(" end"),
+        ]),
+        "mid**dle**word **\"q\"** end\n"
+    );
+}
+
+#[test]
+fn emphasis_stays_open_across_runs_that_add_to_it() {
+    let bold = style(true, false, false);
+    assert_eq!(
+        render_inlines(vec![
+            styled("bold ", bold),
+            styled("both", style(true, true, false)),
+            styled(" more", bold),
+        ]),
+        "**bold *both* more**\n"
+    );
+    let lowered = TextStyle {
+        bold: true,
+        vertical: Vertical::Subscript,
+        ..TextStyle::default()
+    };
+    assert_eq!(
+        render_inlines(vec![styled("F", bold), styled("UL", lowered), plain(" x")]),
+        "**F<sub>UL</sub>** x\n"
+    );
+}
+
+#[test]
+fn overlapping_emphasis_splits_without_merging_delimiters() {
+    assert_eq!(
+        render_inlines(vec![
+            styled("bold", style(true, false, false)),
+            styled("both", style(true, true, false)),
+            styled("italic", style(false, true, false)),
+        ]),
+        "<strong>bold*both*</strong><em>italic</em>\n"
+    );
+}
+
+#[test]
+fn emphasis_beside_a_strike_delimiter_does_not_lean_on_it() {
+    assert_eq!(
+        render_inlines(vec![
+            styled("x", style(false, false, true)),
+            styled(".a", style(true, false, false)),
+        ]),
+        "~~x~~<strong>.a</strong>\n"
     );
 }
 
@@ -945,6 +1026,25 @@ fn a_long_span_over_the_whole_grid_stays_linear() {
     let output = render_blocks(vec![Block::Table(table(rows))]);
     assert_eq!(output.matches(&text).count(), 1);
     assert!(output.len() < 4 * MAX_COLUMNS * 1002);
+}
+
+#[test]
+fn many_runs_of_changing_emphasis_cost_bounded_output_each() {
+    let runs = 4000;
+    let inlines = (0..runs)
+        .map(|index| {
+            let style = TextStyle {
+                bold: index % 2 == 0,
+                italic: index % 3 == 0,
+                strike: index % 5 == 0,
+                underline: index % 7 == 0,
+                ..TextStyle::default()
+            };
+            styled(["\"a\"", "b", "(c)"][index % 3], style)
+        })
+        .collect();
+    let output = render_inlines(inlines);
+    assert!(output.len() < 80 * runs);
 }
 
 fn image(alt: &str, target: Option<&str>) -> Inline {

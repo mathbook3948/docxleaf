@@ -20,12 +20,15 @@ use crate::model::Section;
 use crate::model::Slots;
 use crate::model::Table;
 use crate::model::TextStyle;
-use crate::model::Vertical;
 use crate::numbering::format_number;
 
 use self::cell_list::CellList;
+use self::emphasis::Emphasis;
+use self::emphasis::MARK_COUNT;
+use self::emphasis::marks_of;
 
 mod cell_list;
+mod emphasis;
 
 const REPEAT_ALLOWANCE: usize = 16 * 1024;
 
@@ -1419,14 +1422,47 @@ fn trim_cow(text: &mut Cow<'_, str>, trim: fn(&str) -> &str) {
     }
 }
 
+fn mark_runs(pieces: &[Piece<'_>]) -> Vec<[u32; MARK_COUNT]> {
+    let mut runs = vec![[0; MARK_COUNT]; pieces.len()];
+    let mut carry = [0u32; MARK_COUNT];
+    for (piece, run) in pieces.iter().zip(runs.iter_mut()).rev() {
+        match piece {
+            Piece::Text { text, style } if text.trim().is_empty() => {
+                for (count, marked) in carry.iter_mut().zip(marks_of(*style)) {
+                    if !marked {
+                        *count = 0;
+                    }
+                }
+            }
+            Piece::Text { style, .. } if !style.code => {
+                for (count, marked) in carry.iter_mut().zip(marks_of(*style)) {
+                    *count = if marked { count.saturating_add(1) } else { 0 };
+                }
+            }
+            Piece::Text { .. }
+            | Piece::Break
+            | Piece::Atom(_)
+            | Piece::Math(_)
+            | Piece::Display(_) => {
+                carry = [0; MARK_COUNT];
+            }
+        }
+        *run = carry;
+    }
+    runs
+}
+
 fn render_pieces(pieces: &[Piece<'_>], context: Context, line_start: bool) -> String {
     let in_table = context.mode == Mode::Cell;
+    let runs = mark_runs(pieces);
+    let mut emphasis = Emphasis::default();
     let mut out = String::new();
+    let mut content_end = 0;
     let mut at_line_start = line_start;
     let mut skip_space = false;
     let mut break_at = None;
     let mut after_display = false;
-    for piece in pieces {
+    for (piece, run) in pieces.iter().zip(&runs) {
         if after_display {
             match piece {
                 Piece::Break => continue,
@@ -1454,6 +1490,7 @@ fn render_pieces(pieces: &[Piece<'_>], context: Context, line_start: bool) -> St
                 break_at = None;
                 let core = text.trim();
                 if core.is_empty() {
+                    emphasis.apply(run, content_end, None);
                     out.push_str(text);
                     continue;
                 }
@@ -1461,19 +1498,19 @@ fn render_pieces(pieces: &[Piece<'_>], context: Context, line_start: bool) -> St
                 let trail_start = lead_length.saturating_add(core.len());
                 out.push_str(text.get(..lead_length).unwrap_or_default());
                 if style.code {
+                    emphasis.close_all(content_end);
                     out.push_str(&code_span(core, in_table));
                 } else {
-                    let (open, close) = delimiters(*style);
-                    open.iter().for_each(|part| out.push_str(part));
-                    let escape_start =
-                        at_line_start && open.iter().all(|part| part.is_empty()) && !in_table;
+                    emphasis.apply(run, content_end, Some(out.len()));
+                    let escape_start = at_line_start && !emphasis.is_open() && !in_table;
                     escape_into(&mut out, core, in_table, escape_start);
-                    close.iter().for_each(|part| out.push_str(part));
                 }
+                content_end = out.len();
                 out.push_str(text.get(trail_start..).unwrap_or_default());
                 at_line_start = false;
             }
             Piece::Break => {
+                emphasis.close_all(content_end);
                 if !at_line_start {
                     out.truncate(out.trim_end().len());
                 }
@@ -1495,16 +1532,20 @@ fn render_pieces(pieces: &[Piece<'_>], context: Context, line_start: bool) -> St
                 }
             }
             Piece::Atom(atom) | Piece::Math(atom) => {
-                if atom.starts_with('[') && out.ends_with('!') {
+                emphasis.close_all(content_end);
+                if atom.starts_with('[') && out.ends_with('!') && !emphasis.has_event_at(out.len())
+                {
                     out.pop();
                     out.push_str("\\!");
                 }
                 out.push_str(atom);
+                content_end = out.len();
                 at_line_start = false;
                 skip_space = false;
                 break_at = None;
             }
             Piece::Display(latex) => {
+                emphasis.close_all(content_end);
                 if let Some(at) = break_at.take() {
                     out.truncate(at);
                 }
@@ -1520,47 +1561,15 @@ fn render_pieces(pieces: &[Piece<'_>], context: Context, line_start: bool) -> St
                 out.push('\n');
                 out.push_str(&indent);
                 out.push_str("$$");
+                content_end = out.len();
                 at_line_start = false;
                 skip_space = false;
                 after_display = true;
             }
         }
     }
-    out
-}
-
-fn delimiters(style: TextStyle) -> ([&'static str; 6], [&'static str; 6]) {
-    let stars = match (style.bold, style.italic) {
-        (true, true) => "***",
-        (true, false) => "**",
-        (false, true) => "*",
-        (false, false) => "",
-    };
-    let strike = if style.strike { "~~" } else { "" };
-    let (under, over) = if style.underline {
-        ("<u>", "</u>")
-    } else {
-        ("", "")
-    };
-    let (mark, unmark) = if style.highlight {
-        ("<mark>", "</mark>")
-    } else {
-        ("", "")
-    };
-    let (small, large) = if style.small_caps {
-        (r#"<span style="font-variant: small-caps">"#, "</span>")
-    } else {
-        ("", "")
-    };
-    let (raise, lower) = match style.vertical {
-        Vertical::Baseline => ("", ""),
-        Vertical::Superscript => ("<sup>", "</sup>"),
-        Vertical::Subscript => ("<sub>", "</sub>"),
-    };
-    (
-        [strike, stars, under, mark, small, raise],
-        [lower, large, unmark, over, stars, strike],
-    )
+    emphasis.close_all(content_end);
+    emphasis.finish(&out)
 }
 
 fn link_atom(target: &str, inlines: &[Inline], context: Context) -> Option<String> {

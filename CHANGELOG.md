@@ -2,6 +2,12 @@
 
 All notable changes to `docxleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
+## Unreleased
+
+### Fixed
+
+- Bold, italic, and strikethrough that a Markdown reader could not see as emphasis now read as emphasis. Bold punctuation next to a letter, such as a bold `"quoted"` word with text right after it, and runs where bold and bold italic meet, used to leave stray `**` in the text, and now use `<strong>`, `<em>`, and `<del>` where `**`, `*`, and `~~` cannot work. Formatting that continues across runs, such as bold text with a subscript inside, now stays one span instead of closing and reopening at every run.
+
 ## 0.2.0
 
 ### Added

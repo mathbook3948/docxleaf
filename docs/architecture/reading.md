@@ -57,10 +57,15 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A nested numbered item whose number is not 1 starts after a blank line, since CommonMark lets only a list starting at 1 interrupt its parent's text.
 - Ruby text, such as furigana, renders as HTML `<ruby>` with its reading in `<rt>`, and ruby without a reading is its base text.
 - The base and reading of ruby take the text, tabs, hyphens, and symbols of their runs, read as in any run.
-- A run raised or lowered with `vertAlign` renders inside `<sup>` or `<sub>`, innermost of its emphasis.
-- A run underlined with `u` in any style but `none` renders inside `<u>`, outside any `<sup>` or `<sub>` and inside bold, italic, and strikethrough.
+- Formatting that runs on across neighbouring runs is written as one span that stays open across them, and the formatting that lasts longer encloses the shorter.
+- Among formatting that starts and ends together, strikethrough is outermost, then bold, italic, underline, highlight, and small caps, with raised or lowered text innermost.
+- Bold, italic, and strikethrough are written as `**`, `*`, and `~~` only where both CommonMark and GitHub read the delimiters as that emphasis, and otherwise as `<strong>`, `<em>`, and `<del>`, such as for bold punctuation against a letter or bold text right after struck text.
+- A character whose Unicode class two Markdown readers can disagree on counts as either punctuation or a letter, whichever would break the delimiter.
+- A `~~` right beside a `*` delimiter also counts as either, since GitHub's reader does not take it as punctuation there.
+- A run raised or lowered with `vertAlign` renders inside `<sup>` or `<sub>`.
+- A run underlined with `u` in any style but `none` renders inside `<u>`.
 - A run in a hyperlink, a link field, or the `Hyperlink` character style gets no `<u>`, since the link already shows.
-- A run with `highlight` in any color but `none` renders inside `<mark>`, inside `<u>` and outside any `<sup>` or `<sub>`.
+- A run with `highlight` in any color but `none` renders inside `<mark>`.
 - Only `highlight` marks text.
 - Shading with `shd` stays unmarked.
 - Text in `caps` is read in capital letters.
