@@ -10,6 +10,7 @@ use crate::xml::Ns;
 
 mod formats;
 
+use formats::custom_format;
 pub(crate) use formats::format_number;
 
 pub(crate) const LEVELS: usize = 9;
@@ -74,6 +75,20 @@ fn value_of<'a>(parent: Element<'a>, name: &str) -> Option<&'a str> {
         .and_then(|element| element.attribute(Ns::W, "val"))
 }
 
+fn format_of(level: Element<'_>) -> &str {
+    let Some(format) = level.child(Ns::W, "numFmt") else {
+        return "decimal";
+    };
+    match format.attribute(Ns::W, "val") {
+        Some("custom") => format
+            .attribute(Ns::W, "format")
+            .and_then(custom_format)
+            .unwrap_or("decimal"),
+        Some(name) => name,
+        None => "decimal",
+    }
+}
+
 fn level_index(element: Element<'_>) -> Option<usize> {
     let index: usize = element.attribute(Ns::W, "ilvl")?.trim().parse().ok()?;
     (index < LEVELS).then_some(index)
@@ -85,7 +100,7 @@ impl Level {
             start: value_of(element, "start")
                 .and_then(|value| value.trim().parse().ok())
                 .unwrap_or(0),
-            format: value_of(element, "numFmt").unwrap_or("decimal").to_string(),
+            format: format_of(element).to_string(),
             text: value_of(element, "lvlText")
                 .unwrap_or_default()
                 .chars()

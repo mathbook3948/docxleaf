@@ -49,6 +49,7 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A start override sets its level when its instance is first used, and an overridden level shown only as a parent in a label counts as used, so the next paragraph at that level counts on from it (POI `Bug52311.doc`, where `2.99` is followed by `3`).
 - A decimal label of the form `N.` becomes a Markdown ordered item, a bullet becomes `-`, and any other label is written as text after `-`.
 - A label is written in its level's number format, from the character tables and counting rules of [MS-DOCX] 2.4 and ECMA-376 17.18.59, and a format docxleaf does not know, or a number past a format's range, such as an enclosed number above 20, is written in Arabic numerals.
+- A `custom` format is read from its `format` string, the first three items of a sequence [MS-DOCX] 2.4 lists, such as `α, β, γ, ...` for Greek numerals or `001, 002, 003, ...` for zero padding to three digits, and an unknown string reads as decimal.
 - Kana and Hangul formats start over after their last sign, as Word cycles `ganada`, while Cyrillic, Hebrew, Arabic, Devanagari, and Thai alphabets repeat the sign as Latin letters do, so 30 in `russianUpper` is `АА`.
 - Chinese counting writes `十` for ten, `零` for a gap, and `万` or `萬` for ten thousands, Japanese counting drops `一` before `十`, `百`, and `千` and has no gap sign, and Korean counting drops `일` before every unit, while `chineseCounting` and `taiwaneseCounting` spell each digit from 100 on, as [MS-DOCX] shows them.
 - A level with legal numbering (`isLgl`) shows every level of its label in Arabic numerals, so a roman or letter level becomes decimal while `decimalZero` keeps its leading zero, as in `Section 1.01`.
@@ -271,5 +272,5 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 
 ## Open
 
-- Number formats written as words outside English and Korean (`hindiCounting`, `thaiCounting`, `vietnameseCounting`, `bahtText`, `dollarText`), `japaneseLegal`, `japaneseDigitalTenThousand`, `hindiConsonants`, and `custom` formats such as Greek letters, which still show Arabic numerals.
+- Number formats written as words outside English and Korean (`hindiCounting`, `thaiCounting`, `vietnameseCounting`, `bahtText`, `dollarText`), `japaneseLegal`, `japaneseDigitalTenThousand`, `hindiConsonants`, and `custom` formats outside the [MS-DOCX] lists, which still show Arabic numerals.
 - Text that a font places in the private-use area on purpose, such as old Hangul in Hanyang PUA fonts, is dropped with the other private-use characters.

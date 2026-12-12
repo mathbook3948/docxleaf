@@ -19,6 +19,39 @@ const HEBREW: &str = "אבגדהוזחטיכלמנסעפצקרשת";
 const ARABIC_ALPHA: &str = "أبتثجحخدذرزسشصضطظعغفقكلمنهوي";
 const ARABIC_ABJAD: &str = "أبجدهوزحطيكلمنسعفصقرشتثخذضظغ";
 const HINDI_VOWELS: &str = "कखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसह";
+const TURKISH: &str = "abcçdefgğhıijklmnoöprsştuüvyz";
+const BULGARIAN: &str = "абвгдежзийклмнопрстуфхцчшщъюя";
+const GREEK_UNITS: [&str; 10] = ["", "α", "β", "γ", "δ", "ε", "στ", "ζ", "η", "θ"];
+const GREEK_TENS: [&str; 10] = ["", "ι", "κ", "λ", "μ", "ν", "ξ", "ο", "π", "ϟ"];
+const GREEK_HUNDREDS: [&str; 10] = ["", "ρ", "σ", "τ", "υ", "φ", "χ", "ψ", "ω", "ϡ"];
+const CUSTOM_FORMATS: [(&str, &str); 26] = [
+    ("ｱ,ｲ,ｳ", "aiueo"),
+    ("ア,イ,ウ", "aiueoFullWidth"),
+    ("ｲ,ﾛ,ﾊ", "iroha"),
+    ("イ,ロ,ハ", "irohaFullWidth"),
+    ("*,†,‡", "chicago"),
+    ("One,Two,Three", "cardinalText"),
+    ("First,Second,Third", "ordinalText"),
+    ("1st,2nd,3rd", "ordinal"),
+    ("１,２,３", "decimalFullWidth"),
+    ("01,02,03", "decimalZero"),
+    ("001,002,003", "decimalZero3"),
+    ("0001,0002,0003", "decimalZero4"),
+    ("00001,00002,00003", "decimalZero5"),
+    ("①,②,③", "decimalEnclosedCircle"),
+    ("⒈,⒉,⒊", "decimalEnclosedFullstop"),
+    ("⑴,⑵,⑶", "decimalEnclosedParen"),
+    ("가,나,다", "ganada"),
+    ("ㄱ,ㄴ,ㄷ", "chosung"),
+    ("а,б,в", "russianLower"),
+    ("А,Б,В", "russianUpper"),
+    ("α,β,γ", "greekLower"),
+    ("Α,Β,Γ", "greekUpper"),
+    ("a,ç,ğ", "turkishLower"),
+    ("A,Ç,Ğ", "turkishUpper"),
+    ("а,й,к", "bulgarianLower"),
+    ("А,Й,К", "bulgarianUpper"),
+];
 const THAI_LETTERS: &str = "กขคงจฉชซฌญฎฏฐฑฒณดตถทธนบปผฝพฟภมยรฤลฦวศษสหฬอฮ";
 
 #[derive(PartialEq, Eq)]
@@ -156,11 +189,62 @@ pub(crate) fn format_number(format: &str, number: u32) -> String {
         "koreanLegal" => counting(&KOREAN, number),
         "ideographLegalTraditional" => counting(&LEGAL_TRADITIONAL, number),
         "chineseLegalSimplified" => counting(&LEGAL_SIMPLIFIED, number),
+        "decimalZero3" => Some(format!("{number:03}")),
+        "decimalZero4" => Some(format!("{number:04}")),
+        "decimalZero5" => Some(format!("{number:05}")),
+        "greekLower" => greek(number),
+        "greekUpper" => greek(number).map(|text| text.to_uppercase()),
+        "turkishLower" => repeated(TURKISH, number),
+        "turkishUpper" => repeated(TURKISH, number).map(|text| turkish_upper(&text)),
+        "bulgarianLower" => repeated(BULGARIAN, number),
+        "bulgarianUpper" => repeated(BULGARIAN, number).map(|text| text.to_uppercase()),
         "numberInDash" => Some(format!("- {number} -")),
         "none" => Some(String::new()),
         _ => None,
     };
     text.unwrap_or_else(decimal)
+}
+
+pub(super) fn custom_format(format: &str) -> Option<&'static str> {
+    let items: Vec<&str> = format
+        .split(',')
+        .map(str::trim)
+        .filter(|item| !item.is_empty() && *item != "...")
+        .take(3)
+        .collect();
+    let key = items.join(",");
+    CUSTOM_FORMATS
+        .iter()
+        .find(|(pattern, _)| *pattern == key)
+        .map(|(_, name)| *name)
+}
+
+fn greek(number: u32) -> Option<String> {
+    if number == 0 {
+        return None;
+    }
+    let number = number.checked_sub(1)?.checked_rem(9999)?.checked_add(1)?;
+    let mut text = String::new();
+    let thousands = usize::try_from(number.checked_div(1000)?).ok()?;
+    if thousands > 0 {
+        text.push(',');
+        text.push_str(GREEK_UNITS.get(thousands)?);
+    }
+    let digit = |scale: u32| usize::try_from(number.checked_div(scale)?.checked_rem(10)?).ok();
+    text.push_str(GREEK_HUNDREDS.get(digit(100)?)?);
+    text.push_str(GREEK_TENS.get(digit(10)?)?);
+    text.push_str(GREEK_UNITS.get(digit(1)?)?);
+    Some(text)
+}
+
+fn turkish_upper(text: &str) -> String {
+    text.chars()
+        .map(|letter| match letter {
+            'i' => 'İ',
+            'ı' => 'I',
+            other => other.to_uppercase().next().unwrap_or(other),
+        })
+        .collect()
 }
 
 fn cycle(table: &[char], number: u32) -> Option<char> {

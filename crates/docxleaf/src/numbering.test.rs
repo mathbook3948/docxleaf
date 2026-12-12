@@ -463,6 +463,40 @@ fn hebrew_numerals_avoid_the_divine_name() {
 }
 
 #[test]
+fn custom_formats_read_from_their_format_string() {
+    let cases = [
+        ("α, β, γ, ...", 1, "α"),
+        ("α, β, γ, ...", 16, "ιστ"),
+        ("Α, Β, Γ, ...", 999, "ϠϞΘ"),
+        ("α, β, γ, ...", 1234, ",ασλδ"),
+        ("001, 002, 003, ...", 7, "007"),
+        ("0001, 0002, 0003, ...", 1234, "1234"),
+        ("a, ç, ğ, ...", 11, "ı"),
+        ("A, Ç, Ğ, ...", 12, "İ"),
+        ("А, Й, К, ...", 30, "АА"),
+        ("ア, イ, ウ, ...", 2, "イ"),
+    ];
+    for (pattern, number, text) in cases {
+        let format = custom_format(pattern).unwrap_or("decimal");
+        assert_eq!(format_number(format, number), text, "{pattern} {number}");
+    }
+    assert_eq!(custom_format("x, y, z, ..."), None);
+}
+
+#[test]
+fn a_custom_level_reads_its_format_and_falls_back_to_decimal() {
+    let custom = r#"<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="custom" w:format="α, β, γ, ..."/><w:lvlText w:val="%1."/></w:lvl>"#;
+    let n = numbering(&format!("{}{}", abstract_num(0, custom), num(1, 0, "")));
+    let mut c = Counters::default();
+    assert_eq!(c.next(&n, "1", 0), label("α."));
+    assert_eq!(c.next(&n, "1", 0), label("β."));
+    let unknown = r#"<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="custom" w:format="x, y, z, ..."/><w:lvlText w:val="%1."/></w:lvl>"#;
+    let n = numbering(&format!("{}{}", abstract_num(0, unknown), num(1, 0, "")));
+    let mut c = Counters::default();
+    assert_eq!(c.next(&n, "1", 0), Some(Marker::Number(1)));
+}
+
+#[test]
 fn ganada_marker() {
     let n = numbering(&format!(
         "{}{}",
