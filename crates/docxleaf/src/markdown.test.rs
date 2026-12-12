@@ -2398,15 +2398,19 @@ fn a_bare_url_without_escapes_stays_text() {
 fn a_bare_url_before_an_escaped_character_is_written_as_a_link() {
     assert_eq!(
         render_inlines(vec![plain("http://a.b** and http://c.d<e>")]),
-        "[http://a.b](http://a.b)\\*\\* and [http://c.d](http://c.d)\\<e\\>\n"
+        "[http://a.b\\*](http://a.b*)\\* and [http://c.d](http://c.d)\\<e\\>\n"
     );
 }
 
 #[test]
-fn a_bare_url_link_ends_where_an_address_cannot_go_on() {
+fn a_written_link_covers_what_github_would_link() {
     assert_eq!(
         render_inlines(vec![plain(r#"xmlns="http://x.org/a_b">"#)]),
-        "xmlns=\"[http://x.org/a\\_b](http://x.org/a_b)\"\\>\n"
+        "xmlns=\"[http://x.org/a\\_b\"\\>](<http://x.org/a_b\"%3E>)\n"
+    );
+    assert_eq!(
+        render_inlines(vec![plain("a.www.b.com/x_y see www.a_b.c_d/x_y")]),
+        "a.www.b.com/x\\_y see www.a\\_b.c\\_d/x\\_y\n"
     );
 }
 

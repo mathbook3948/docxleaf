@@ -1,63 +1,137 @@
+#[cfg(test)]
+thread_local! {
+    static WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+fn worked(steps: usize) {
+    WORK.with(|work| work.set(work.get().saturating_add(steps)));
+}
+
+#[cfg(not(test))]
+fn worked(_steps: usize) {}
+
+#[cfg(test)]
+pub(super) fn work() -> usize {
+    WORK.with(std::cell::Cell::get)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct BareUrl {
     pub(super) start: usize,
     pub(super) end: usize,
-    pub(super) run_end: usize,
     pub(super) needs_scheme: bool,
 }
 
 const SCHEMES: [&str; 3] = ["http://", "https://", "ftp://"];
 const WEB: &str = "www.";
-const OUTSIDE_ADDRESS: [char; 9] = ['"', '<', '>', '\\', '^', '`', '{', '}', '|'];
 
-pub(super) fn bare_urls(text: &str) -> Vec<BareUrl> {
-    let bytes = text.as_bytes();
+#[derive(Clone, Copy, Debug, Default)]
+struct Host {
+    start: usize,
+    end: usize,
+    last_dot: Option<usize>,
+    dot_before: Option<usize>,
+    last_underscore: Option<usize>,
+    underscore_before_last_dot: Option<usize>,
+}
+
+impl Host {
+    fn scan(markdown: &str, start: usize) -> Self {
+        let mut host = Host {
+            start,
+            end: start,
+            ..Host::default()
+        };
+        for (offset, character) in markdown.get(start..).unwrap_or_default().char_indices() {
+            if !is_host_character(character) {
+                break;
+            }
+            let at = start.saturating_add(offset);
+            match character {
+                '.' => {
+                    host.dot_before = host.last_dot;
+                    host.last_dot = Some(at);
+                    host.underscore_before_last_dot = host.last_underscore;
+                }
+                '_' => host.last_underscore = Some(at),
+                _ => {}
+            }
+            host.end = at.saturating_add(character.len_utf8());
+        }
+        worked(host.end.saturating_sub(start));
+        host
+    }
+
+    fn accepts(&self, start: usize) -> bool {
+        let after = |position: Option<usize>, floor: usize| position.filter(|at| *at > floor);
+        let last_dot = after(self.last_dot, start);
+        let underscore_in_last = after(self.last_underscore, last_dot.unwrap_or(start)).is_some();
+        let underscore_in_previous = last_dot.is_some_and(|dot| {
+            let floor = after(self.dot_before, start).unwrap_or(start);
+            after(self.underscore_before_last_dot, floor).is_some_and(|at| at < dot)
+        });
+        !underscore_in_last && !underscore_in_previous
+    }
+}
+
+pub(super) fn github_links(markdown: &str) -> Vec<BareUrl> {
+    let bytes = markdown.as_bytes();
     let mut found = Vec::new();
+    let mut host = Host::default();
+    let mut stop = 0;
     let mut index = 0;
     while index < bytes.len() {
-        let before = index.checked_sub(1).and_then(|at| bytes.get(at)).copied();
-        let rest = bytes.get(index..).unwrap_or_default();
-        let prefix = if before.is_some_and(|byte| byte.is_ascii_alphabetic()) {
-            None
-        } else if let Some(scheme) = SCHEMES
-            .iter()
-            .find(|scheme| starts_with_ignoring_case(rest, scheme))
-        {
-            Some((scheme.len(), false))
-        } else if !before.is_some_and(|byte| byte.is_ascii_digit())
-            && starts_with_ignoring_case(rest, WEB)
-        {
-            Some((WEB.len(), true))
-        } else {
-            None
-        };
-        let Some((prefix, needs_scheme)) = prefix else {
+        worked(1);
+        let Some((host_start, needs_scheme)) = link_start(bytes, index) else {
             index = index.saturating_add(1);
             continue;
         };
-        let body_start = index.saturating_add(prefix);
-        let run_end = text
-            .get(body_start..)
-            .and_then(|body| body.find(|c: char| c.is_whitespace() || c == '<'))
-            .map_or(text.len(), |at| body_start.saturating_add(at));
-        let address_end = text
-            .get(body_start..run_end)
-            .and_then(|body| body.find(OUTSIDE_ADDRESS))
-            .map_or(run_end, |at| body_start.saturating_add(at));
-        let end = trim_trailing(text, body_start, address_end);
-        if end > body_start {
-            found.push(BareUrl {
-                start: index,
-                end,
-                run_end,
-                needs_scheme,
-            });
-            index = end;
-        } else {
-            index = body_start;
+        if host_start >= host.end || host_start < host.start {
+            host = Host::scan(markdown, host_start);
         }
+        let first = markdown
+            .get(host_start..)
+            .and_then(|tail| tail.chars().next());
+        if !first.is_some_and(char::is_alphanumeric) || !host.accepts(host_start) {
+            index = index.saturating_add(1);
+            continue;
+        }
+        if stop <= index {
+            stop = markdown
+                .get(index..)
+                .and_then(|tail| tail.find(|c: char| c.is_whitespace() || c == '<'))
+                .map_or(markdown.len(), |at| index.saturating_add(at));
+            worked(stop.saturating_sub(index));
+        }
+        let end = trim_trailing(markdown, host_start, stop);
+        found.push(BareUrl {
+            start: index,
+            end,
+            needs_scheme,
+        });
+        index = end.max(index.saturating_add(1));
     }
     found
+}
+
+fn link_start(bytes: &[u8], index: usize) -> Option<(usize, bool)> {
+    let before = index.checked_sub(1).and_then(|at| bytes.get(at)).copied();
+    let rest = bytes.get(index..).unwrap_or_default();
+    if !before.is_some_and(|byte| byte.is_ascii_alphabetic())
+        && let Some(scheme) = SCHEMES
+            .iter()
+            .find(|scheme| starts_with_ignoring_case(rest, scheme))
+    {
+        return Some((index.saturating_add(scheme.len()), false));
+    }
+    let web_may_start = before
+        .is_none_or(|byte| byte.is_ascii_whitespace() || matches!(byte, b'*' | b'_' | b'~' | b'('));
+    (web_may_start && rest.starts_with(WEB.as_bytes())).then_some((index, true))
+}
+
+fn is_host_character(character: char) -> bool {
+    character.is_alphanumeric() || matches!(character, '-' | '_' | '.' | '\\')
 }
 
 fn starts_with_ignoring_case(bytes: &[u8], prefix: &str) -> bool {
@@ -68,6 +142,7 @@ fn starts_with_ignoring_case(bytes: &[u8], prefix: &str) -> bool {
 
 fn trim_trailing(text: &str, start: usize, mut end: usize) -> usize {
     let url = text.get(start..end).unwrap_or_default();
+    worked(url.len());
     let opening = url.matches('(').count();
     let mut closing = url.matches(')').count();
     while end > start {
@@ -100,3 +175,7 @@ fn entity_start(url: &str) -> Option<usize> {
     let ampersand = name_start.checked_sub(1)?;
     (name_start < body.len() && body.get(ampersand..name_start) == Some("&")).then_some(ampersand)
 }
+
+#[cfg(test)]
+#[path = "bare_url.test.rs"]
+mod tests;

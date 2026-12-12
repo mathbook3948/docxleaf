@@ -22,7 +22,7 @@ use crate::model::Table;
 use crate::model::TextStyle;
 use crate::numbering::format_number;
 
-use self::bare_url::bare_urls;
+use self::bare_url::github_links;
 use self::cell_list::CellList;
 use self::emphasis::Emphasis;
 use self::emphasis::MARK_COUNT;
@@ -1673,44 +1673,52 @@ fn destination(target: &str, in_table: bool) -> String {
 
 fn escape(text: &str, in_table: bool, line_start: bool) -> String {
     let mut out = String::with_capacity(text.len());
-    escape_plain(&mut out, text, in_table, line_start);
+    escape_plain(&mut out, text, in_table, line_start, None);
     out
 }
 
 fn escape_into(out: &mut String, text: &str, context: Context, line_start: bool) {
     let in_table = context.mode == Mode::Cell;
+    if context.in_link {
+        escape_plain(out, text, in_table, line_start, None);
+        return;
+    }
+    let mut escaped = String::with_capacity(text.len());
+    let mut escapes = Vec::new();
+    escape_plain(&mut escaped, text, in_table, line_start, Some(&mut escapes));
+    let sources: Vec<usize> = escapes
+        .iter()
+        .enumerate()
+        .map(|(count, escape)| escape.saturating_sub(count))
+        .collect();
+    let to_text = |at: usize| at.saturating_sub(escapes.partition_point(|escape| *escape < at));
+    let to_escaped = |at: usize| at.saturating_add(sources.partition_point(|source| *source < at));
     let mut copied = 0;
-    let urls = if context.in_link {
-        Vec::new()
-    } else {
-        bare_urls(text)
-    };
-    for url in urls {
-        let run = text.get(url.start..url.run_end).unwrap_or_default();
-        let ends_before_tag = text
-            .get(url.run_end..)
-            .is_some_and(|rest| rest.starts_with('<'));
-        if escape(run, in_table, false) == run && !ends_before_tag {
+    for link in github_links(&escaped) {
+        let start = to_text(link.start);
+        let end = to_text(link.end);
+        let label_end = to_escaped(end);
+        let linked = escaped.get(link.start..link.end).unwrap_or_default();
+        if !linked.contains('\\') {
             continue;
         }
-        let head = text.get(copied..url.start).unwrap_or_default();
-        escape_plain(out, head, in_table, line_start && copied == 0);
+        let label = escaped.get(link.start..label_end).unwrap_or_default();
+        out.push_str(escaped.get(copied..link.start).unwrap_or_default());
         escape_before_bracket(out);
-        let shown = text.get(url.start..url.end).unwrap_or_default();
-        let target = if url.needs_scheme {
-            format!("http://{shown}")
+        let address = text.get(start..end).unwrap_or_default();
+        let target = if link.needs_scheme {
+            format!("http://{address}")
         } else {
-            shown.to_string()
+            address.to_string()
         };
         out.push('[');
-        escape_plain(out, shown, in_table, false);
+        out.push_str(label);
         out.push_str("](");
         out.push_str(&destination(&target, in_table));
         out.push(')');
-        copied = url.end;
+        copied = label_end;
     }
-    let tail = text.get(copied..).unwrap_or_default();
-    escape_plain(out, tail, in_table, line_start && copied == 0);
+    out.push_str(escaped.get(copied..).unwrap_or_default());
 }
 
 fn escape_before_bracket(out: &mut String) {
@@ -1723,7 +1731,13 @@ fn escape_before_bracket(out: &mut String) {
     }
 }
 
-fn escape_plain(out: &mut String, text: &str, in_table: bool, line_start: bool) {
+fn escape_plain(
+    out: &mut String,
+    text: &str,
+    in_table: bool,
+    line_start: bool,
+    mut escapes: Option<&mut Vec<usize>>,
+) {
     out.reserve(text.len());
     let leading_digits = text.bytes().take_while(u8::is_ascii_digit).count();
     for (index, character) in text.char_indices() {
@@ -1745,6 +1759,9 @@ fn escape_plain(out: &mut String, text: &str, in_table: bool, line_start: bool) 
             _ => false,
         };
         if needs_escape {
+            if let Some(escapes) = escapes.as_deref_mut() {
+                escapes.push(out.len());
+            }
             out.push('\\');
         }
         out.push(character);
