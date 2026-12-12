@@ -336,3 +336,91 @@ fn word_6_piece_modifiers_apply() {
     let text = crate::to_markdown(&compound_streams(&[("WordDocument", &word)])).unwrap();
     assert_eq!(text, "***Piece***\n");
 }
+
+fn old_picture(metafile: &[u8]) -> Vec<u8> {
+    let mut picture = vec![0u8; 0x3A];
+    picture[4..6].copy_from_slice(&0x3Au16.to_le_bytes());
+    picture[6..8].copy_from_slice(&8u16.to_le_bytes());
+    picture.extend_from_slice(metafile);
+    let length = u32::try_from(picture.len()).unwrap();
+    picture[..4].copy_from_slice(&length.to_le_bytes());
+    picture
+}
+
+fn with_old_pictures(text: &[u8], pictures: impl Fn(u32) -> (Vec<u32>, Vec<u8>)) -> Vec<u8> {
+    let styles = styles();
+    let build = |base: u32| {
+        let (locations, bytes) = pictures(base);
+        let all: Vec<Vec<u8>> = locations
+            .iter()
+            .map(|fc| {
+                let mut sprms = vec![117, 1, 68, 4];
+                sprms.extend_from_slice(&fc.to_le_bytes());
+                sprms
+            })
+            .collect();
+        let mut runs: Vec<(usize, &[u8])> = Vec::new();
+        let mut at = 0;
+        for (index, sprms) in all.iter().enumerate() {
+            at = text[at..].iter().position(|&byte| byte == 1).unwrap() + at;
+            runs.push((at, sprms));
+            at += 1;
+            if index + 1 == all.len() || text.get(at) != Some(&1) {
+                runs.push((at, &[]));
+            }
+        }
+        let paragraphs = [Word6Paragraph {
+            text,
+            style: 0,
+            sprms: &[],
+            runs: &runs,
+        }];
+        let mut word = word_6_stream(&file(&paragraphs, &styles, &[("Arial", 0)]));
+        word.extend(bytes);
+        word
+    };
+    let base = u32::try_from(build(0).len() - pictures(0).1.len()).unwrap();
+    compound_streams(&[("WordDocument", &build(base))])
+}
+
+#[test]
+fn word_6_pictures_read_from_the_main_stream() {
+    let file = with_old_pictures(b"See \x01 here\r", |base| {
+        (vec![base], old_picture(b"\x01\x00\x09\x00wmf"))
+    });
+    assert_eq!(crate::to_markdown(&file).unwrap(), "See ![]() here\n");
+    let embedded =
+        crate::to_markdown_with(&file, &crate::Options::default().embed_images(true)).unwrap();
+    assert_eq!(
+        embedded,
+        "See ![][image-1] here\n\n[image-1]: data:image/wmf;base64,AQAJAHdtZg==\n"
+    );
+}
+
+#[test]
+fn word_6_pictures_that_overlap_copy_no_more_than_the_stream() {
+    let count = |pictures: usize| -> (usize, usize) {
+        let text = [vec![1u8; pictures], b"\r".to_vec()].concat();
+        let file = with_old_pictures(&text, |base| {
+            let end = 8 * pictures + 4096;
+            let mut bytes = vec![0u8; end];
+            let mut locations = Vec::new();
+            for index in 0..pictures {
+                let at = 8 * index;
+                let length = u32::try_from(end - at).unwrap();
+                bytes[at..at + 4].copy_from_slice(&length.to_le_bytes());
+                bytes[at + 4..at + 6].copy_from_slice(&8u16.to_le_bytes());
+                bytes[at + 6..at + 8].copy_from_slice(&8u16.to_le_bytes());
+                locations.push(base + u32::try_from(at).unwrap());
+            }
+            (locations, bytes)
+        });
+        let before = super::super::work();
+        crate::to_markdown(&file).unwrap();
+        (super::super::work() - before, file.len())
+    };
+    for pictures in [200, 800] {
+        let (work, size) = count(pictures);
+        assert!(work <= 3 * size, "{pictures} {work} {size}");
+    }
+}
