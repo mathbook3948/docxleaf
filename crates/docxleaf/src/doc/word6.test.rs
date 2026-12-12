@@ -449,3 +449,20 @@ fn many_tiny_word_6_pictures_rebuild_no_more_data_than_the_stream() {
         word.len()
     );
 }
+
+#[test]
+fn word_6_runs_that_fill_a_page_keep_their_formatting() {
+    let styles = styles();
+    let text = [b"ab".repeat(100), b"\r".to_vec()].concat();
+    let runs: Vec<(usize, &[u8])> = (0..100)
+        .flat_map(|index| [(2 * index + 1, &BOLD[..]), (2 * index + 2, &[][..])])
+        .collect();
+    let paragraphs = [Word6Paragraph {
+        text: &text,
+        style: 0,
+        sprms: &[],
+        runs: &runs,
+    }];
+    let text = markdown(&file(&paragraphs, &styles, &[("Arial", 0)]));
+    assert_eq!(text, "a**b**".repeat(100) + "\n");
+}

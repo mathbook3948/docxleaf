@@ -761,12 +761,12 @@ fn pack(out: &mut Vec<u8>, runs: &[(u32, u32, Vec<u8>)], paragraphs: bool) -> Ve
             let filler = bounds.last().is_some_and(|last| last < start);
             let count = offsets.len() + 1 + usize::from(filler);
             let header = (count + 1) * 4 + count * entry;
-            let at = if item.is_empty() {
-                Some(0)
+            let lowest = if item.is_empty() {
+                Some(top)
             } else {
                 top.checked_sub(item.len()).map(|at| at & !1)
             };
-            let Some(at) = at.filter(|at| header <= LAST && (*at == 0 || *at >= header)) else {
+            let Some(lowest) = lowest.filter(|lowest| header <= *lowest) else {
                 if offsets.is_empty() {
                     runs.next();
                     continue;
@@ -780,6 +780,7 @@ fn pack(out: &mut Vec<u8>, runs: &[(u32, u32, Vec<u8>)], paragraphs: bool) -> Ve
                 offsets.push(0);
                 bounds.push(*start);
             }
+            let at = if item.is_empty() { 0 } else { lowest };
             if at != 0 {
                 page[at..at + item.len()].copy_from_slice(item);
                 top = at;
