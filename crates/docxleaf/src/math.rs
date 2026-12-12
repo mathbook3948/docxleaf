@@ -150,7 +150,14 @@ impl Writer {
 
     fn base(&mut self, parent: Element<'_>) {
         match parent.child(Ns::Math, "e") {
-            Some(base) if is_single_atom(base) => self.children(base),
+            Some(base) if is_single_atom(base) => {
+                let start = self.out.len();
+                self.children(base);
+                if self.out[start..].contains(['\'', '^', '_']) {
+                    self.out.insert(start, '{');
+                    self.put("}");
+                }
+            }
             _ => self.group_of(parent, "e"),
         }
     }
@@ -296,7 +303,8 @@ impl Writer {
             if self.out.len() == opened {
                 self.rewind(mark);
             } else {
-                self.put("]");
+                close_option(&mut self.out, opened);
+                self.command_open = false;
             }
         }
         self.group_of(element, "e");
@@ -338,19 +346,39 @@ impl Writer {
         let open = character("begChr", "(");
         let close = character("endChr", ")");
         let separator = character("sepChr", "|");
-        self.command("left");
-        self.put(&delimiter(open));
+        self.fence("left", open);
         let mut first = true;
         for item in element.elements().filter(|child| child.is(Ns::Math, "e")) {
             if !first && !separator.is_empty() {
-                self.command("middle");
-                self.put(&delimiter(separator));
+                self.fence("middle", separator);
             }
             first = false;
             self.children(item);
         }
-        self.command("right");
-        self.put(&delimiter(close));
+        self.fence("right", close);
+    }
+
+    fn fence(&mut self, side: &str, character: &str) {
+        let Some(known) = delimiter(character) else {
+            if side == "right" {
+                self.command("right");
+                self.put(".");
+            }
+            character.chars().for_each(|shown| self.character(shown));
+            if side == "left" {
+                self.command("left");
+                self.put(".");
+            }
+            return;
+        };
+        self.command(side);
+        match known
+            .strip_prefix('\\')
+            .filter(|name| name.starts_with(char::is_alphabetic))
+        {
+            Some(name) => self.command(name),
+            None => self.put(known),
+        }
     }
 
     fn matrix(&mut self, element: Element<'_>) {
@@ -580,26 +608,47 @@ fn accent_command(character: &str) -> Option<&'static str> {
     })
 }
 
-fn delimiter(character: &str) -> String {
-    match character.trim() {
-        "" => ".".to_string(),
-        "(" | ")" | "[" | "]" | "|" | "/" | "<" | ">" => character.trim().to_string(),
-        "{" => "\\{".to_string(),
-        "}" => "\\}".to_string(),
-        "\\" => "\\backslash".to_string(),
-        "‖" | "∥" => "\\Vert".to_string(),
-        "⟨" | "\u{2329}" | "\u{3008}" => "\\langle".to_string(),
-        "⟩" | "\u{232a}" | "\u{3009}" => "\\rangle".to_string(),
-        "⌊" => "\\lfloor".to_string(),
-        "⌋" => "\\rfloor".to_string(),
-        "⌈" => "\\lceil".to_string(),
-        "⌉" => "\\rceil".to_string(),
-        other => other
-            .chars()
-            .next()
-            .filter(char::is_ascii_punctuation)
-            .map_or_else(|| ".".to_string(), |first| first.to_string()),
+fn delimiter(character: &str) -> Option<&'static str> {
+    Some(match character.trim() {
+        "" => ".",
+        "(" => "(",
+        ")" => ")",
+        "[" => "[",
+        "]" => "]",
+        "|" => "|",
+        "/" => "/",
+        "<" => "<",
+        ">" => ">",
+        "{" => "\\{",
+        "}" => "\\}",
+        "\\" => "\\backslash",
+        "‖" | "∥" => "\\Vert",
+        "⟨" | "\u{2329}" | "\u{3008}" => "\\langle",
+        "⟩" | "\u{232a}" | "\u{3009}" => "\\rangle",
+        "⌊" => "\\lfloor",
+        "⌋" => "\\rfloor",
+        "⌈" => "\\lceil",
+        "⌉" => "\\rceil",
+        "⟮" => "\\lgroup",
+        "⟯" => "\\rgroup",
+        "⎰" => "\\lmoustache",
+        "⎱" => "\\rmoustache",
+        "↑" => "\\uparrow",
+        "↓" => "\\downarrow",
+        "↕" => "\\updownarrow",
+        "⇑" => "\\Uparrow",
+        "⇓" => "\\Downarrow",
+        "⇕" => "\\Updownarrow",
+        _ => return None,
+    })
+}
+
+fn close_option(out: &mut String, opened: usize) {
+    if out[opened..].contains(['{', ']']) {
+        out.insert(opened, '{');
+        out.push('}');
     }
+    out.push(']');
 }
 
 fn command_for(character: char) -> Option<&'static str> {

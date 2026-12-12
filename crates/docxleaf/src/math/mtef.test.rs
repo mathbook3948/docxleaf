@@ -88,6 +88,13 @@ fn fractions_roots_and_fences_become_latex() {
     assert_eq!(read(&line(&[fence])).as_deref(), Some("\\left(x\\right)"));
     let open = template(2, 1, &[line(&[x('x')]), glyph(22, '{'), glyph(22, '}')]);
     assert_eq!(read(&line(&[open])).as_deref(), Some("\\left\\{x\\right."));
+    let floor = template(1, 3, &[line(&[x('x')]), glyph(22, '⌊'), glyph(22, '⌋')]);
+    assert_eq!(
+        read(&line(&[floor])).as_deref(),
+        Some("\\left\\lfloor x\\right\\rfloor")
+    );
+    let root = template(10, 1, &[line(&[x('x')]), line(&[x('n'), glyph(22, ']')])]);
+    assert_eq!(read(&line(&[root])).as_deref(), Some("\\sqrt[{n]}]{x}"));
 }
 
 #[test]

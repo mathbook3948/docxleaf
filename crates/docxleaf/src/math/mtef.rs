@@ -1,4 +1,5 @@
 use super::FUNCTIONS;
+use super::close_option;
 use super::command_for;
 use super::delimiter;
 use super::nary_command;
@@ -802,6 +803,40 @@ impl Writer {
         }
     }
 
+    fn option(&mut self, node: &Node) {
+        self.raw("[");
+        let opened = self.out.len();
+        self.node(node, true);
+        close_option(&mut self.out, opened);
+        self.spaced = false;
+    }
+
+    fn fence(&mut self, side: &str, character: Option<char>) {
+        let shown = character.map(String::from).unwrap_or_default();
+        let Some(known) = delimiter(&shown) else {
+            if side == "right" {
+                self.command("right");
+                self.raw(".");
+            }
+            shown
+                .chars()
+                .for_each(|shown| self.character(shown, FACE_EXPAND));
+            if side == "left" {
+                self.command("left");
+                self.raw(".");
+            }
+            return;
+        };
+        self.command(side);
+        match known
+            .strip_prefix('\\')
+            .filter(|name| name.starts_with(char::is_alphabetic))
+        {
+            Some(name) => self.command(name),
+            None => self.raw(known),
+        }
+    }
+
     fn slot(&mut self, node: Option<&Node>) {
         self.raw("{");
         if let Some(node) = node {
@@ -825,29 +860,21 @@ impl Writer {
         let slot = |index: usize| slots.get(index).copied().filter(|node| !is_blank(node));
         match Shape::of(self.version, selector, variation) {
             Shape::Fence { left, right } => {
-                let fence = |index: usize, shown: bool| match glyphs
-                    .get(index)
-                    .and_then(|glyph| glyph.code)
-                {
-                    Some(code) if shown => char::from_u32(code).map_or_else(
-                        || ".".to_string(),
-                        |character| delimiter(&character.to_string()),
-                    ),
-                    _ => ".".to_string(),
+                let fence = |index: usize, shown: bool| {
+                    glyphs
+                        .get(index)
+                        .and_then(|glyph| glyph.code)
+                        .and_then(char::from_u32)
+                        .filter(|_| shown)
                 };
-                let (opening, closing) = (fence(0, left), fence(1, right));
-                self.command("left");
-                self.raw(&opening);
+                self.fence("left", fence(0, left));
                 self.node_or_nothing(slots.first().copied());
-                self.command("right");
-                self.raw(&closing);
+                self.fence("right", fence(1, right));
             }
             Shape::Root => {
                 self.command("sqrt");
                 if let Some(index) = slot(1) {
-                    self.raw("[");
-                    self.node(index, true);
-                    self.raw("]");
+                    self.option(index);
                 }
                 self.slot(slots.first().copied());
             }
@@ -881,9 +908,7 @@ impl Writer {
                     (slot(0), slot(1))
                 };
                 if let Some(bottom) = bottom {
-                    self.raw("[");
-                    self.node(bottom, true);
-                    self.raw("]");
+                    self.option(bottom);
                 }
                 self.slot(top);
             }

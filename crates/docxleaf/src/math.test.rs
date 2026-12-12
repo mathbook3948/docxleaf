@@ -96,6 +96,20 @@ fn root_with_degree() {
 }
 
 #[test]
+fn a_degree_holding_a_bracket_or_a_group_is_one_group() {
+    let body = r#"<m:rad><m:deg>‹]›</m:deg><m:e>‹x›</m:e></m:rad>"#;
+    assert_eq!(latex(body), r#"\sqrt[{]}]{x}"#);
+    let body = r#"<m:rad><m:deg><m:f><m:num>‹1›</m:num><m:den>‹2›</m:den></m:f></m:deg><m:e>‹x›</m:e></m:rad>"#;
+    assert_eq!(latex(body), r#"\sqrt[{\frac{1}{2}}]{x}"#);
+}
+
+#[test]
+fn a_base_that_carries_its_own_script_is_a_group() {
+    let body = r#"<m:sSup><m:e>‹°›</m:e><m:sup>‹2›</m:sup></m:sSup>"#;
+    assert_eq!(latex(body), r#"{^{\circ}}^{2}"#);
+}
+
+#[test]
 fn root_with_empty_degree() {
     let body = r#"<m:rad><m:deg/><m:e>‹x›</m:e></m:rad>"#;
     assert_eq!(latex(body), r#"\sqrt{x}"#);
@@ -134,7 +148,20 @@ fn default_delimiters() {
 #[test]
 fn brackets_and_separator() {
     let body = r#"<m:d><m:dPr><m:begChr m:val="["/><m:endChr m:val="]"/><m:sepChr m:val=","/></m:dPr><m:e>‹a›</m:e><m:e>‹b›</m:e></m:d>"#;
-    assert_eq!(latex(body), r#"\left[a\middle,b\right]"#);
+    assert_eq!(latex(body), r#"\left[a,b\right]"#);
+}
+
+#[test]
+fn a_named_delimiter_stays_apart_from_the_next_letter() {
+    let body =
+        r#"<m:d><m:dPr><m:begChr m:val="⌊"/><m:endChr m:val="⌋"/></m:dPr><m:e>‹x›</m:e></m:d>"#;
+    assert_eq!(latex(body), r#"\left\lfloor x\right\rfloor"#);
+}
+
+#[test]
+fn a_character_that_cannot_stretch_stands_beside_the_fence() {
+    let body = r#"<m:d><m:dPr><m:begChr m:val="!"/><m:endChr m:val="~"/><m:sepChr m:val=";"/></m:dPr><m:e>‹a›</m:e><m:e>‹b›</m:e></m:d>"#;
+    assert_eq!(latex(body), r#"!\left.a;b\right.\sim"#);
 }
 
 #[test]
