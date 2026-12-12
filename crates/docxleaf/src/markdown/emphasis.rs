@@ -119,7 +119,7 @@ struct Open {
 enum Side {
     Edge,
     Tag,
-    Unknown,
+    StrikeBesideStar,
     Text(char),
 }
 
@@ -211,9 +211,8 @@ impl Emphasis {
         if self.events.is_empty() {
             return text.to_string();
         }
-        let events = self.events;
         let mut ends = vec![(0, 0); self.spans];
-        for (index, event) in events.iter().enumerate() {
+        for (index, event) in self.events.iter().enumerate() {
             if let Some(end) = ends.get_mut(event.span) {
                 if event.opens {
                     end.0 = index;
@@ -222,84 +221,141 @@ impl Emphasis {
                 }
             }
         }
-        let at = |index: usize| {
-            events
-                .get(index)
-                .map_or(0, |event| event.at.min(text.len()))
+        let events = self
+            .events
+            .into_iter()
+            .map(|event| Event {
+                at: event.at.min(text.len()),
+                ..event
+            })
+            .collect();
+        let mut paragraph = Written {
+            text,
+            events,
+            ends,
+            markdown: Vec::new(),
         };
-        let side = |index: usize, before: bool| {
-            let position = at(index);
-            let neighbour = if before {
-                index.checked_sub(1)
-            } else {
-                index.checked_add(1)
-            };
-            if let Some(other) = neighbour.and_then(|other| events.get(other))
-                && other.at.min(text.len()) == position
-            {
-                let star = events.get(index).and_then(|event| event.mark.family());
-                return if star == Some(Family::Star) && other.mark == Mark::Strike {
-                    Side::Unknown
-                } else {
-                    Side::Tag
-                };
-            }
-            let character = if before {
-                text.get(..position)
-                    .and_then(|head| head.chars().next_back())
-            } else {
-                text.get(position..).and_then(|tail| tail.chars().next())
-            };
-            character.map_or(Side::Edge, Side::Text)
+        paragraph.keep_flanking_spans();
+        paragraph.demote_touching_runs();
+        paragraph.demote_openers_that_could_close();
+        paragraph.write()
+    }
+}
+
+#[derive(Debug)]
+struct Written<'t> {
+    text: &'t str,
+    events: Vec<Event>,
+    ends: Vec<(usize, usize)>,
+    markdown: Vec<bool>,
+}
+
+impl Written<'_> {
+    fn at(&self, index: usize) -> usize {
+        self.events.get(index).map_or(0, |event| event.at)
+    }
+
+    fn is_markdown(&self, span: usize) -> bool {
+        self.markdown.get(span).copied().unwrap_or(false)
+    }
+
+    fn demote(&mut self, span: usize) {
+        if let Some(flag) = self.markdown.get_mut(span) {
+            *flag = false;
+        }
+    }
+
+    fn side(&self, index: usize, before: bool) -> Side {
+        let position = self.at(index);
+        let neighbour = if before {
+            index.checked_sub(1)
+        } else {
+            index.checked_add(1)
         };
-        let mut markdown: Vec<bool> = ends
+        if let Some(other) = neighbour.and_then(|other| self.events.get(other))
+            && other.at == position
+        {
+            return self.touching(index, other);
+        }
+        let character = if before {
+            self.text
+                .get(..position)
+                .and_then(|head| head.chars().next_back())
+        } else {
+            self.text
+                .get(position..)
+                .and_then(|tail| tail.chars().next())
+        };
+        character.map_or(Side::Edge, Side::Text)
+    }
+
+    fn touching(&self, index: usize, other: &Event) -> Side {
+        let star = self.events.get(index).and_then(|event| event.mark.family());
+        if star == Some(Family::Star) && other.mark == Mark::Strike {
+            Side::StrikeBesideStar
+        } else {
+            Side::Tag
+        }
+    }
+
+    fn keep_flanking_spans(&mut self) {
+        self.markdown = self
+            .ends
             .iter()
             .map(|(open, close)| {
-                events
+                self.events
                     .get(*open)
                     .and_then(|event| event.mark.family())
                     .is_some()
-                    && opens_emphasis(side(*open, true), side(*open, false))
-                    && closes_emphasis(side(*close, true), side(*close, false))
+                    && opens_emphasis(self.side(*open, true), self.side(*open, false))
+                    && closes_emphasis(self.side(*close, true), self.side(*close, false))
             })
             .collect();
+    }
+
+    fn demote_touching_runs(&mut self) {
         let mut start = 0;
-        while start < events.len() {
-            let position = at(start);
-            let end = (start..events.len())
-                .find(|index| at(*index) != position)
-                .unwrap_or(events.len());
+        while start < self.events.len() {
+            let position = self.at(start);
+            let end = (start..self.events.len())
+                .find(|index| self.at(*index) != position)
+                .unwrap_or(self.events.len());
             for family in [Family::Star, Family::Tilde] {
-                let members: Vec<&Event> = events
+                let members: Vec<&Event> = self
+                    .events
                     .get(start..end)
                     .unwrap_or_default()
                     .iter()
                     .filter(|event| {
-                        event.mark.family() == Some(family)
-                            && markdown.get(event.span).copied().unwrap_or(false)
+                        event.mark.family() == Some(family) && self.is_markdown(event.span)
                     })
                     .collect();
                 if is_nested_pair(&members) {
                     continue;
                 }
-                let mut members: Vec<usize> = members.iter().map(|event| event.span).collect();
-                members.sort_by_key(|span| {
-                    let (open, close) = ends.get(*span).copied().unwrap_or_default();
-                    (at(close).saturating_sub(at(open)), std::cmp::Reverse(open))
+                let mut spans: Vec<usize> = members.iter().map(|event| event.span).collect();
+                spans.sort_by_key(|span| {
+                    let (open, close) = self.ends.get(*span).copied().unwrap_or_default();
+                    (
+                        self.at(close).saturating_sub(self.at(open)),
+                        std::cmp::Reverse(open),
+                    )
                 });
-                for span in members.into_iter().skip(1) {
-                    if let Some(flag) = markdown.get_mut(span) {
-                        *flag = false;
-                    }
+                for span in spans.into_iter().skip(1) {
+                    self.demote(span);
                 }
             }
             start = end;
         }
+    }
+
+    fn demote_openers_that_could_close(&mut self) {
         let mut enclosing: Vec<usize> = Vec::new();
-        for (index, event) in events.iter().enumerate() {
-            if event.mark.family() != Some(Family::Star)
-                || !markdown.get(event.span).copied().unwrap_or(false)
-            {
+        for index in 0..self.events.len() {
+            let Some(event) = self.events.get(index).copied() else {
+                continue;
+            };
+            if event.mark.family() != Some(Family::Star) || !self.is_markdown(event.span) {
                 continue;
             }
             if !event.opens {
@@ -309,34 +365,38 @@ impl Emphasis {
                 continue;
             }
             let outer_opens_here = enclosing.last().is_some_and(|outer| {
-                ends.get(*outer)
-                    .is_some_and(|(open, _)| at(*open) == at(index))
+                self.ends
+                    .get(*outer)
+                    .is_some_and(|(open, _)| self.at(*open) == event.at)
             });
             if !enclosing.is_empty()
                 && !outer_opens_here
-                && may_close(side(index, true), side(index, false))
+                && may_close(self.side(index, true), self.side(index, false))
             {
-                if let Some(flag) = markdown.get_mut(event.span) {
-                    *flag = false;
-                }
+                self.demote(event.span);
                 continue;
             }
             enclosing.push(event.span);
         }
-        let mut out =
-            String::with_capacity(text.len().saturating_add(events.len().saturating_mul(8)));
+    }
+
+    fn write(&self) -> String {
+        let mut out = String::with_capacity(
+            self.text
+                .len()
+                .saturating_add(self.events.len().saturating_mul(8)),
+        );
         let mut copied = 0;
-        for (index, event) in events.iter().enumerate() {
-            let position = at(index);
-            out.push_str(text.get(copied..position).unwrap_or_default());
-            copied = position;
-            if markdown.get(event.span).copied().unwrap_or(false) {
+        for event in &self.events {
+            out.push_str(self.text.get(copied..event.at).unwrap_or_default());
+            copied = event.at;
+            if self.is_markdown(event.span) {
                 out.push_str(event.mark.delimiter());
             } else {
                 out.push_str(event.mark.tag(event.opens));
             }
         }
-        out.push_str(text.get(copied..).unwrap_or_default());
+        out.push_str(self.text.get(copied..).unwrap_or_default());
         out
     }
 }
@@ -358,12 +418,12 @@ fn may_close(before: Side, after: Side) -> bool {
     let before_is_punctuation = match before {
         Side::Edge => return false,
         Side::Tag => true,
-        Side::Unknown => false,
+        Side::StrikeBesideStar => false,
         Side::Text(character) if is_space(character) => return false,
         Side::Text(character) => is_punctuation(character),
     };
     let after_breaks = match after {
-        Side::Edge | Side::Tag | Side::Unknown => true,
+        Side::Edge | Side::Tag | Side::StrikeBesideStar => true,
         Side::Text(character) => {
             character_may_be_space(character) || character_may_be_punctuation(character)
         }
@@ -382,13 +442,13 @@ fn closes_emphasis(inside: Side, outside: Side) -> bool {
 fn flanks(outside: Side, inside: Side) -> bool {
     let inside_may_be_punctuation = match inside {
         Side::Edge => return false,
-        Side::Tag | Side::Unknown => true,
+        Side::Tag | Side::StrikeBesideStar => true,
         Side::Text(character) if character_may_be_space(character) => return false,
         Side::Text(character) => character_may_be_punctuation(character),
     };
     let outside_breaks = match outside {
         Side::Edge | Side::Tag => true,
-        Side::Unknown => false,
+        Side::StrikeBesideStar => false,
         Side::Text(character) => is_space(character) || is_punctuation(character),
     };
     !inside_may_be_punctuation || outside_breaks

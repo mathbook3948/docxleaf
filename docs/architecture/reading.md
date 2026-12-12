@@ -61,6 +61,7 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - Among formatting that starts and ends together, strikethrough is outermost, then bold, italic, underline, highlight, and small caps, with raised or lowered text innermost.
 - Bold, italic, and strikethrough are written as `**`, `*`, and `~~` only where both CommonMark and GitHub read the delimiters as that emphasis, and otherwise as `<strong>`, `<em>`, and `<del>`, such as for bold punctuation against a letter or bold text right after struck text.
 - A character whose Unicode class two Markdown readers can disagree on counts as either punctuation or a letter, whichever would break the delimiter.
+- A `~~` right beside a `*` delimiter also counts as either, since GitHub's reader does not take it as punctuation there.
 - A run raised or lowered with `vertAlign` renders inside `<sup>` or `<sub>`.
 - A run underlined with `u` in any style but `none` renders inside `<u>`.
 - A run in a hyperlink, a link field, or the `Hyperlink` character style gets no `<u>`, since the link already shows.
