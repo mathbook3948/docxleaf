@@ -357,7 +357,8 @@ pub(crate) fn format_number(format: &str, number: u32) -> String {
         "none" => Some(String::new()),
         _ => None,
     };
-    text.unwrap_or_else(decimal)
+    text.filter(|text| text.chars().count() <= super::MAX_LABEL_CHARS)
+        .unwrap_or_else(decimal)
 }
 
 pub(super) fn custom_format(format: &str) -> Option<&'static str> {

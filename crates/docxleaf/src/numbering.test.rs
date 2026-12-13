@@ -423,6 +423,12 @@ fn counting_formats_follow_each_language() {
 }
 
 #[test]
+fn a_number_too_long_for_a_label_is_written_in_arabic_numerals() {
+    assert_eq!(format_number("thaiCounting", 2_147_483_647), "2147483647");
+    assert_eq!(format_number("thaiCounting", 21), "ยี่สิบเอ็ด");
+}
+
+#[test]
 fn spelled_formats_follow_each_language() {
     let cases = [
         ("hindiCounting", 5, "पाँच"),
