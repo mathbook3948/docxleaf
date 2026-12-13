@@ -8,21 +8,18 @@ use crate::styles::toggle_is_on;
 use crate::xml::Element;
 use crate::xml::Ns;
 
+mod formats;
+
+use formats::custom_format;
+pub(crate) use formats::format_number;
+
 pub(crate) const LEVELS: usize = 9;
 const MAX_LINK_STEPS: usize = 16;
-const MAX_LETTER_REPEAT: u32 = 26;
 pub(crate) const MAX_LABEL_CHARS: usize = 64;
 const DEFAULT_LEVEL_INDENT: i64 = 720;
 const WORD_DEFAULT: &str = "word default";
 const STYLE_INSTANCE: &str = "style";
 const DIRECT_INSTANCE: &str = "direct";
-const GANADA: [char; 14] = [
-    '가', '나', '다', '라', '마', '바', '사', '아', '자', '차', '카', '타', '파', '하',
-];
-const CHOSUNG: [char; 14] = [
-    'ㄱ', 'ㄴ', 'ㄷ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅅ', 'ㅇ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ',
-];
-
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Numbering {
     abstracts: HashMap<String, AbstractNum>,
@@ -78,6 +75,20 @@ fn value_of<'a>(parent: Element<'a>, name: &str) -> Option<&'a str> {
         .and_then(|element| element.attribute(Ns::W, "val"))
 }
 
+fn format_of(level: Element<'_>) -> &str {
+    let Some(format) = level.child(Ns::W, "numFmt") else {
+        return "decimal";
+    };
+    match format.attribute(Ns::W, "val") {
+        Some("custom") => format
+            .attribute(Ns::W, "format")
+            .and_then(custom_format)
+            .unwrap_or("decimal"),
+        Some(name) => name,
+        None => "decimal",
+    }
+}
+
 fn level_index(element: Element<'_>) -> Option<usize> {
     let index: usize = element.attribute(Ns::W, "ilvl")?.trim().parse().ok()?;
     (index < LEVELS).then_some(index)
@@ -89,7 +100,7 @@ impl Level {
             start: value_of(element, "start")
                 .and_then(|value| value.trim().parse().ok())
                 .unwrap_or(0),
-            format: value_of(element, "numFmt").unwrap_or("decimal").to_string(),
+            format: format_of(element).to_string(),
             text: value_of(element, "lvlText")
                 .unwrap_or_default()
                 .chars()
@@ -442,86 +453,6 @@ fn expand(text: &str, level_text: impl Fn(usize) -> Option<String>) -> String {
         }
     }
     expanded
-}
-
-pub(crate) fn format_number(format: &str, number: u32) -> String {
-    let decimal = || number.to_string();
-    match format {
-        "decimalZero" if number < 10 => format!("0{number}"),
-        "upperRoman" => roman(number).map_or_else(decimal, |text| text.to_uppercase()),
-        "lowerRoman" => roman(number).unwrap_or_else(decimal),
-        "upperLetter" => letters(number).map_or_else(decimal, |text| text.to_uppercase()),
-        "lowerLetter" => letters(number).unwrap_or_else(decimal),
-        "ordinal" => format!("{number}{}", ordinal_suffix(number)),
-        "decimalEnclosedCircle" => number
-            .checked_sub(1)
-            .filter(|offset| *offset < 20)
-            .and_then(|offset| char::from_u32(0x2460_u32.saturating_add(offset)))
-            .map_or_else(decimal, String::from),
-        "ganada" => cycle(&GANADA, number).map_or_else(decimal, String::from),
-        "chosung" => cycle(&CHOSUNG, number).map_or_else(decimal, String::from),
-        "numberInDash" => format!("- {number} -"),
-        "none" => String::new(),
-        _ => decimal(),
-    }
-}
-
-fn cycle(table: &[char], number: u32) -> Option<char> {
-    let offset = usize::try_from(number.checked_sub(1)?).ok()?;
-    table.get(offset.checked_rem(table.len())?).copied()
-}
-
-fn roman(number: u32) -> Option<String> {
-    if !(1..=3999).contains(&number) {
-        return None;
-    }
-    const TABLE: [(u32, &str); 13] = [
-        (1000, "m"),
-        (900, "cm"),
-        (500, "d"),
-        (400, "cd"),
-        (100, "c"),
-        (90, "xc"),
-        (50, "l"),
-        (40, "xl"),
-        (10, "x"),
-        (9, "ix"),
-        (5, "v"),
-        (4, "iv"),
-        (1, "i"),
-    ];
-    let mut remaining = number;
-    let mut text = String::new();
-    for (value, symbol) in TABLE {
-        while remaining >= value {
-            text.push_str(symbol);
-            remaining = remaining.saturating_sub(value);
-        }
-    }
-    Some(text)
-}
-
-fn letters(number: u32) -> Option<String> {
-    let offset = number.checked_sub(1)?;
-    let repeat = offset.checked_div(26)?.saturating_add(1);
-    if repeat > MAX_LETTER_REPEAT {
-        return None;
-    }
-    let letter = char::from_u32(u32::from(b'a').saturating_add(offset.checked_rem(26)?))?;
-    Some(std::iter::repeat_n(letter, usize::try_from(repeat).ok()?).collect())
-}
-
-fn ordinal_suffix(number: u32) -> &'static str {
-    let tens = number.checked_rem(100).unwrap_or(0);
-    if (11..=13).contains(&tens) {
-        return "th";
-    }
-    match number.checked_rem(10).unwrap_or(0) {
-        1 => "st",
-        2 => "nd",
-        3 => "rd",
-        _ => "th",
-    }
 }
 
 #[cfg(test)]
