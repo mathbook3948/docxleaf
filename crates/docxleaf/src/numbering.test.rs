@@ -423,6 +423,12 @@ fn counting_formats_follow_each_language() {
 }
 
 #[test]
+fn a_number_too_long_for_a_label_is_written_in_arabic_numerals() {
+    assert_eq!(format_number("thaiCounting", 2_147_483_647), "2147483647");
+    assert_eq!(format_number("thaiCounting", 21), "ยี่สิบเอ็ด");
+}
+
+#[test]
 fn spelled_formats_follow_each_language() {
     let cases = [
         ("hindiCounting", 5, "पाँच"),
@@ -536,6 +542,27 @@ fn a_custom_level_reads_its_format_and_falls_back_to_decimal() {
     let n = numbering(&format!("{}{}", abstract_num(0, unknown), num(1, 0, "")));
     let mut c = Counters::default();
     assert_eq!(c.next(&n, "1", 0), Some(Marker::Number(1)));
+}
+
+#[test]
+fn a_label_too_long_with_spelled_numbers_writes_them_in_arabic_numerals() {
+    let n = numbering(&format!(
+        "{}{}",
+        abstract_num(
+            0,
+            &lvl(0, Some(1777), "dollarText", "Article %1, Section", "")
+        ),
+        num(1, 0, "")
+    ));
+    let mut c = Counters::default();
+    assert_eq!(c.next(&n, "1", 0), label("Article 1777, Section"));
+    let n = numbering(&format!(
+        "{}{}",
+        abstract_num(0, &lvl(0, Some(21), "dollarText", "Article %1", "")),
+        num(1, 0, "")
+    ));
+    let mut c = Counters::default();
+    assert_eq!(c.next(&n, "1", 0), label("Article Twenty-one and 00/100"));
 }
 
 #[test]

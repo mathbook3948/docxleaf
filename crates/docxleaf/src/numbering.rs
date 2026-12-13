@@ -407,22 +407,31 @@ impl Counters {
         if current.text == own_pattern && current.format == "decimal" {
             return Some(Marker::Number(value));
         }
-        let label = expand(&current.text, |position| {
-            let state = counters.get(position)?;
-            let definition = numbering.definition(num, owner, position);
-            let number = state
-                .value
-                .or(state.start_override)
-                .or_else(|| definition.map(|d| d.start))
-                .unwrap_or(0);
-            let format = definition.map_or("decimal", |d| d.format.as_str());
-            let format = if current.legal && !matches!(format, "decimal" | "decimalZero") {
-                "decimal"
-            } else {
-                format
-            };
-            Some(format_number(format, number))
-        });
+        let spell = |arabic: bool| {
+            expand(&current.text, |position| {
+                let state = counters.get(position)?;
+                let definition = numbering.definition(num, owner, position);
+                let number = state
+                    .value
+                    .or(state.start_override)
+                    .or_else(|| definition.map(|d| d.start))
+                    .unwrap_or(0);
+                let format = definition.map_or("decimal", |d| d.format.as_str());
+                let format =
+                    if (arabic || current.legal) && !matches!(format, "decimal" | "decimalZero") {
+                        "decimal"
+                    } else {
+                        format
+                    };
+                Some(format_number(format, number))
+            })
+        };
+        let label = spell(false);
+        let label = if label.trim().chars().count() > MAX_LABEL_CHARS {
+            spell(true)
+        } else {
+            label
+        };
         let label: String = label.trim().chars().take(MAX_LABEL_CHARS).collect();
         let label = label.trim_end();
         (!label.is_empty()).then(|| Marker::Label(label.to_string()))
