@@ -99,7 +99,7 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A LaTeX special character in an equation is written with a math-mode command, such as `\_`, `\hat{}` for `^`, `\sim` for `~`, and `\backslash`, even inside a function name or between two parts of a `\text{}` word, since KaTeX and MathJax reject text-mode commands such as `\textasciicircum` in math and MathJax shows commands inside `\text{}` as written.
 - A delimiter character that `\left`, `\middle`, or `\right` cannot stretch, such as `!` or `;`, is written as plain math beside a `\left.` or `\right.` fence, or alone between items, since KaTeX and MathJax reject the whole equation otherwise.
 - A radical degree or an arrow's lower label that holds a `]` or a `{` is written as one braced group, since a `]` would end the bracket early and KaTeX misreads a bracket that starts with a group.
-- A one-character base whose LaTeX already carries a script or a prime, such as `°` as `^{\circ}`, is braced before its own script, since a second superscript on one base is an error.
+- A degree sign is the closed atom `{{}^{\circ}}`, a prime `'` right after a closing brace starts on an empty group `{}'`, and a one-character base written as a prime is braced before its own script, since a second superscript or prime on one base is an error.
 - In a table cell a display equation is inline math, and in a code line an equation is its LaTeX.
 - An embedded OLE object whose `ProgID` starts with `Equation.`, as MathType and Equation Editor 3.0 save them, is read from the MTEF data in its `Equation Native` stream into inline LaTeX in place of its picture.
 - Only the parts of equation objects are opened, so other embedded objects cost nothing beyond their picture.

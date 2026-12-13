@@ -153,7 +153,7 @@ impl Writer {
             Some(base) if is_single_atom(base) => {
                 let start = self.out.len();
                 self.children(base);
-                if self.out[start..].contains(['\'', '^', '_']) {
+                if self.out[start..].ends_with('\'') {
                     self.out.insert(start, '{');
                     self.put("}");
                 }
@@ -229,9 +229,10 @@ impl Writer {
                 self.out.push(character);
             }
             '~' => self.command("sim"),
+            '\'' if self.out.ends_with('}') => self.put("{}'"),
             '^' => self.put("\\hat{}"),
             '\u{2212}' => self.put("-"),
-            '\u{b0}' => self.put("^{\\circ}"),
+            '\u{b0}' => self.put("{{}^{\\circ}}"),
             '\\' => self.command("backslash"),
             '\u{2061}'..='\u{2064}' => {}
             other if other.is_whitespace() => self.put(" "),

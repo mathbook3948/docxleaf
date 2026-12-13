@@ -104,9 +104,19 @@ fn a_degree_holding_a_bracket_or_a_group_is_one_group() {
 }
 
 #[test]
-fn a_base_that_carries_its_own_script_is_a_group() {
+fn a_base_that_ends_in_a_prime_is_a_group() {
+    let body = r#"<m:sSup><m:e>‹'›</m:e><m:sup>‹2›</m:sup></m:sSup>"#;
+    assert_eq!(latex(body), r#"{'}^{2}"#);
     let body = r#"<m:sSup><m:e>‹°›</m:e><m:sup>‹2›</m:sup></m:sSup>"#;
-    assert_eq!(latex(body), r#"{^{\circ}}^{2}"#);
+    assert_eq!(latex(body), r#"{{}^{\circ}}^{2}"#);
+}
+
+#[test]
+fn a_degree_sign_is_a_closed_atom_and_a_prime_after_a_group_starts_anew() {
+    let body = r#"<m:r><m:t>x°°'</m:t></m:r>"#;
+    assert_eq!(latex(body), r#"x{{}^{\circ}}{{}^{\circ}}{}'"#);
+    let body = r#"<m:sSup><m:e>‹x›</m:e><m:sup>‹2›</m:sup></m:sSup><m:r><m:t>'</m:t></m:r>"#;
+    assert_eq!(latex(body), r#"x^{2}{}'"#);
 }
 
 #[test]
