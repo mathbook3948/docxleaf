@@ -123,9 +123,11 @@ fn a_base_that_writes_nothing_is_an_empty_group() {
 }
 
 #[test]
-fn a_degree_sign_is_a_closed_atom_and_a_prime_after_a_group_starts_anew() {
+fn a_degree_sign_is_a_closed_atom_and_a_prime_after_a_superscript_starts_anew() {
     let body = r#"<m:r><m:t>x°°'</m:t></m:r>"#;
-    assert_eq!(latex(body), r#"x{{}^{\circ}}{{}^{\circ}}{}'"#);
+    assert_eq!(latex(body), r#"x{{}^{\circ}}{{}^{\circ}}'"#);
+    let body = r#"<m:sSub><m:e>‹x›</m:e><m:sub>‹a›</m:sub></m:sSub><m:r><m:t>'</m:t></m:r>"#;
+    assert_eq!(latex(body), r#"x_{a}'"#);
     let body = r#"<m:sSup><m:e>‹x›</m:e><m:sup>‹2›</m:sup></m:sSup><m:r><m:t>'</m:t></m:r>"#;
     assert_eq!(latex(body), r#"x^{2}{}'"#);
 }

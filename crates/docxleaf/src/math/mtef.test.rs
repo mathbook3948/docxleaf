@@ -71,6 +71,46 @@ fn scripts_attach_to_what_comes_before() {
 }
 
 #[test]
+fn a_script_of_the_same_kind_or_after_a_prime_starts_anew() {
+    let sub = |c| template(28, 0, &[line(&[x(c)])]);
+    let sup = |c| template(28, 0, &[null(), line(&[glyph(NUMBER, c)])]);
+    assert_eq!(
+        read(&line(&[x('D'), sub('a'), sup('2')])).as_deref(),
+        Some("D_{a}^{2}")
+    );
+    assert_eq!(
+        read(&line(&[x('D'), sub('a'), sub('b')])).as_deref(),
+        Some("D_{a}{}_{b}")
+    );
+    let primed = vec![CHAR, 0x01, VARIABLE, b'x', 0, EMBELL, 0, 5, END];
+    assert_eq!(
+        read(&line(&[primed.clone(), sup('2')])).as_deref(),
+        Some("x'{}^{2}")
+    );
+    assert_eq!(
+        read(&line(&[x('x'), sub('a'), primed.clone()])).as_deref(),
+        Some("x_{a}x'")
+    );
+    assert_eq!(
+        read(&line(&[x('x'), sup('2'), glyph(VARIABLE, '\u{2032}')])).as_deref(),
+        Some("x^{2}{}'")
+    );
+}
+
+#[test]
+fn signs_without_a_command_in_every_renderer_are_written_portably() {
+    let surface = template(15, 0x06, &[line(&[x('f')])]);
+    assert_eq!(read(&line(&[surface])).as_deref(), Some("∯f"));
+    let arc = template(34, 0, &[line(&[x('a'), x('b')])]);
+    assert_eq!(
+        read(&line(&[arc])).as_deref(),
+        Some("\\overset{\\frown}{ab}")
+    );
+    let text = line(&[glyph(0x81, 'd'), glyph(0x81, '∫'), glyph(0x81, 'x')]);
+    assert_eq!(read(&text).as_deref(), Some("\\text{d}\\int\\text{x}"));
+}
+
+#[test]
 fn fractions_roots_and_fences_become_latex() {
     let half = template(
         11,

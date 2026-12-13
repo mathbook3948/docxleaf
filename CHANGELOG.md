@@ -2,6 +2,12 @@
 
 All notable changes to `docxleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
+## Unreleased
+
+### Fixed
+
+- MathType and Equation Editor equations that broke in KaTeX or MathJax now render: a math sign such as `∫` in a text-style run, two subscripts or superscripts in a row, a prime after a superscript, and contour double and triple integrals and the arc accent, which MathJax did not know.
+
 ## 0.2.1
 
 ### Fixed
