@@ -6,6 +6,8 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ### Fixed
 
+- A `^` or `~` typed into an equation, such as an equation left in Word's linear format like `\int_0^1 x`, used to break the whole equation in KaTeX and MathJax. It is now written with math-mode commands, and special characters in an equation's plain words and function names are written outside `\text{}`, so every renderer shows them.
+- Equations with a floor, ceiling, angle, or double bar delimiter followed by a letter, such as `⌊x⌋`, were written as `\left\lfloorx` and failed to render. Delimiter characters LaTeX cannot stretch, such as a `,` separator, a `]` or a group inside a root's degree, and a degree sign next to a prime, another degree sign, or a superscript no longer break the equation either.
 - Bold, italic, and strikethrough that a Markdown reader could not see as emphasis now read as emphasis. Bold punctuation next to a letter, such as a bold `"quoted"` word with text right after it, and runs where bold and bold italic meet, used to leave stray `**` in the text, and now use `<strong>`, `<em>`, and `<del>` where `**`, `*`, and `~~` cannot work. Formatting that continues across runs, such as bold text with a subscript inside, now stays one span instead of closing and reopening at every run.
 - A web address in the text, such as `http://example.com/my_file`, now shows on GitHub without a stray backslash. GitHub links such an address by itself and kept the backslash of an escaped `_`, `~`, or `*` inside the link, so an address that needs escaping is now written as a Markdown link.
 - A line break right after a web address no longer adds a backslash to the end of the address on GitHub.

@@ -88,6 +88,13 @@ fn fractions_roots_and_fences_become_latex() {
     assert_eq!(read(&line(&[fence])).as_deref(), Some("\\left(x\\right)"));
     let open = template(2, 1, &[line(&[x('x')]), glyph(22, '{'), glyph(22, '}')]);
     assert_eq!(read(&line(&[open])).as_deref(), Some("\\left\\{x\\right."));
+    let floor = template(1, 3, &[line(&[x('x')]), glyph(22, '⌊'), glyph(22, '⌋')]);
+    assert_eq!(
+        read(&line(&[floor])).as_deref(),
+        Some("\\left\\lfloor x\\right\\rfloor")
+    );
+    let root = template(10, 1, &[line(&[x('x')]), line(&[x('n'), glyph(22, ']')])]);
+    assert_eq!(read(&line(&[root])).as_deref(), Some("\\sqrt[{n]}]{x}"));
 }
 
 #[test]
@@ -125,11 +132,28 @@ fn a_matrix_fills_rows_in_order() {
 }
 
 #[test]
+fn specials_in_text_are_written_in_math_mode() {
+    let text = line(&[
+        glyph(0x81, 'a'),
+        glyph(0x81, '^'),
+        glyph(0x81, 'b'),
+        glyph(0x81, '~'),
+        glyph(0x81, '\\'),
+        glyph(0x81, 'c'),
+        glyph(0x81, '{'),
+    ]);
+    assert_eq!(
+        read(&text).as_deref(),
+        Some("\\text{a}\\hat{}\\text{b}\\sim\\backslash\\text{c}\\{")
+    );
+}
+
+#[test]
 fn faces_choose_functions_text_and_symbols() {
     let function = line(&[glyph(0x82, 's'), glyph(0x82, 'i'), glyph(0x82, 'n'), x('x')]);
     assert_eq!(read(&function).as_deref(), Some("\\sin x"));
     let text = line(&[glyph(0x81, 'i'), glyph(0x81, 'f'), glyph(0x81, '_')]);
-    assert_eq!(read(&text).as_deref(), Some("\\text{if\\_}"));
+    assert_eq!(read(&text).as_deref(), Some("\\text{if}\\_"));
     let greek = line(&[
         glyph(0x84, '\u{3B1}'),
         glyph(0x86, '\u{2264}'),

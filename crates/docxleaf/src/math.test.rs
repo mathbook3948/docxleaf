@@ -96,6 +96,30 @@ fn root_with_degree() {
 }
 
 #[test]
+fn a_degree_holding_a_bracket_or_a_group_is_one_group() {
+    let body = r#"<m:rad><m:deg>‹]›</m:deg><m:e>‹x›</m:e></m:rad>"#;
+    assert_eq!(latex(body), r#"\sqrt[{]}]{x}"#);
+    let body = r#"<m:rad><m:deg><m:f><m:num>‹1›</m:num><m:den>‹2›</m:den></m:f></m:deg><m:e>‹x›</m:e></m:rad>"#;
+    assert_eq!(latex(body), r#"\sqrt[{\frac{1}{2}}]{x}"#);
+}
+
+#[test]
+fn a_base_that_ends_in_a_prime_is_a_group() {
+    let body = r#"<m:sSup><m:e>‹'›</m:e><m:sup>‹2›</m:sup></m:sSup>"#;
+    assert_eq!(latex(body), r#"{'}^{2}"#);
+    let body = r#"<m:sSup><m:e>‹°›</m:e><m:sup>‹2›</m:sup></m:sSup>"#;
+    assert_eq!(latex(body), r#"{{}^{\circ}}^{2}"#);
+}
+
+#[test]
+fn a_degree_sign_is_a_closed_atom_and_a_prime_after_a_group_starts_anew() {
+    let body = r#"<m:r><m:t>x°°'</m:t></m:r>"#;
+    assert_eq!(latex(body), r#"x{{}^{\circ}}{{}^{\circ}}{}'"#);
+    let body = r#"<m:sSup><m:e>‹x›</m:e><m:sup>‹2›</m:sup></m:sSup><m:r><m:t>'</m:t></m:r>"#;
+    assert_eq!(latex(body), r#"x^{2}{}'"#);
+}
+
+#[test]
 fn root_with_empty_degree() {
     let body = r#"<m:rad><m:deg/><m:e>‹x›</m:e></m:rad>"#;
     assert_eq!(latex(body), r#"\sqrt{x}"#);
@@ -134,7 +158,20 @@ fn default_delimiters() {
 #[test]
 fn brackets_and_separator() {
     let body = r#"<m:d><m:dPr><m:begChr m:val="["/><m:endChr m:val="]"/><m:sepChr m:val=","/></m:dPr><m:e>‹a›</m:e><m:e>‹b›</m:e></m:d>"#;
-    assert_eq!(latex(body), r#"\left[a\middle,b\right]"#);
+    assert_eq!(latex(body), r#"\left[a,b\right]"#);
+}
+
+#[test]
+fn a_named_delimiter_stays_apart_from_the_next_letter() {
+    let body =
+        r#"<m:d><m:dPr><m:begChr m:val="⌊"/><m:endChr m:val="⌋"/></m:dPr><m:e>‹x›</m:e></m:d>"#;
+    assert_eq!(latex(body), r#"\left\lfloor x\right\rfloor"#);
+}
+
+#[test]
+fn a_character_that_cannot_stretch_stands_beside_the_fence() {
+    let body = r#"<m:d><m:dPr><m:begChr m:val="!"/><m:endChr m:val="~"/><m:sepChr m:val=";"/></m:dPr><m:e>‹a›</m:e><m:e>‹b›</m:e></m:d>"#;
+    assert_eq!(latex(body), r#"!\left.a;b\right.\sim"#);
 }
 
 #[test]
@@ -287,7 +324,7 @@ fn latex_specials_are_escaped() {
     let body = r#"<m:r><m:t>a#b$c%d&amp;e_f{g}h~i^j\k</m:t></m:r>"#;
     assert_eq!(
         latex(body),
-        r#"a\#b\$c\%d\&e\_f\{g\}h\textasciitilde{}i\textasciicircum{}j\backslash k"#
+        r#"a\#b\$c\%d\&e\_f\{g\}h\sim i\hat{}j\backslash k"#
     );
 }
 
@@ -319,6 +356,8 @@ fn a_plain_letter_is_not_text() {
 fn operator_names_escape_specials() {
     let body = r#"<m:func><m:fName><m:r><m:t>a_b</m:t></m:r></m:fName><m:e/></m:func>"#;
     assert_eq!(latex(body), r#"\operatorname{a\_b}{}"#);
+    let body = r#"<m:func><m:fName><m:r><m:t>a^b\c</m:t></m:r></m:fName><m:e/></m:func>"#;
+    assert_eq!(latex(body), r#"\operatorname{a\hat{}b\backslash c}{}"#);
 }
 
 #[test]
