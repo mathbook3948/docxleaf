@@ -545,6 +545,27 @@ fn a_custom_level_reads_its_format_and_falls_back_to_decimal() {
 }
 
 #[test]
+fn a_label_too_long_with_spelled_numbers_writes_them_in_arabic_numerals() {
+    let n = numbering(&format!(
+        "{}{}",
+        abstract_num(
+            0,
+            &lvl(0, Some(1777), "dollarText", "Article %1, Section", "")
+        ),
+        num(1, 0, "")
+    ));
+    let mut c = Counters::default();
+    assert_eq!(c.next(&n, "1", 0), label("Article 1777, Section"));
+    let n = numbering(&format!(
+        "{}{}",
+        abstract_num(0, &lvl(0, Some(21), "dollarText", "Article %1", "")),
+        num(1, 0, "")
+    ));
+    let mut c = Counters::default();
+    assert_eq!(c.next(&n, "1", 0), label("Article Twenty-one and 00/100"));
+}
+
+#[test]
 fn ganada_marker() {
     let n = numbering(&format!(
         "{}{}",
