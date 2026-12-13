@@ -285,7 +285,8 @@ impl Writer {
 
     fn prime_needs_a_base(&self) -> bool {
         let tail = self.out.trim_end();
-        tail.ends_with('}') || (tail.len() < self.out.len() && tail.ends_with('\''))
+        let after_space = tail.len() < self.out.len();
+        tail.ends_with('}') || (after_space && tail.ends_with('\''))
     }
 
     fn word(&mut self, word: &str) {
