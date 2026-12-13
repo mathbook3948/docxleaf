@@ -112,6 +112,17 @@ fn a_base_that_ends_in_a_prime_is_a_group() {
 }
 
 #[test]
+fn a_prime_after_a_space_and_a_prime_starts_anew() {
+    assert_eq!(latex("‹x'›‹ '›"), "x' {}'");
+}
+
+#[test]
+fn a_base_that_writes_nothing_is_an_empty_group() {
+    let body = "<m:sSup><m:e>‹x›</m:e><m:sup>‹2›</m:sup></m:sSup><m:sSub><m:e>‹\u{2061}›</m:e><m:sub>‹1›</m:sub></m:sSub>";
+    assert_eq!(latex(body), "x^{2}{}_{1}");
+}
+
+#[test]
 fn a_degree_sign_is_a_closed_atom_and_a_prime_after_a_group_starts_anew() {
     let body = r#"<m:r><m:t>x°°'</m:t></m:r>"#;
     assert_eq!(latex(body), r#"x{{}^{\circ}}{{}^{\circ}}{}'"#);
@@ -373,12 +384,33 @@ fn an_empty_equation_is_empty() {
 }
 
 #[test]
+fn a_row_that_opens_with_a_bracket_is_not_an_option() {
+    let array = r#"<m:eqArr><m:e>‹[a&amp;=b]›</m:e><m:e>‹[c›</m:e></m:eqArr>"#;
+    assert_eq!(
+        latex(array),
+        r#"\begin{aligned} {[}a&=b] \\ &{[}c \end{aligned}"#
+    );
+    let matrix = r#"<m:m><m:mr><m:e>‹[a›</m:e></m:mr><m:mr><m:e>‹[b›</m:e></m:mr></m:m>"#;
+    assert_eq!(latex(matrix), r#"\begin{matrix} [a \\ {[}b \end{matrix}"#);
+}
+
+#[test]
 fn display_lines_are_joined() {
     let xml = r#"<m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:oMath><m:r><m:t>a</m:t></m:r></m:oMath><m:oMath/><m:oMath><m:r><m:t>b</m:t></m:r></m:oMath></m:oMathPara>"#;
 
     assert_eq!(
         display(parse(xml.as_bytes(), &Limits::default()).unwrap().root()),
         "a \\\\ b"
+    );
+}
+
+#[test]
+fn a_display_line_that_opens_with_a_bracket_is_not_an_option() {
+    let xml = r#"<m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:oMath><m:r><m:t>a</m:t></m:r></m:oMath><m:oMath><m:r><m:t>[3pt]</m:t></m:r></m:oMath></m:oMathPara>"#;
+
+    assert_eq!(
+        display(parse(xml.as_bytes(), &Limits::default()).unwrap().root()),
+        "a \\\\ {[}3pt]"
     );
 }
 

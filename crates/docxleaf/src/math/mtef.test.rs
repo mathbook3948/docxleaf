@@ -132,6 +132,19 @@ fn a_matrix_fills_rows_in_order() {
 }
 
 #[test]
+fn a_row_that_opens_with_a_bracket_is_not_an_option() {
+    let mut matrix = vec![MATRIX, 0, 0, 0, 0, 2, 1, 0, 0];
+    for cell in ['[', '['] {
+        matrix.extend(line(&[x(cell), x('a')]));
+    }
+    matrix.push(END);
+    assert_eq!(
+        read(&line(&[matrix])).as_deref(),
+        Some("\\begin{matrix}[a\\\\{[}a\\end{matrix}")
+    );
+}
+
+#[test]
 fn specials_in_text_are_written_in_math_mode() {
     let text = line(&[
         glyph(0x81, 'a'),

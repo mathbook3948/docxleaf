@@ -29,17 +29,59 @@ pub(crate) fn display(element: Element<'_>) -> String {
     if lines.peek().is_none() {
         return inline(element);
     }
-    lines
-        .map(inline)
-        .filter(|line| !line.is_empty())
-        .collect::<Vec<_>>()
-        .join(" \\\\ ")
+    let mut writer = Writer::default();
+    for line in lines {
+        let mark = writer.mark();
+        if mark.length > 0 {
+            writer.row_break();
+        }
+        let start = writer.out.len();
+        writer.element(line);
+        if writer.out[start..].trim().is_empty() {
+            writer.rewind(mark);
+        }
+    }
+    writer.finish()
+}
+
+#[derive(Clone, Copy, Default)]
+enum Joint {
+    #[default]
+    Text,
+    Command,
+    Row,
+}
+
+fn join(out: &mut String, joint: &mut Joint, text: &str) {
+    let rest = match *joint {
+        Joint::Command if text.starts_with(|first: char| first.is_ascii_alphabetic()) => {
+            out.push(' ');
+            text
+        }
+        Joint::Row => {
+            let body = text.trim_start();
+            out.push_str(&text[..text.len() - body.len()]);
+            if body.is_empty() {
+                return;
+            }
+            match body.strip_prefix('[') {
+                Some(after) => {
+                    out.push_str("{[}");
+                    after
+                }
+                None => body,
+            }
+        }
+        _ => text,
+    };
+    *joint = Joint::Text;
+    out.push_str(rest);
 }
 
 #[derive(Default)]
 struct Writer {
     out: String,
-    command_open: bool,
+    joint: Joint,
     depth: usize,
     align_depth: Option<usize>,
     alignments: usize,
@@ -48,7 +90,7 @@ struct Writer {
 #[derive(Clone, Copy)]
 struct Mark {
     length: usize,
-    command_open: bool,
+    joint: Joint,
 }
 
 impl Writer {
@@ -68,32 +110,32 @@ impl Writer {
     }
 
     fn put(&mut self, text: &str) {
-        if text.is_empty() {
-            return;
+        if !text.is_empty() {
+            join(&mut self.out, &mut self.joint, text);
         }
-        if self.command_open && text.starts_with(|first: char| first.is_ascii_alphabetic()) {
-            self.out.push(' ');
-        }
-        self.command_open = false;
-        self.out.push_str(text);
     }
 
     fn command(&mut self, name: &str) {
         self.put("\\");
         self.out.push_str(name);
-        self.command_open = true;
+        self.joint = Joint::Command;
+    }
+
+    fn row_break(&mut self) {
+        self.put(" \\\\ ");
+        self.joint = Joint::Row;
     }
 
     fn mark(&self) -> Mark {
         Mark {
             length: self.out.len(),
-            command_open: self.command_open,
+            joint: self.joint,
         }
     }
 
     fn rewind(&mut self, mark: Mark) {
         self.out.truncate(mark.length);
-        self.command_open = mark.command_open;
+        self.joint = mark.joint;
     }
 
     fn element(&mut self, element: Element<'_>) {
@@ -153,7 +195,8 @@ impl Writer {
             Some(base) if is_single_atom(base) => {
                 let start = self.out.len();
                 self.children(base);
-                if self.out[start..].ends_with('\'') {
+                let atom = &self.out[start..];
+                if atom.trim().is_empty() || atom.ends_with('\'') {
                     self.out.insert(start, '{');
                     self.put("}");
                 }
@@ -229,7 +272,7 @@ impl Writer {
                 self.out.push(character);
             }
             '~' => self.command("sim"),
-            '\'' if self.out.ends_with('}') => self.put("{}'"),
+            '\'' if self.prime_needs_a_base() => self.put("{}'"),
             '^' => self.put("\\hat{}"),
             '\u{2212}' => self.put("-"),
             '\u{b0}' => self.put("{{}^{\\circ}}"),
@@ -238,6 +281,11 @@ impl Writer {
             other if other.is_whitespace() => self.put(" "),
             other => self.put(other.encode_utf8(&mut buffer)),
         }
+    }
+
+    fn prime_needs_a_base(&self) -> bool {
+        let tail = self.out.trim_end();
+        tail.ends_with('}') || (tail.len() < self.out.len() && tail.ends_with('\''))
     }
 
     fn word(&mut self, word: &str) {
@@ -305,7 +353,7 @@ impl Writer {
                 self.rewind(mark);
             } else {
                 close_option(&mut self.out, opened);
-                self.command_open = false;
+                self.joint = Joint::Text;
             }
         }
         self.group_of(element, "e");
@@ -388,7 +436,7 @@ impl Writer {
         let mut first_row = true;
         for row in element.elements().filter(|child| child.is(Ns::Math, "mr")) {
             if !first_row {
-                self.put(" \\\\ ");
+                self.row_break();
             }
             first_row = false;
             let mut first_cell = true;
@@ -407,10 +455,11 @@ impl Writer {
     fn equation_array(&mut self, element: Element<'_>) {
         let align_depth = self.align_depth.replace(self.depth);
         self.put("\\begin{aligned} ");
+        self.joint = Joint::Row;
         let mut first = true;
         for row in element.elements().filter(|child| child.is(Ns::Math, "e")) {
             if !first {
-                self.put(" \\\\ ");
+                self.row_break();
             }
             first = false;
             let before = self.alignments;
