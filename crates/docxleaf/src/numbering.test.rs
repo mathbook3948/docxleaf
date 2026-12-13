@@ -406,6 +406,16 @@ fn counting_formats_follow_each_language() {
         ("ideographLegalTraditional", 10, "壹拾"),
         ("ideographLegalTraditional", 101, "壹佰零壹"),
         ("chineseLegalSimplified", 12, "壹拾贰"),
+        ("chineseCountingThousand", 100_010_000, "一亿零一万"),
+        (
+            "taiwaneseCountingThousand",
+            2_147_483_647,
+            "二十一億四千七百四十八萬三千六百四十七",
+        ),
+        ("japaneseCounting", 10_000, "一万"),
+        ("japaneseCounting", 100_000_001, "一億一"),
+        ("koreanCounting", 100_010_000, "일억만"),
+        ("ideographLegalTraditional", 300_000_000, "參億"),
     ];
     for (format, number, text) in cases {
         assert_eq!(format_number(format, number), text, "{format} {number}");

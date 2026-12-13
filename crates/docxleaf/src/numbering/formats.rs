@@ -58,13 +58,14 @@ const THAI_LETTERS: &str = "กขคงจฉชซฌญฎฏฐฑฒณด�
 enum OmitOne {
     Never,
     BeforeLeadingTen,
-    Always,
+    BeforeUnits,
+    BeforeUnitsAndMyriad,
 }
 
 struct Counting {
     digits: [&'static str; 10],
     units: [&'static str; 4],
-    myriad: &'static str,
+    myriads: [&'static str; 2],
     omit_one: OmitOne,
     zero: Option<&'static str>,
 }
@@ -72,36 +73,37 @@ struct Counting {
 const CHINESE: Counting = Counting {
     digits: ["", "一", "二", "三", "四", "五", "六", "七", "八", "九"],
     units: ["", "十", "百", "千"],
-    myriad: "万",
+    myriads: ["万", "亿"],
     omit_one: OmitOne::BeforeLeadingTen,
     zero: Some("零"),
 };
 const TAIWANESE: Counting = Counting {
-    myriad: "萬",
+    myriads: ["萬", "億"],
     ..CHINESE
 };
 const JAPANESE: Counting = Counting {
-    omit_one: OmitOne::Always,
+    myriads: ["万", "億"],
+    omit_one: OmitOne::BeforeUnits,
     zero: None,
     ..CHINESE
 };
 const KOREAN: Counting = Counting {
     digits: ["", "일", "이", "삼", "사", "오", "육", "칠", "팔", "구"],
     units: ["", "십", "백", "천"],
-    myriad: "만",
-    omit_one: OmitOne::Always,
+    myriads: ["만", "억"],
+    omit_one: OmitOne::BeforeUnitsAndMyriad,
     zero: None,
 };
 const LEGAL_TRADITIONAL: Counting = Counting {
     digits: ["", "壹", "貳", "參", "肆", "伍", "陸", "柒", "捌", "玖"],
     units: ["", "拾", "佰", "仟"],
-    myriad: "萬",
+    myriads: ["萬", "億"],
     omit_one: OmitOne::Never,
     zero: Some("零"),
 };
 const LEGAL_SIMPLIFIED: Counting = Counting {
     digits: ["", "壹", "贰", "叁", "肆", "伍", "陆", "柒", "捌", "玖"],
-    myriad: "万",
+    myriads: ["万", "亿"],
     ..LEGAL_TRADITIONAL
 };
 
@@ -308,18 +310,29 @@ fn counting(system: &Counting, number: u32) -> Option<String> {
         return None;
     }
     let mut text = String::new();
-    let high = number.checked_div(10_000)?;
-    if high > 0 {
-        if !(high == 1 && system.omit_one == OmitOne::Always) {
-            text.push_str(&counting(system, high)?);
+    let mut rest = number;
+    for (index, myriad) in system.myriads.iter().enumerate().rev() {
+        let scale = 10_000_u32.checked_pow(u32::try_from(index).ok()?.checked_add(1)?)?;
+        let high = rest.checked_div(scale)?;
+        rest = rest.checked_rem(scale)?;
+        if high == 0 {
+            continue;
         }
-        text.push_str(system.myriad);
+        let bare = high == 1 && index == 0 && system.omit_one == OmitOne::BeforeUnitsAndMyriad;
+        if !bare {
+            group(system, high, &mut text)?;
+        }
+        text.push_str(myriad);
     }
-    let low = number.checked_rem(10_000)?;
+    group(system, rest, &mut text)?;
+    Some(text)
+}
+
+fn group(system: &Counting, number: u32, text: &mut String) -> Option<()> {
     let mut gap = false;
     for (place, unit) in system.units.iter().enumerate().rev() {
         let scale = 10_u32.checked_pow(u32::try_from(place).ok()?)?;
-        let digit = usize::try_from(low.checked_div(scale)?.checked_rem(10)?).ok()?;
+        let digit = usize::try_from(number.checked_div(scale)?.checked_rem(10)?).ok()?;
         if digit == 0 {
             gap = gap || !text.is_empty();
             continue;
@@ -333,14 +346,14 @@ fn counting(system: &Counting, number: u32) -> Option<String> {
             && match system.omit_one {
                 OmitOne::Never => false,
                 OmitOne::BeforeLeadingTen => place == 1 && text.is_empty(),
-                OmitOne::Always => true,
+                OmitOne::BeforeUnits | OmitOne::BeforeUnitsAndMyriad => true,
             };
         if !omit {
             text.push_str(system.digits.get(digit)?);
         }
         text.push_str(unit);
     }
-    Some(text)
+    Some(())
 }
 
 fn korean_native(number: u32) -> Option<String> {
