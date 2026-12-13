@@ -18,6 +18,7 @@ DOCX is defined by ECMA-376, but real files depend on how Word reads them, which
 - docx4j and Apache POI XWPF (Apache-2.0, Java) are consulted for how malformed and unusual files from other producers behave.
 - docx2python (MIT, Python) is consulted for how footnotes, endnotes, and list positions read in plain text.
 - markitdown (MIT, Python) is consulted for what Markdown a reader for language models expects.
+- The Unicode CLDR spellout rules (Unicode License) are the source for number formats Word spells as words outside English and Korean.
 - Pandoc and other GPL or AGPL readers are not consulted.
 - LibreOffice, under MPL-2.0, is not consulted.
 

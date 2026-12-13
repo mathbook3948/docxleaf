@@ -52,6 +52,8 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A `custom` format is read from its `format` string, the first three items of a sequence [MS-DOCX] 2.4 lists, such as `α, β, γ, ...` for Greek numerals or `001, 002, 003, ...` for zero padding to three digits, and an unknown string reads as decimal.
 - Kana and Hangul formats start over after their last sign, as Word cycles `ganada`, while Cyrillic, Hebrew, Arabic, Devanagari, and Thai alphabets repeat the sign as Latin letters do, so 30 in `russianUpper` is `АА`.
 - Chinese counting writes `十` for ten, `零` for a gap, and `万` or `萬` for ten thousands and `亿` or `億` for hundred millions, Japanese counting drops `一` before `十`, `百`, and `千` and has no gap sign, and Korean counting drops `일` before `십`, `백`, `천`, and `만` but keeps it before `억`, while `chineseCounting` and `taiwaneseCounting` spell each digit from 100 on, as [MS-DOCX] shows them.
+- Hindi, Thai, and Vietnamese counting and Japanese legal counting spell numbers by the CLDR spellout rules for `hi`, `th`, `vi`, and the `ja` financial set, `bahtText` adds `บาทถ้วน` to the Thai words, and `dollarText` adds ` and 00/100` to the English words.
+- `japaneseDigitalTenThousand` writes each digit with `〇` for zero and puts `万` before the last four digits from 10,000 on, leaving them out when all four are zero, and `hindiConsonants` repeats the eleven Devanagari vowel letters `अ` to `औ`, which is the sequence [MS-DOCX] 2.4 starts for that name.
 - Zero and enclosed signs follow the code points of the [MS-DOCX] 2.4 table, which gives `〇` (U+3007) to `ideographDigital`, `○` (U+25CB) to the Chinese and Taiwanese formats, and the parenthesized `㈠` (U+3220) to `ideographEnclosedCircle` rather than the circled `㊀` of ECMA-376.
 - A level with legal numbering (`isLgl`) shows every level of its label in Arabic numerals, so a roman or letter level becomes decimal while `decimalZero` keeps its leading zero, as in `Section 1.01`.
 - A level text and the label it gives are each cut to 64 characters, so a label costs bounded work and output on every paragraph that shows it, and how Word shows a longer level text is not measured.
@@ -274,5 +276,6 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 
 ## Open
 
-- Number formats written as words outside English and Korean (`hindiCounting`, `thaiCounting`, `vietnameseCounting`, `bahtText`, `dollarText`), `japaneseLegal`, `japaneseDigitalTenThousand`, `hindiConsonants`, and `custom` formats outside the [MS-DOCX] lists, which still show Arabic numerals.
+- `custom` formats outside the [MS-DOCX] lists, which still show Arabic numerals.
+- How Word writes `japaneseDigitalTenThousand` from 10,000 on and which signs follow the first three of `hindiConsonants` have no published example.
 - Text that a font places in the private-use area on purpose, such as old Hangul in Hanyang PUA fonts, is dropped with the other private-use characters.
