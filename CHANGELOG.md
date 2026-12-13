@@ -8,6 +8,7 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 - Bold, italic, and strikethrough that a Markdown reader could not see as emphasis now read as emphasis. Bold punctuation next to a letter, such as a bold `"quoted"` word with text right after it, and runs where bold and bold italic meet, used to leave stray `**` in the text, and now use `<strong>`, `<em>`, and `<del>` where `**`, `*`, and `~~` cannot work. Formatting that continues across runs, such as bold text with a subscript inside, now stays one span instead of closing and reopening at every run.
 - A web address in the text, such as `http://example.com/my_file`, now shows on GitHub without a stray backslash. GitHub links such an address by itself and kept the backslash of an escaped `_`, `~`, or `*` inside the link, so an address that needs escaping is now written as a Markdown link.
+- A line break right after a web address no longer adds a backslash to the end of the address on GitHub.
 
 ## 0.2.0
 
