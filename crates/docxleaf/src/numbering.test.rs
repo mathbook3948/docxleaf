@@ -423,6 +423,38 @@ fn counting_formats_follow_each_language() {
 }
 
 #[test]
+fn spelled_formats_follow_each_language() {
+    let cases = [
+        ("hindiCounting", 5, "पाँच"),
+        ("hindiCounting", 99, "निन्यानबे"),
+        ("hindiCounting", 101, "एक सौ एक"),
+        ("hindiCounting", 250_000, "दो लाख पचास हज़ार"),
+        ("thaiCounting", 11, "สิบเอ็ด"),
+        ("thaiCounting", 21, "ยี่สิบเอ็ด"),
+        ("thaiCounting", 101, "หนึ่งร้อยหนึ่ง"),
+        ("thaiCounting", 1_000_000, "หนึ่งล้าน"),
+        ("bahtText", 2, "สองบาทถ้วน"),
+        ("vietnameseCounting", 15, "mười lăm"),
+        ("vietnameseCounting", 21, "hai mươi mốt"),
+        ("vietnameseCounting", 24, "hai mươi tư"),
+        ("vietnameseCounting", 105, "một trăm lẻ năm"),
+        ("vietnameseCounting", 1005, "một nghìn không trăm lẻ năm"),
+        ("dollarText", 21, "Twenty-one and 00/100"),
+        ("japaneseLegal", 10, "拾"),
+        ("japaneseLegal", 110, "壱百拾"),
+        ("japaneseLegal", 12_345, "壱萬弐千参百四拾伍"),
+        ("japaneseDigitalTenThousand", 10, "一〇"),
+        ("japaneseDigitalTenThousand", 10_000, "一万"),
+        ("japaneseDigitalTenThousand", 12_005, "一万二〇〇五"),
+        ("hindiConsonants", 2, "आ"),
+        ("hindiConsonants", 12, "अअ"),
+    ];
+    for (format, number, text) in cases {
+        assert_eq!(format_number(format, number), text, "{format} {number}");
+    }
+}
+
+#[test]
 fn table_formats_stop_cycle_or_repeat_past_their_end() {
     let cases = [
         ("decimalEnclosedFullstop", 1, "⒈"),
