@@ -1,7 +1,9 @@
 use super::FUNCTIONS;
+use super::Joint;
 use super::close_option;
 use super::command_for;
 use super::delimiter;
+use super::join;
 use super::nary_command;
 
 const END: u8 = 0;
@@ -561,7 +563,7 @@ impl Shape {
 struct Writer {
     out: String,
     version: u8,
-    spaced: bool,
+    joint: Joint,
     lost: bool,
 }
 
@@ -570,7 +572,7 @@ impl Writer {
         Self {
             out: String::new(),
             version,
-            spaced: false,
+            joint: Joint::Text,
             lost: false,
         }
     }
@@ -578,17 +580,18 @@ impl Writer {
     fn raw(&mut self, text: &str) {
         #[cfg(test)]
         WORK.with(|work| work.set(work.get() + 1));
-        if self.spaced && text.starts_with(|first: char| first.is_ascii_alphabetic()) {
-            self.out.push(' ');
-        }
-        self.spaced = false;
-        self.out.push_str(text);
+        join(&mut self.out, &mut self.joint, text);
     }
 
     fn command(&mut self, name: &str) {
         self.raw("\\");
         self.raw(name);
-        self.spaced = true;
+        self.joint = Joint::Command;
+    }
+
+    fn row_break(&mut self) {
+        self.raw("\\\\");
+        self.joint = Joint::Row;
     }
 
     fn line(&mut self, nodes: &[Node]) {
@@ -701,7 +704,7 @@ impl Writer {
                 });
                 for (index, line) in lines.iter().enumerate() {
                     if index > 0 {
-                        self.raw("\\\\");
+                        self.row_break();
                     }
                     self.node(line, true);
                 }
@@ -712,7 +715,11 @@ impl Writer {
                 self.raw("\\begin{matrix}");
                 for (index, cell) in cells.iter().enumerate() {
                     if index > 0 {
-                        self.raw(if index % columns == 0 { "\\\\" } else { "&" });
+                        if index % columns == 0 {
+                            self.row_break();
+                        } else {
+                            self.raw("&");
+                        }
                     }
                     self.node(cell, true);
                 }
@@ -808,7 +815,7 @@ impl Writer {
         let opened = self.out.len();
         self.node(node, true);
         close_option(&mut self.out, opened);
-        self.spaced = false;
+        self.joint = Joint::Text;
     }
 
     fn fence(&mut self, side: &str, character: Option<char>) {
