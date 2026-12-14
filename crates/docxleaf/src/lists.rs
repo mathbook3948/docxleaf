@@ -3,6 +3,7 @@ use crate::model::Role;
 
 pub(crate) const MAX_LIST_DEPTH: usize = 9;
 const DEFAULT_LEVEL_INDENT: i64 = 720;
+const CONTENTS_LIST: &str = "contents";
 
 #[derive(Default)]
 pub(crate) struct Lists {
@@ -112,6 +113,18 @@ impl OpenList {
     fn is_level_of(&self, item: &Self) -> bool {
         self.indent == item.indent && (self.list != item.list || self.level == item.level)
     }
+}
+
+pub(crate) fn contents_entry(level: u8) -> (Marker, OpenList) {
+    let level = level.saturating_sub(1);
+    (
+        Marker::Bullet,
+        OpenList {
+            indent: default_indent(level),
+            list: CONTENTS_LIST.to_string(),
+            level,
+        },
+    )
 }
 
 pub(crate) fn default_indent(level: u8) -> i64 {

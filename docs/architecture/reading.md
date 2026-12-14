@@ -141,6 +141,8 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A bookmark inside a code line gives its anchor on a line before the code block, since code shows no HTML.
 - A `REF`, `PAGEREF`, or `NOTEREF` field with the `\h` switch links its result to its bookmark.
 - A link to a bookmark that ends in a tab and a page number, as a table of contents entry does, leaves out the tab and the number.
+- A paragraph in the result of a `TOC` field whose style chain is named `toc 1` to `toc 9` is a table of contents entry, a bullet item nested by that number alone, since producers give the levels hanging or equal indents that would misplace them.
+- A paragraph in a `toc N` style outside a `TOC` field stays a paragraph, since documents also use those styles as plain formatting.
 - Bookmarks in headers and footers give no anchor, since a header can show on many pages.
 - A link to a bookmark that gives no anchor keeps only its text, so every internal link in the Markdown lands somewhere.
 - Text boxes are read as blocks after the paragraph that anchors them.
@@ -259,6 +261,7 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - An RTF chunk is recognized by its `{\rtf` signature, whatever content type the package declares.
 - RTF is read in one pass over its control words and groups, keeping paragraphs, bold, italic, underline, strike, superscript and subscript, capitals, highlight, line breaks, and tabs, and leaving out hidden and deleted text.
 - An RTF paragraph is a heading when its style is named `heading 1` to `heading 9` or it has an outline level 0 to 8, with levels past six read as six as in a DOCX file, a title or quote by its style name, and a list item when it has a list or `listtext`, whose text gives the marker.
+- An RTF paragraph in the result of a `TOC` field with a style named `toc N` is a table of contents entry nested by N, as in a DOCX file.
 - RTF tables read from `\trowd`, `\cell`, and `\row`, with nested tables from `\itap`, `\nestcell`, and `\nestrow`, and a cell spans the grid columns between its left edge and its `\cellx`, so a wide cell needs no merge marks, while `\clmrg` and `\clvmrg` merge across and down.
 - An RTF `HYPERLINK` field becomes a link to its address and `\l` bookmark, any other field shows its result, and `\footnote` groups become footnotes or, with `\ftnalt`, endnotes.
 - RTF text boxes show the text of `\shptxt` and skip the old drawing objects in `\shprslt`, and a picture shows as an image with no target.

@@ -19,6 +19,7 @@ use crate::flat;
 use crate::html;
 use crate::lists::Lists;
 use crate::lists::OpenList;
+use crate::lists::contents_entry;
 use crate::lists::default_indent;
 use crate::math;
 use crate::model::Block;
@@ -72,8 +73,11 @@ use crate::xml::is_document_char;
 
 use self::locate::MainBody;
 
+mod fields;
 mod graphics;
 mod locate;
+
+use fields::Fields;
 
 const MAX_GRID_COLUMNS: usize = 1024;
 const PRIVATE_USE: std::ops::RangeInclusive<u32> = 0xE000..=0xF8FF;
@@ -177,7 +181,7 @@ fn read_as(package: &mut Package<'_>, mode: Mode) -> Result<Document, Error> {
         comment_source: CommentSource::new(comments.as_ref(), comments_extended.as_ref()),
         referenced_comments: Vec::new(),
         comment_index: HashMap::new(),
-        fields: Vec::new(),
+        fields: Fields::default(),
         lists: Lists::default(),
         ends_sections: mode == Mode::Main,
         drop_cap: Vec::new(),
@@ -836,7 +840,7 @@ struct Reader<'r, 'e> {
     comment_source: CommentSource<'e>,
     referenced_comments: Vec<ReferencedComment>,
     comment_index: HashMap<String, usize>,
-    fields: Vec<Field>,
+    fields: Fields,
     lists: Lists,
     ends_sections: bool,
     drop_cap: Vec<Inline>,
@@ -855,13 +859,6 @@ struct Reader<'r, 'e> {
 struct LeadingBreak<'e> {
     element: Element<'e>,
     depth: usize,
-}
-
-struct Field {
-    instruction: String,
-    in_result: bool,
-    pieces: Vec<Piece>,
-    form: Option<(String, TextStyle)>,
 }
 
 enum Piece {
@@ -893,15 +890,13 @@ struct Content {
 }
 
 impl Content {
-    fn push(&mut self, fields: &mut [Field], piece: Piece) {
-        match fields.last_mut() {
-            Some(field) if !field.in_result => {}
-            Some(field) => field.pieces.push(piece),
-            None => self.pieces.push(piece),
+    fn push(&mut self, fields: &mut Fields, piece: Piece) {
+        if let Err(piece) = fields.hold(piece) {
+            self.pieces.push(piece);
         }
     }
 
-    fn text(&mut self, fields: &mut [Field], text: String, style: TextStyle) {
+    fn text(&mut self, fields: &mut Fields, text: String, style: TextStyle) {
         if text.is_empty() {
             return;
         }
@@ -1047,7 +1042,7 @@ impl<'e> Reader<'_, 'e> {
         let role = if drop_cap {
             Role::Body
         } else {
-            self.role(&properties)
+            self.role(paragraph, &properties)
         };
         if properties
             .child("pageBreakBefore")
@@ -1093,7 +1088,7 @@ impl<'e> Reader<'_, 'e> {
         }
     }
 
-    fn role(&mut self, properties: &Properties<'_>) -> Role {
+    fn role(&mut self, paragraph: Element<'_>, properties: &Properties<'_>) -> Role {
         self.chapter = None;
         let style = paragraph_style_id(properties)
             .map(|id| self.paragraph_facts(id))
@@ -1155,6 +1150,10 @@ impl<'e> Reader<'_, 'e> {
                     },
                 ))
             }
+            (None, None) => style
+                .contents
+                .filter(|_| self.in_contents(paragraph))
+                .map(contents_entry),
             _ => None,
         };
         let indent = properties
@@ -1163,6 +1162,10 @@ impl<'e> Reader<'_, 'e> {
             .or(style.indent)
             .unwrap_or(0);
         self.lists.role(heading, plain, numbered, indent)
+    }
+
+    fn in_contents(&self, paragraph: Element<'_>) -> bool {
+        self.fields.in_contents() || opens_contents(paragraph)
     }
 
     fn inlines(&mut self, parent: Element<'e>, style: RunBase, content: &mut Content) {
@@ -1319,10 +1322,10 @@ impl<'e> Reader<'_, 'e> {
             (Ns::W, "endnoteReference") => self.note_reference(NoteKind::Endnote, element, content),
             (Ns::W, "commentReference") => self.comment_reference(element, content),
             (Ns::W, "fldChar") => self.field_char(element, style, content),
-            (Ns::W, "instrText") => match self.fields.last_mut() {
+            (Ns::W, "instrText") => match self.fields.instruction() {
                 None => self.text_part(element, style, symbol_font, content),
-                Some(field) if !field.in_result => field.instruction.push_str(&element.text()),
-                Some(_) => {}
+                Some(Some(instruction)) => instruction.push_str(&element.text()),
+                Some(None) => {}
             },
             (Ns::W, "drawing" | "pict" | "object") => self.picture(element, content),
             (Ns::Math, "oMath" | "oMathPara") => self.equation(element, content),
@@ -1570,22 +1573,15 @@ impl<'e> Reader<'_, 'e> {
 
     fn field_char(&mut self, element: Element<'_>, style: TextStyle, content: &mut Content) {
         match element.attribute(Ns::W, "fldCharType") {
-            Some("begin") => self.fields.push(Field {
-                instruction: String::new(),
-                in_result: false,
-                pieces: Vec::new(),
-                form: element
+            Some("begin") => self.fields.begin(
+                element
                     .child(Ns::W, "ffData")
                     .and_then(form_value)
                     .map(|text| (text, style)),
-            }),
-            Some("separate") => {
-                if let Some(field) = self.fields.last_mut() {
-                    field.in_result = true;
-                }
-            }
+            ),
+            Some("separate") => self.fields.separate(),
             Some("end") => {
-                if let Some(field) = self.fields.pop() {
+                if let Some(field) = self.fields.end() {
                     if let Some((text, style)) = field.form
                         && is_form_choice(&field.instruction)
                     {
@@ -1605,11 +1601,7 @@ impl<'e> Reader<'_, 'e> {
     }
 
     fn flush_fields(&mut self, content: &mut Content) {
-        let mut pieces = Vec::new();
-        for field in &mut self.fields {
-            pieces.append(&mut field.pieces);
-        }
-        content.pieces.append(&mut pieces);
+        self.fields.flush(&mut content.pieces);
     }
 
     fn note_reference(&mut self, kind: NoteKind, reference: Element<'_>, content: &mut Content) {
@@ -2717,6 +2709,62 @@ fn format_switch(name: &str) -> Option<PageFormat> {
         "alphabetic" => Some(PageFormat::LowerLetter),
         "ALPHABETIC" | "Alphabetic" => Some(PageFormat::UpperLetter),
         _ => None,
+    }
+}
+
+pub(crate) fn is_contents_field(instruction: &str) -> bool {
+    instruction
+        .split_whitespace()
+        .next()
+        .is_some_and(|name| name.eq_ignore_ascii_case("TOC"))
+}
+
+fn opens_contents(paragraph: Element<'_>) -> bool {
+    let mut opening = Opening::default();
+    opening.walk(paragraph)
+}
+
+#[derive(Default)]
+struct Opening {
+    depth: usize,
+    instruction: String,
+}
+
+impl Opening {
+    fn walk(&mut self, parent: Element<'_>) -> bool {
+        for element in parent.elements().filter(|element| element.ns() == Ns::W) {
+            let found = match element.name() {
+                "r" => self.run(element),
+                "sdt" => element
+                    .child(Ns::W, "sdtContent")
+                    .is_some_and(|content| self.walk(content)),
+                "ins" | "moveTo" | "smartTag" | "customXml" | "dir" | "bdo" => self.walk(element),
+                _ => false,
+            };
+            if found {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn run(&mut self, run: Element<'_>) -> bool {
+        for part in run.elements() {
+            match (part.name(), part.attribute(Ns::W, "fldCharType")) {
+                ("fldChar", Some("begin")) => self.depth += 1,
+                ("fldChar", Some("separate" | "end")) if self.depth == 1 => {
+                    if is_contents_field(&self.instruction) {
+                        return true;
+                    }
+                    self.instruction.clear();
+                    self.depth = 0;
+                }
+                ("fldChar", Some("end")) => self.depth = self.depth.saturating_sub(1),
+                ("instrText", _) if self.depth == 1 => self.instruction.push_str(&part.text()),
+                _ => {}
+            }
+        }
+        false
     }
 }
 

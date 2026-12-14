@@ -153,6 +153,29 @@ fn heading_styles_and_outline_levels_make_headings() {
 }
 
 #[test]
+fn a_table_of_contents_nests_its_entries_by_their_toc_level() {
+    let rtf = r#"{\rtf1{\stylesheet{\ql Normal;}{\s1 toc 1;}{\s2 toc 2;}}
+{\field{\*\fldinst TOC \\o "1-2"}{\fldrslt \pard\s1 One\par\pard\s2 Two\par}}\pard\s2 Styled like an entry\par}"#;
+    let entry = |depth: u8, text: &str| {
+        paragraph(
+            Role::ListItem {
+                depth,
+                marker: Marker::Bullet,
+            },
+            vec![plain(text)],
+        )
+    };
+    assert_eq!(
+        read_text(rtf).blocks,
+        vec![
+            entry(0, "One"),
+            entry(1, "Two"),
+            body(vec![plain("Styled like an entry")]),
+        ]
+    );
+}
+
+#[test]
 fn headings_past_level_six_read_as_level_six() {
     let rtf = r"{\rtf1{\stylesheet{\ql Normal;}{\s7 heading 7;}{\s10 heading 10;}}
 \pard\s7 Seven\par\pard\outlinelevel8 Nine\par\pard\outlinelevel9 Body\par\pard\s10 Ten\par}";

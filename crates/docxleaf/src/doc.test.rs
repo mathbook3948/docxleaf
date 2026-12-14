@@ -1848,6 +1848,43 @@ fn localized_field_names_read_by_their_field_type() {
 }
 
 #[test]
+fn a_table_of_contents_nests_its_entries_by_their_toc_level() {
+    let paragraphs = [
+        styled("\u{13} TM \\o \"1-3\" \u{14}One\r", 1, &[]),
+        styled("Two\r", 2, &[]),
+        styled("Three\r", 3, &[]),
+        styled("Four\u{15}\r", 1, &[]),
+        styled("Styled like an entry\r", 2, &[]),
+    ];
+    let style = |built_in: u16, name: &'static str| WordStyle {
+        built_in,
+        name,
+        base: 0,
+        sprms: &[],
+        character: &[],
+    };
+    let styles = [
+        style(0, "Normal"),
+        style(19, "toc 1"),
+        style(20, "toc 2"),
+        style(0x0FFE, "TOC 3"),
+    ];
+    let (mut word, mut table) = word_streams(&paragraphs, &styles, &[]);
+    let units = paragraphs
+        .iter()
+        .map(|paragraph| paragraph.text.encode_utf16().count())
+        .sum::<usize>();
+    let mut plc = 0u32.to_le_bytes().to_vec();
+    plc.extend_from_slice(&u32::try_from(units).unwrap().to_le_bytes());
+    plc.extend_from_slice(&[0x13, 0x0D]);
+    point_at(&mut word, &mut table, 32, &plc);
+    assert_eq!(
+        crate::to_markdown(&word_file(&word, &table)).unwrap(),
+        "- One\n  - Two\n    - Three\n- Four\n\nStyled like an entry\n"
+    );
+}
+
+#[test]
 fn reference_fields_written_without_their_name_keep_their_bookmark() {
     let paragraphs = [
         body(
