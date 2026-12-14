@@ -2,13 +2,17 @@
 
 All notable changes to `docxleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
-## Unreleased
+## 0.2.3
 
 ### Changed
 
 - A table of contents now reads as a nested list of its entries, one level per `TOC 1` to `TOC 9` style, in DOCX, `.doc`, and RTF files, instead of a flat run of paragraphs.
 - A table of contents entry no longer keeps its page number, and when only the page number linked to the heading, the entry's title now carries that link.
 - An index now reads as a nested list too, with subentries under their main entry, from the `Index 1` to `Index 9` styles in the result of an `INDEX` field.
+
+### Fixed
+
+- A DOCX file with many fields left open no longer takes time that grows with the square of its paragraphs.
 
 ## 0.2.2
 
