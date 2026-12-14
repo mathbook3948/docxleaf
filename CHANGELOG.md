@@ -12,7 +12,7 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ### Fixed
 
-- A DOCX file with many fields left open no longer takes time that grows with the square of its paragraphs.
+- A DOCX file with many fields left open no longer takes time that grows with the number of open fields times the paragraphs after them.
 
 ## 0.2.2
 
