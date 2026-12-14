@@ -126,7 +126,7 @@ pub(super) fn story(
             if at == cp {
                 let ranges = boxes.map(|boxes| boxes.take(*shape)).unwrap_or_default();
                 if builder.hidden == 0 && builder.look_at(*position).shown() {
-                    builder.floating_shape(*shape);
+                    builder.floating_shape(*shape, !ranges.is_empty());
                     for range in ranges {
                         let mut blocks = story(context, range, None, None).blocks;
                         builder.floating.append(&mut blocks);
@@ -634,23 +634,23 @@ impl Builder<'_, '_> {
         }
     }
 
-    fn floating_shape(&mut self, id: u32) {
-        self.drawn_shape(id);
+    fn floating_shape(&mut self, id: u32, has_story: bool) {
+        self.drawn_shape(id, has_story);
         let drawings = self.context.drawings;
         let members = drawings.members(id);
         if !members.is_empty() && self.context.shown.borrow_mut().first_group(id) {
             for member in members {
-                self.drawn_shape(*member);
+                self.drawn_shape(*member, false);
             }
         }
     }
 
-    fn drawn_shape(&mut self, id: u32) {
+    fn drawn_shape(&mut self, id: u32, has_story: bool) {
         let drawings = self.context.drawings;
         let Some(shape) = drawings.shape(id) else {
             return;
         };
-        if let Some(picture) = shape.picture {
+        if let Some(picture) = shape.picture.filter(|_| !(shape.ole && has_story)) {
             let alt = self.context.shown.borrow_mut().alt(&shape.alt);
             self.inline(Inline::Image {
                 alt,

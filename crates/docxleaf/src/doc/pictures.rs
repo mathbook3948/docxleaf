@@ -44,12 +44,14 @@ const BITMAP_FILE_HEADER: usize = 14;
 const MAX_NESTING: usize = 64;
 const DRAWING_LOCATION: usize = 1;
 const OBJECT: char = 'o';
+const OLE_SHAPE: u32 = 0x0010;
 
 #[derive(Clone, Default)]
 pub(super) struct Shape {
     pub(super) alt: String,
     pub(super) picture: Option<usize>,
     pub(super) text: String,
+    pub(super) ole: bool,
 }
 
 #[derive(Default)]
@@ -425,7 +427,12 @@ fn shape_of(bytes: &[u8], depth: usize) -> (Option<u32>, Shape) {
     }
     for (header, kind, _, body) in records(bytes) {
         match kind {
-            SHAPE_ID => id = id.or(u32_at(body, 0)),
+            SHAPE_ID => {
+                if id.is_none() {
+                    id = u32_at(body, 0);
+                    shape.ole = u32_at(body, 4).is_some_and(|flags| flags & OLE_SHAPE != 0);
+                }
+            }
             PROPERTIES | MORE_PROPERTIES | LAST_PROPERTIES => {
                 properties(body, usize::from(header >> 4), &mut shape);
             }

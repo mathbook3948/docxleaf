@@ -1210,6 +1210,39 @@ fn text_boxes_follow_the_paragraph_of_their_shape() {
 }
 
 #[test]
+fn an_ole_shape_with_a_story_shows_its_object_and_not_its_preview() {
+    let (mut word, mut table) = story_streams(&Stories {
+        main: "A\u{8}B\u{8}\r",
+        boxes: &["Object\r", "Caption\r"],
+        ..Stories::default()
+    });
+    let shapes = Shapes {
+        texts: 112,
+        anchors_at: 80,
+        boxes: &[(1025, "Object\r"), (1026, "Caption\r")],
+        anchors: &[(1, 1025), (3, 1026)],
+    };
+    place_shapes(&mut word, &mut table, &shapes);
+    let picture_shape = |id: u32, flags: u32| {
+        let mut body = described_shape(id, Some(1), "");
+        let fsp_flags = 8 + 8 + 4;
+        body[fsp_flags..fsp_flags + 4].copy_from_slice(&flags.to_le_bytes());
+        body
+    };
+    let store = record(0x0F | (1 << 4), 0xF001, &blip_entry(&png_blip()));
+    let mut drawings = record(0x0F, 0xF000, &store);
+    drawings.push(0);
+    let mut children = picture_shape(1025, 0x0A10);
+    children.extend(picture_shape(1026, 0x0A00));
+    drawings.extend(record(0x0F, 0xF002, &record(0x0F, 0xF003, &children)));
+    point_at(&mut word, &mut table, 100, &drawings);
+    assert_eq!(
+        crate::to_markdown(&word_file(&word, &table)).unwrap(),
+        "AB![]()\n\nObject\n\nCaption\n"
+    );
+}
+
+#[test]
 fn many_shape_anchors_stay_linear() {
     let work_for = |count: usize| -> usize {
         let main = "\u{8}".repeat(count) + "\r";
