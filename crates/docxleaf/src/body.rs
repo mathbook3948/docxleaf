@@ -2821,18 +2821,16 @@ fn reference_instruction(rest: &str) -> Option<String> {
 }
 
 fn entry_title(pieces: &mut Vec<Piece>) {
-    let start = pieces
-        .iter()
-        .rposition(|piece| matches!(piece, Piece::Break(_)))
-        .map_or(0, |at| at.saturating_add(1));
-    let mut inlines: Vec<Inline> = pieces
-        .drain(start..)
-        .filter_map(|piece| match piece {
-            Piece::Inline(inline) => Some(inline),
-            Piece::Break(_) => None,
-        })
-        .collect();
+    let mut inlines = Vec::new();
+    let mut breaks = Vec::new();
+    for piece in pieces.drain(..) {
+        match piece {
+            Piece::Inline(inline) => inlines.push(inline),
+            Piece::Break(kind) => breaks.push(Piece::Break(kind)),
+        }
+    }
     link_entry_title(&mut inlines);
+    pieces.extend(breaks);
     pieces.extend(inlines.into_iter().map(Piece::Inline));
 }
 
@@ -2840,18 +2838,25 @@ pub(crate) fn link_entry_title(inlines: &mut Vec<Inline>) {
     let Some(target) = drop_page_leader(inlines) else {
         return;
     };
-    if inlines.is_empty()
-        || inlines
-            .iter()
-            .any(|inline| matches!(inline, Inline::Link { .. }))
+    if inlines
+        .iter()
+        .any(|inline| matches!(inline, Inline::Link { .. }))
     {
         return;
     }
-    let title = mem::take(inlines);
-    inlines.push(Inline::Link {
-        target,
-        inlines: title,
-    });
+    let shown = inlines
+        .iter()
+        .rposition(|inline| !matches!(inline, Inline::Anchor(_)))
+        .map_or(0, |at| at.saturating_add(1));
+    let anchors = inlines.split_off(shown);
+    if !inlines.is_empty() {
+        let title = mem::take(inlines);
+        inlines.push(Inline::Link {
+            target,
+            inlines: title,
+        });
+    }
+    inlines.extend(anchors);
 }
 
 pub(crate) fn drop_page_leader(inlines: &mut Vec<Inline>) -> Option<String> {
@@ -2880,7 +2885,10 @@ pub(crate) fn drop_page_leader(inlines: &mut Vec<Inline>) -> Option<String> {
     if !is_page_number(tail.trim()) {
         return None;
     }
-    inlines.truncate(tab_at.saturating_add(1));
+    let anchors: Vec<Inline> = inlines
+        .drain(tab_at.saturating_add(1)..)
+        .filter(|inline| matches!(inline, Inline::Anchor(_)))
+        .collect();
     if let Some(Inline::Text { text, .. }) = inlines.last_mut()
         && let Some(cut) = text.rfind('\t')
     {
@@ -2888,6 +2896,7 @@ pub(crate) fn drop_page_leader(inlines: &mut Vec<Inline>) -> Option<String> {
         let kept = text.trim_end().len();
         text.truncate(kept);
     }
+    inlines.extend(anchors);
     target
 }
 
