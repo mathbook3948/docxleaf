@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::mem;
 
+use crate::body::is_contents_field;
 use crate::grid::CellShape;
 use crate::grid::Merge;
 use crate::grid::Nest;
@@ -16,6 +17,7 @@ use crate::model::Role;
 use crate::model::TextStyle;
 use crate::model::Vertical;
 use crate::pages;
+use crate::styles::contents_level_of_name;
 use crate::symbols;
 use crate::xml::is_document_char;
 
@@ -789,11 +791,23 @@ impl Reader {
                 marker: marker_of(&marker),
             };
         }
+        if let Some(level) = contents_level_of_name(&name).filter(|_| self.in_contents()) {
+            return Role::ListItem {
+                depth: level.saturating_sub(1),
+                marker: Marker::Bullet,
+            };
+        }
         match name.as_str() {
             "title" => Role::Title,
             "quote" | "intense quote" => Role::Quote,
             _ => Role::Body,
         }
+    }
+
+    fn in_contents(&self) -> bool {
+        self.fields
+            .iter()
+            .any(|field| field.result.is_some() && is_contents_field(&field.instruction))
     }
 
     fn reach(&mut self, level: usize) {

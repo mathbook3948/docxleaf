@@ -2116,6 +2116,33 @@ fn a_table_of_contents_entry_drops_its_page_number() {
 }
 
 #[test]
+fn a_table_of_contents_nests_its_entries_by_their_toc_level() {
+    let styles: String = (1..=3)
+        .map(|level| paragraph_style_rpr(&format!("TOC{level}"), &format!("toc {level}"), "", ""))
+        .collect();
+    let entry = |level: u8, before: &str, text: &str, after: &str| {
+        format!(
+            r#"<w:p><w:pPr><w:pStyle w:val="TOC{level}"/><w:ind w:left="567" w:hanging="567"/></w:pPr>{before}<w:r><w:t>{text}</w:t></w:r>{after}</w:p>"#
+        )
+    };
+    let begin = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \o "1-3" \h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>"#;
+    let end = r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#;
+    let body = [
+        entry(1, begin, "One", ""),
+        entry(2, "", "Two", ""),
+        entry(3, "", "Three", ""),
+        entry(1, "", "Four", end),
+        entry(2, "", "Styled like an entry", ""),
+    ]
+    .concat();
+
+    assert_eq!(
+        styled(&styles, &body),
+        "- One\n  - Two\n    - Three\n- Four\n\nStyled like an entry\n"
+    );
+}
+
+#[test]
 fn a_drop_cap_joins_the_paragraph_it_starts() {
     let frame = |kind: &str| {
         format!(r#"<w:pPr><w:framePr w:dropCap="{kind}" w:lines="3" w:wrap="around"/></w:pPr>"#)

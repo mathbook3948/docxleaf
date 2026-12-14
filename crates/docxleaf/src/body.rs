@@ -19,6 +19,7 @@ use crate::flat;
 use crate::html;
 use crate::lists::Lists;
 use crate::lists::OpenList;
+use crate::lists::contents_entry;
 use crate::lists::default_indent;
 use crate::math;
 use crate::model::Block;
@@ -1047,7 +1048,7 @@ impl<'e> Reader<'_, 'e> {
         let role = if drop_cap {
             Role::Body
         } else {
-            self.role(&properties)
+            self.role(paragraph, &properties)
         };
         if properties
             .child("pageBreakBefore")
@@ -1093,7 +1094,7 @@ impl<'e> Reader<'_, 'e> {
         }
     }
 
-    fn role(&mut self, properties: &Properties<'_>) -> Role {
+    fn role(&mut self, paragraph: Element<'_>, properties: &Properties<'_>) -> Role {
         self.chapter = None;
         let style = paragraph_style_id(properties)
             .map(|id| self.paragraph_facts(id))
@@ -1155,6 +1156,10 @@ impl<'e> Reader<'_, 'e> {
                     },
                 ))
             }
+            (None, None) => style
+                .contents
+                .filter(|_| self.in_contents(paragraph))
+                .map(contents_entry),
             _ => None,
         };
         let indent = properties
@@ -1163,6 +1168,13 @@ impl<'e> Reader<'_, 'e> {
             .or(style.indent)
             .unwrap_or(0);
         self.lists.role(heading, plain, numbered, indent)
+    }
+
+    fn in_contents(&self, paragraph: Element<'_>) -> bool {
+        self.fields
+            .iter()
+            .any(|field| field.in_result && is_contents_field(&field.instruction))
+            || opens_contents(paragraph)
     }
 
     fn inlines(&mut self, parent: Element<'e>, style: RunBase, content: &mut Content) {
@@ -2718,6 +2730,36 @@ fn format_switch(name: &str) -> Option<PageFormat> {
         "ALPHABETIC" | "Alphabetic" => Some(PageFormat::UpperLetter),
         _ => None,
     }
+}
+
+pub(crate) fn is_contents_field(instruction: &str) -> bool {
+    instruction
+        .split_whitespace()
+        .next()
+        .is_some_and(|name| name.eq_ignore_ascii_case("TOC"))
+}
+
+fn opens_contents(paragraph: Element<'_>) -> bool {
+    let mut depth = 0usize;
+    let mut instruction = String::new();
+    for run in paragraph.elements().filter(|run| run.is(Ns::W, "r")) {
+        for part in run.elements() {
+            match (part.name(), part.attribute(Ns::W, "fldCharType")) {
+                ("fldChar", Some("begin")) => depth += 1,
+                ("fldChar", Some("separate" | "end")) if depth == 1 => {
+                    if is_contents_field(&instruction) {
+                        return true;
+                    }
+                    instruction.clear();
+                    depth = 0;
+                }
+                ("fldChar", Some("end")) => depth = depth.saturating_sub(1),
+                ("instrText", _) if depth == 1 => instruction.push_str(&part.text()),
+                _ => {}
+            }
+        }
+    }
+    false
 }
 
 pub(crate) fn link_instruction(instruction: &str) -> Option<String> {
