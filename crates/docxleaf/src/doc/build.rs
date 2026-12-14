@@ -4,6 +4,7 @@ use std::mem;
 use crate::body::drop_page_leader;
 use crate::body::is_contents_field;
 use crate::body::is_form_choice;
+use crate::body::link_entry_title;
 use crate::body::link_instruction;
 use crate::body::page_field;
 use crate::grid::Nest;
@@ -100,6 +101,7 @@ pub(super) fn story(
         comments: 0,
         in_contents: false,
         open_contents: 0,
+        entry: false,
     };
     let references = references.map_or(&[][..], References::at);
     let mut next_reference = 0;
@@ -306,6 +308,7 @@ struct Builder<'c, 'd> {
     comments: usize,
     in_contents: bool,
     open_contents: usize,
+    entry: bool,
 }
 
 impl Builder<'_, '_> {
@@ -397,7 +400,7 @@ impl Builder<'_, '_> {
         }
         let mut inlines = self.inlines.split_off(link.start);
         if link.target.starts_with('#') {
-            drop_page_leader(&mut inlines);
+            let _ = drop_page_leader(&mut inlines);
         }
         for inline in &mut inlines {
             if let Inline::Text { style, .. } = inline {
@@ -611,6 +614,11 @@ impl Builder<'_, '_> {
         }
         let in_contents = mem::replace(&mut self.in_contents, self.open_contents > 0);
         let role = self.role(&facts, in_contents);
+        if self.entry
+            && let Some(last) = segments.last_mut()
+        {
+            link_entry_title(last);
+        }
         let page_break = facts
             .page_break
             .unwrap_or(self.context.styles.role(facts.style).page_break);
@@ -782,6 +790,9 @@ impl Builder<'_, '_> {
                 .filter(|_| in_contents && heading.is_none())?;
             Some(contents_entry(level))
         });
+        self.entry = numbered
+            .as_ref()
+            .is_some_and(|(_, list)| list.is_contents());
         let indent = own_indent.or(style_indent).unwrap_or(0);
         self.lists.role(heading, plain, numbered, indent)
     }

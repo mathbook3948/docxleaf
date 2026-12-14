@@ -1851,7 +1851,7 @@ fn localized_field_names_read_by_their_field_type() {
 fn a_table_of_contents_nests_its_entries_by_their_toc_level() {
     let paragraphs = [
         styled("\u{13} TM \\o \"1-3\" \u{14}One\r", 1, &[]),
-        styled("Two\r", 2, &[]),
+        styled("Two\t7\r", 2, &[]),
         styled("Three\r", 3, &[]),
         styled("Four\u{15}\r", 1, &[]),
         styled("Styled like an entry\r", 2, &[]),

@@ -188,6 +188,7 @@ fn read_as(package: &mut Package<'_>, mode: Mode) -> Result<Document, Error> {
         leading_breaks: Vec::new(),
         block_depth: 0,
         chapter: None,
+        entry: false,
         character_runs: HashMap::new(),
         plain_character_run: None,
         paragraph_runs: Default::default(),
@@ -847,6 +848,7 @@ struct Reader<'r, 'e> {
     leading_breaks: Vec<LeadingBreak<'e>>,
     block_depth: usize,
     chapter: Option<(u8, String)>,
+    entry: bool,
     character_runs: HashMap<String, CharacterRun>,
     plain_character_run: Option<CharacterRun>,
     paragraph_runs: [ParagraphRuns; 2],
@@ -1078,6 +1080,9 @@ impl<'e> Reader<'_, 'e> {
             } else {
                 self.lists.skip();
             }
+            if self.entry {
+                entry_title(&mut content.pieces);
+            }
             let chapter = self.chapter.take().filter(|_| self.ends_sections);
             split_at_page_breaks(role, chapter, content.pieces, blocks);
         }
@@ -1156,6 +1161,9 @@ impl<'e> Reader<'_, 'e> {
                 .map(contents_entry),
             _ => None,
         };
+        self.entry = numbered
+            .as_ref()
+            .is_some_and(|(_, list)| list.is_contents());
         let indent = properties
             .child("ind")
             .and_then(left_indent)
@@ -1555,7 +1563,7 @@ impl<'e> Reader<'_, 'e> {
             }
         }
         if target.starts_with('#') {
-            drop_page_leader(&mut inlines);
+            let _ = drop_page_leader(&mut inlines);
         }
         for inline in &mut inlines {
             if let Inline::Text { style, .. } = inline {
@@ -2812,27 +2820,65 @@ fn reference_instruction(rest: &str) -> Option<String> {
         .then(|| format!("#{bookmark}"))
 }
 
-pub(crate) fn drop_page_leader(inlines: &mut Vec<Inline>) {
-    let Some(tab_at) = inlines
+fn entry_title(pieces: &mut Vec<Piece>) {
+    let start = pieces
         .iter()
-        .rposition(|inline| matches!(inline, Inline::Text { text, .. } if text.contains('\t')))
-    else {
+        .rposition(|piece| matches!(piece, Piece::Break(_)))
+        .map_or(0, |at| at.saturating_add(1));
+    let mut inlines: Vec<Inline> = pieces
+        .drain(start..)
+        .filter_map(|piece| match piece {
+            Piece::Inline(inline) => Some(inline),
+            Piece::Break(_) => None,
+        })
+        .collect();
+    link_entry_title(&mut inlines);
+    pieces.extend(inlines.into_iter().map(Piece::Inline));
+}
+
+pub(crate) fn link_entry_title(inlines: &mut Vec<Inline>) {
+    let Some(target) = drop_page_leader(inlines) else {
         return;
     };
+    if inlines.is_empty()
+        || inlines
+            .iter()
+            .any(|inline| matches!(inline, Inline::Link { .. }))
+    {
+        return;
+    }
+    let title = mem::take(inlines);
+    inlines.push(Inline::Link {
+        target,
+        inlines: title,
+    });
+}
+
+pub(crate) fn drop_page_leader(inlines: &mut Vec<Inline>) -> Option<String> {
+    let tab_at = inlines
+        .iter()
+        .rposition(|inline| matches!(inline, Inline::Text { text, .. } if text.contains('\t')))?;
     let mut tail = String::new();
+    let mut target = None;
     if let Some(Inline::Text { text, .. }) = inlines.get(tab_at) {
         tail.push_str(text.rsplit('\t').next().unwrap_or_default());
     }
     for inline in inlines.get(tab_at.saturating_add(1)..).unwrap_or_default() {
         match inline {
             Inline::Text { text, .. } => tail.push_str(text),
-            Inline::Link { inlines, .. } => plain_text_of(inlines, &mut tail),
+            Inline::Link {
+                inlines,
+                target: link,
+            } => {
+                plain_text_of(inlines, &mut tail);
+                target = Some(link.clone());
+            }
             Inline::Anchor(_) => {}
-            _ => return,
+            _ => return None,
         }
     }
     if !is_page_number(tail.trim()) {
-        return;
+        return None;
     }
     inlines.truncate(tab_at.saturating_add(1));
     if let Some(Inline::Text { text, .. }) = inlines.last_mut()
@@ -2842,6 +2888,7 @@ pub(crate) fn drop_page_leader(inlines: &mut Vec<Inline>) {
         let kept = text.trim_end().len();
         text.truncate(kept);
     }
+    target
 }
 
 fn plain_text_of(inlines: &[Inline], out: &mut String) {

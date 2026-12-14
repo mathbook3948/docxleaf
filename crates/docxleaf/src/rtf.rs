@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::mem;
 
 use crate::body::is_contents_field;
+use crate::body::link_entry_title;
 use crate::grid::CellShape;
 use crate::grid::Merge;
 use crate::grid::Nest;
@@ -747,14 +748,17 @@ impl Reader {
     }
 
     fn end_paragraph(&mut self, level: Option<usize>) {
-        let role = self.role();
+        let (role, entry) = self.role();
         let level = level.unwrap_or_else(|| self.group.layout.table_level());
         let Some(flow) = self.flows.last_mut() else {
             return;
         };
         flow.flush_text();
         flow.marker.clear();
-        let inlines = merged(mem::take(&mut flow.inlines));
+        let mut inlines = merged(mem::take(&mut flow.inlines));
+        if entry {
+            link_entry_title(&mut inlines);
+        }
         self.paragraphs += 1;
         if inlines.is_empty() {
             self.reach(level);
@@ -763,7 +767,7 @@ impl Reader {
         self.place(Block::Paragraph(Paragraph { role, inlines }), level);
     }
 
-    fn role(&self) -> Role {
+    fn role(&self) -> (Role, bool) {
         let layout = self.group.layout;
         let marker = self
             .flows
@@ -784,28 +788,38 @@ impl Reader {
             .or_else(|| outline.map(|level| level + 1))
             .map(|level| level.min(MAX_HEADING));
         if let Some(level) = heading {
-            return Role::Heading {
-                level,
-                label: (!marker.is_empty()).then_some(marker),
-            };
+            return (
+                Role::Heading {
+                    level,
+                    label: (!marker.is_empty()).then_some(marker),
+                },
+                false,
+            );
         }
         if layout.list || !marker.is_empty() {
-            return Role::ListItem {
-                depth: layout.level,
-                marker: marker_of(&marker),
-            };
+            return (
+                Role::ListItem {
+                    depth: layout.level,
+                    marker: marker_of(&marker),
+                },
+                false,
+            );
         }
         if let Some(level) = contents_level_of_name(&name).filter(|_| self.in_contents()) {
-            return Role::ListItem {
-                depth: level.saturating_sub(1),
-                marker: Marker::Bullet,
-            };
+            return (
+                Role::ListItem {
+                    depth: level.saturating_sub(1),
+                    marker: Marker::Bullet,
+                },
+                true,
+            );
         }
-        match name.as_str() {
+        let role = match name.as_str() {
             "title" => Role::Title,
             "quote" | "intense quote" => Role::Quote,
             _ => Role::Body,
-        }
+        };
+        (role, false)
     }
 
     fn in_contents(&self) -> bool {
