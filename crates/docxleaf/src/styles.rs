@@ -4,6 +4,7 @@ use crate::model::Role;
 use crate::model::TextStyle;
 use crate::model::Vertical;
 use crate::numbering::left_indent;
+use crate::symbols::symbol_font_name;
 use crate::xml::Element;
 use crate::xml::Ns;
 use crate::xml::Properties;
@@ -39,6 +40,7 @@ pub(crate) struct RunBase {
     look: bool,
     defaults: Toggles,
     paragraph: Toggles,
+    pub(crate) symbol_font: Option<&'static str>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -49,6 +51,7 @@ pub(crate) struct CharacterRun {
     underline: Option<bool>,
     vertical: Option<Vertical>,
     code: Option<bool>,
+    pub(crate) symbol_font: Option<Option<&'static str>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -91,7 +94,7 @@ struct RunDef {
     small_caps: Option<bool>,
     vanish: Option<bool>,
     vertical: Option<Vertical>,
-    font: Option<String>,
+    font: Option<Option<String>>,
 }
 
 pub(crate) fn toggle_is_on(element: Element<'_>) -> bool {
@@ -111,7 +114,7 @@ impl RunDef {
             small_caps: run.child("smallCaps").map(toggle_is_on),
             vanish: run.child("vanish").map(toggle_is_on),
             vertical: run.child("vertAlign").and_then(vertical_of),
-            font: font_of(run),
+            font: own_font(run),
         }
     }
 
@@ -363,6 +366,15 @@ pub(crate) fn vertical_of(element: Element<'_>) -> Option<Vertical> {
     }
 }
 
+pub(crate) fn own_font(properties: &Properties<'_>) -> Option<Option<String>> {
+    let sets = properties.all("rFonts").any(|fonts| {
+        ["ascii", "asciiTheme", "hAnsi", "hAnsiTheme"]
+            .into_iter()
+            .any(|name| fonts.attribute(Ns::W, name).is_some())
+    });
+    sets.then(|| font_of(properties))
+}
+
 pub(crate) fn font_of(properties: &Properties<'_>) -> Option<String> {
     let mut ascii_theme = None;
     let mut ascii = None;
@@ -521,7 +533,7 @@ impl Styles {
             .default_paragraph
             .as_deref()
             .and_then(|id| styles.font_of_chain(id));
-        styles.base_font = normal_font.or_else(|| styles.defaults.font.clone());
+        styles.base_font = normal_font.or_else(|| styles.defaults.font.clone().flatten());
         styles
     }
 
@@ -570,6 +582,7 @@ impl Styles {
         self.chain(style_id)
             .into_iter()
             .find_map(|def| def.run.font.clone())
+            .flatten()
     }
 
     pub(crate) fn is_code_font(&self, font: &str) -> bool {
@@ -583,7 +596,8 @@ impl Styles {
     fn has_code_font(&self, chain: &[&StyleDef]) -> bool {
         chain
             .iter()
-            .find_map(|def| def.run.font.as_deref())
+            .find_map(|def| def.run.font.as_ref())
+            .and_then(Option::as_deref)
             .is_some_and(|font| self.is_code_font(font))
     }
 
@@ -654,7 +668,10 @@ impl Styles {
         let code_named = chain
             .iter()
             .any(|def| def.name.as_deref().is_some_and(is_code_run_name));
-        let code_font = cascade.font.as_deref().map(|font| self.is_code_font(font));
+        let code_font = cascade
+            .font
+            .as_ref()
+            .map(|font| font.as_deref().is_some_and(|font| self.is_code_font(font)));
         CharacterRun {
             link,
             toggles: cascade.toggles(),
@@ -662,6 +679,10 @@ impl Styles {
             underline: if link { Some(false) } else { cascade.underline },
             vertical: cascade.vertical,
             code: if code_named { Some(true) } else { code_font },
+            symbol_font: cascade
+                .font
+                .as_ref()
+                .map(|font| font.as_deref().and_then(symbol_font_name)),
         }
     }
 
@@ -710,6 +731,12 @@ impl Styles {
             },
             defaults,
             paragraph: own,
+            symbol_font: paragraph
+                .font
+                .as_ref()
+                .or(self.defaults.font.as_ref())
+                .and_then(Option::as_deref)
+                .and_then(symbol_font_name),
         }
     }
 

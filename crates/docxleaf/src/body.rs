@@ -59,6 +59,7 @@ use crate::styles::Toggles;
 use crate::styles::conveys_look;
 use crate::styles::font_of;
 use crate::styles::highlight_of;
+use crate::styles::own_font;
 use crate::styles::toggle_is_on;
 use crate::styles::underline_of;
 use crate::styles::vertical_of;
@@ -1238,9 +1239,12 @@ impl<'e> Reader<'_, 'e> {
             }
             return;
         }
-        let symbol_font = symbol_font_of(&properties);
+        let symbol_font = match own_font(&properties) {
+            Some(font) => font.as_deref().and_then(symbols::symbol_font_name),
+            None => character.symbol_font.unwrap_or(inherited.symbol_font),
+        };
         for element in run.elements() {
-            self.run_part(element, style, symbol_font.as_deref(), content);
+            self.run_part(element, style, symbol_font, content);
         }
     }
 
