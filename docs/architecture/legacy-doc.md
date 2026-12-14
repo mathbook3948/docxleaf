@@ -17,11 +17,12 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - Word 6 text is 8-bit and is read in the code page of its run's font, taken from the run, then its character style, then its paragraph style.
 - A font's character set picks the code page, such as Windows-1251 for Cyrillic, and the default set falls back to the document language, or to Mac Roman for a file saved on a Macintosh.
 - A Word 6 symbol font's characters go through the same symbol tables as Word 97's symbol characters.
+- A Word 6 run's font becomes the ASCII font of the upgraded run, so monospace fonts mark code as in Word 97, and symbol text, already decoded while upgrading, reads the same again: the only ASCII characters a symbol table gives back are those it maps to themselves, and other characters take the ASCII font only when they are private use characters the upgrade could not map.
 - Word 6 headers and footers keep only the stories that exist, flagged in each section's properties, so the rewrite spreads them over the six Word 97 slots of each section by those flags, with empty slots for the rest.
 - Word 6 text boxes keep their stories but anchor to drawn objects the reader does not parse, so they read after the body as other text boxes without an anchor do.
 - A Word 6 file flagged as holding 16-bit text, as East Asian versions saved, keeps its text as UTF-16.
 - A Word 6 metafile picture, stored in the `WordDocument` stream at the location its run names, is rewritten into a Word 97 picture in the rebuilt `Data` stream, and each location is copied once, with all copies together bounded by the size of the stream.
-- Word 6 property codes are one byte, and the ones the reader uses are translated to their Word 97 codes: style, page break before, indent, table and row marks, the table definition with its merges, character style, bold, italic, strike, caps, small caps, hidden, underline, superscript and subscript, deleted, special and object characters, symbol characters, and section break kind and title page, and the others are dropped.
+- Word 6 property codes are one byte, and the ones the reader uses are translated to their Word 97 codes: style, page break before, indent, table and row marks, the table definition with its merges, character style, bold, italic, strike, caps, small caps, hidden, underline, superscript and subscript, deleted, special and object characters, symbol characters, the font, and section break kind and title page, and the others are dropped.
 - A file that cannot be read whole, such as one whose piece table runs outside its streams, fails with `CompoundFile` as damaged rather than showing part of its text.
 - Each stream is bounded by `max_part_bytes`, and the streams read together by `max_total_bytes`, failing with `LimitExceeded` past either.
 - The main text comes from the piece table, with compressed pieces read in Windows-1252 and the rest in UTF-16 with surrogate pairs joined.
@@ -125,7 +126,6 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - Placing Word 6 and Word 95 text boxes at their drawn object anchors, and Word 6 comments and numbered paragraphs (autonumbered `ANLD` lists).
 - Word 6 East Asian double-byte text stored as 8-bit text.
 - Word 6 and Word 95 pictures that are not metafiles, such as bitmaps.
-- Word 6 and Word 95 run fonts for code and symbol text, since their text is decoded through its font while the file is upgraded and the font property is then dropped.
 - Splitting main and header drawings by the location byte (`dgglbl`) of each drawing rather than by its shape table.
 
 [MS-DOC]: https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-doc/ccd7b486-7881-484c-a137-51170af7cc22

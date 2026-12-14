@@ -115,6 +115,20 @@ fn word_6_symbol_fonts_and_symbol_characters_read_as_unicode() {
 }
 
 #[test]
+fn word_6_run_fonts_mark_code_and_keep_symbol_text_read_once() {
+    let styles = styles();
+    let paragraphs = [Word6Paragraph {
+        text: b"a m (1)=2 code\r",
+        style: 0,
+        sprms: &[],
+        runs: &[(2, &[93, 1, 0]), (9, &[]), (10, &[93, 2, 0]), (14, &[])],
+    }];
+    let fonts = [("Arial", 0), ("Symbol", 2), ("Courier New", 0)];
+    let text = markdown(&file(&paragraphs, &styles, &fonts));
+    assert_eq!(text, "a μ (1)=2 `code`\n");
+}
+
+#[test]
 fn word_6_documents_follow_their_language_or_macintosh_origin() {
     let styles = styles();
     let paragraphs = [paragraph(b"\xC0\xE1\r")];
