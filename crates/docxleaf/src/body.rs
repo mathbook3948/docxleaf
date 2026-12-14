@@ -59,6 +59,7 @@ use crate::styles::Toggles;
 use crate::styles::conveys_look;
 use crate::styles::font_of;
 use crate::styles::highlight_of;
+use crate::styles::own_font;
 use crate::styles::toggle_is_on;
 use crate::styles::underline_of;
 use crate::styles::vertical_of;
@@ -2185,15 +2186,6 @@ fn text_element(element: Element<'_>) -> String {
 
 fn symbol_font_of(properties: &Properties<'_>) -> Option<String> {
     font_of(properties).filter(|font| symbols::is_symbol_font(font))
-}
-
-fn own_font(properties: &Properties<'_>) -> Option<Option<String>> {
-    let sets = properties.all("rFonts").any(|fonts| {
-        ["ascii", "asciiTheme", "hAnsi", "hAnsiTheme"]
-            .into_iter()
-            .any(|name| fonts.attribute(Ns::W, name).is_some())
-    });
-    sets.then(|| font_of(properties))
 }
 
 fn character_text(element: Element<'_>, symbol_font: Option<&str>) -> Option<String> {
