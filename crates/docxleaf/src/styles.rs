@@ -60,7 +60,7 @@ pub(crate) struct ParagraphFacts {
     pub(crate) numbering: Option<NumberingRef>,
     pub(crate) quote: bool,
     pub(crate) code: bool,
-    pub(crate) contents: Option<u8>,
+    pub(crate) listing: Option<u8>,
     pub(crate) indent: Option<i64>,
 }
 
@@ -472,9 +472,12 @@ pub(crate) fn is_code_run_name(name: &str) -> bool {
     is_named(name, &CODE_RUN_NAMES)
 }
 
-pub(crate) fn contents_level_of_name(name: &str) -> Option<u8> {
+pub(crate) fn listing_level_of_name(name: &str) -> Option<u8> {
     let lowered = name.trim().to_ascii_lowercase();
-    let level: u8 = lowered.strip_prefix("toc")?.trim_start().parse().ok()?;
+    let number = ["toc", "index"]
+        .iter()
+        .find_map(|kind| lowered.strip_prefix(kind))?;
+    let level: u8 = number.trim_start().parse().ok()?;
     (1..=9).contains(&level).then_some(level)
 }
 
@@ -653,9 +656,9 @@ impl Styles {
             numbering,
             quote: named(is_quote_name),
             code: named(is_code_paragraph_name) || self.has_code_font(&chain),
-            contents: chain
+            listing: chain
                 .iter()
-                .find_map(|def| def.name.as_deref().and_then(contents_level_of_name)),
+                .find_map(|def| def.name.as_deref().and_then(listing_level_of_name)),
             indent: chain.iter().find_map(|def| def.indent),
         }
     }

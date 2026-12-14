@@ -3,7 +3,7 @@ use crate::model::Role;
 
 pub(crate) const MAX_LIST_DEPTH: usize = 9;
 const DEFAULT_LEVEL_INDENT: i64 = 720;
-const CONTENTS_LIST: &str = "contents";
+const LISTING_LIST: &str = "listing";
 
 #[derive(Default)]
 pub(crate) struct Lists {
@@ -105,8 +105,8 @@ pub(crate) struct OpenList {
 }
 
 impl OpenList {
-    pub(crate) fn is_contents(&self) -> bool {
-        self.list == CONTENTS_LIST
+    pub(crate) fn is_listing(&self) -> bool {
+        self.list == LISTING_LIST
     }
 
     fn is_deeper_than(&self, item: &Self) -> bool {
@@ -119,13 +119,13 @@ impl OpenList {
     }
 }
 
-pub(crate) fn contents_entry(level: u8) -> (Marker, OpenList) {
+pub(crate) fn listing_entry(level: u8) -> (Marker, OpenList) {
     let level = level.saturating_sub(1);
     (
         Marker::Bullet,
         OpenList {
             indent: default_indent(level),
-            list: CONTENTS_LIST.to_string(),
+            list: LISTING_LIST.to_string(),
             level,
         },
     )

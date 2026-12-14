@@ -19,8 +19,8 @@ use crate::flat;
 use crate::html;
 use crate::lists::Lists;
 use crate::lists::OpenList;
-use crate::lists::contents_entry;
 use crate::lists::default_indent;
+use crate::lists::listing_entry;
 use crate::math;
 use crate::model::Block;
 use crate::model::Cell;
@@ -1156,14 +1156,12 @@ impl<'e> Reader<'_, 'e> {
                 ))
             }
             (None, None) => style
-                .contents
-                .filter(|_| self.in_contents(paragraph))
-                .map(contents_entry),
+                .listing
+                .filter(|_| self.in_listing(paragraph))
+                .map(listing_entry),
             _ => None,
         };
-        self.entry = numbered
-            .as_ref()
-            .is_some_and(|(_, list)| list.is_contents());
+        self.entry = numbered.as_ref().is_some_and(|(_, list)| list.is_listing());
         let indent = properties
             .child("ind")
             .and_then(left_indent)
@@ -1172,8 +1170,8 @@ impl<'e> Reader<'_, 'e> {
         self.lists.role(heading, plain, numbered, indent)
     }
 
-    fn in_contents(&self, paragraph: Element<'_>) -> bool {
-        self.fields.in_contents() || opens_contents(paragraph)
+    fn in_listing(&self, paragraph: Element<'_>) -> bool {
+        self.fields.in_listing() || opens_listing(paragraph)
     }
 
     fn inlines(&mut self, parent: Element<'e>, style: RunBase, content: &mut Content) {
@@ -2720,14 +2718,14 @@ fn format_switch(name: &str) -> Option<PageFormat> {
     }
 }
 
-pub(crate) fn is_contents_field(instruction: &str) -> bool {
+pub(crate) fn is_listing_field(instruction: &str) -> bool {
     instruction
         .split_whitespace()
         .next()
-        .is_some_and(|name| name.eq_ignore_ascii_case("TOC"))
+        .is_some_and(|name| name.eq_ignore_ascii_case("TOC") || name.eq_ignore_ascii_case("INDEX"))
 }
 
-fn opens_contents(paragraph: Element<'_>) -> bool {
+fn opens_listing(paragraph: Element<'_>) -> bool {
     let mut opening = Opening::default();
     opening.walk(paragraph)
 }
@@ -2761,7 +2759,7 @@ impl Opening {
             match (part.name(), part.attribute(Ns::W, "fldCharType")) {
                 ("fldChar", Some("begin")) => self.depth += 1,
                 ("fldChar", Some("separate" | "end")) if self.depth == 1 => {
-                    if is_contents_field(&self.instruction) {
+                    if is_listing_field(&self.instruction) {
                         return true;
                     }
                     self.instruction.clear();
