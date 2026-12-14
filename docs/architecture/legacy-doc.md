@@ -58,6 +58,8 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - The toggles of a style chain compose into one change per style, worked out once, so applying a character style costs the same however long its chain is.
 - A symbol character names its font and character code in its run, and reads through the same `Symbol` and `Wingdings` tables as a DOCX `w:sym`, or as the code itself outside the private use area, so the placeholder Word stores in the text never shows.
 - A symbol character comes only from a run's own properties, never from a paragraph or character style.
+- Text in a run whose font is a symbol font, from the run or its styles, reads through the same tables as DOCX text in that font, and private use characters in any other font are dropped as in DOCX.
+- An ASCII character takes the run's ASCII font, and any other character takes its other font, except that a private use character takes the ASCII font when that one is a symbol font, so a run that sets only its other font to `Symbol` over a style's `Times New Roman` still reads its private use characters as symbols.
 - Bold, italic, single and double strike, underline, highlight, superscript, subscript, all caps, and small caps map to the same text style as in DOCX, and all caps is shown as upper case.
 - Hidden text and text marked deleted by a tracked change are left out, so a document reads with its changes accepted.
 - A heading or title drops the bold, italic, strike, underline, and highlight of its paragraph style, as it does in a DOCX file, while character styles and direct formatting still show.

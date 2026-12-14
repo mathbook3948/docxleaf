@@ -1,5 +1,6 @@
 use crate::model::TextStyle;
 use crate::model::Vertical;
+use crate::symbols;
 
 use super::properties::Sprms;
 use super::properties::pages;
@@ -23,6 +24,8 @@ const PICTURE: u16 = 0x6A03;
 const SYMBOL: u16 = 0x6A09;
 const SPECIAL: u16 = 0x0855;
 const OBJECT: u16 = 0x080A;
+const FONT_ASCII: u16 = 0x4A4F;
+const FONT_OTHER: u16 = 0x4A51;
 const SAME_AS_STYLE: u8 = 0x80;
 const OPPOSITE_OF_STYLE: u8 = 0x81;
 
@@ -42,6 +45,8 @@ pub(super) struct Look {
     special: bool,
     object: bool,
     symbol: Option<(u16, u16)>,
+    font_ascii: Option<u16>,
+    font_other: Option<u16>,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -100,6 +105,8 @@ pub(super) struct Change {
     special: Option<bool>,
     object: Option<bool>,
     symbol: Option<(u16, u16)>,
+    font_ascii: Option<u16>,
+    font_other: Option<u16>,
 }
 
 pub(super) fn is_character_fact(code: u16) -> bool {
@@ -118,6 +125,8 @@ pub(super) fn is_character_fact(code: u16) -> bool {
             | SPECIAL
             | OBJECT
             | SYMBOL
+            | FONT_ASCII
+            | FONT_OTHER
             | POSITION
             | STYLE
     )
@@ -148,6 +157,8 @@ impl Change {
                 SYMBOL => {
                     change.symbol = u16_at(operand, 0).zip(u16_at(operand, 2)).or(change.symbol);
                 }
+                FONT_ASCII => change.font_ascii = u16_at(operand, 0).or(change.font_ascii),
+                FONT_OTHER => change.font_other = u16_at(operand, 0).or(change.font_other),
                 POSITION => {
                     change.vertical = Some(match value {
                         1 => Vertical::Superscript,
@@ -188,6 +199,8 @@ impl Change {
             special: later.special.or(self.special),
             object: later.object.or(self.object),
             symbol: later.symbol.or(self.symbol),
+            font_ascii: later.font_ascii.or(self.font_ascii),
+            font_other: later.font_other.or(self.font_other),
         }
     }
 
@@ -207,6 +220,8 @@ impl Change {
             special: self.special.unwrap_or(look.special),
             object: self.object.unwrap_or(look.object),
             symbol: self.symbol.or(look.symbol),
+            font_ascii: self.font_ascii.or(look.font_ascii),
+            font_other: self.font_other.or(look.font_other),
         }
     }
 }
@@ -226,6 +241,16 @@ impl Look {
 
     pub(super) fn symbol(&self) -> Option<(u16, u16)> {
         self.symbol
+    }
+
+    pub(super) fn fonts_for(&self, character: char) -> [Option<u16>; 2] {
+        if character.is_ascii() {
+            [self.font_ascii.or(self.font_other), None]
+        } else if symbols::is_private_use(character) {
+            [self.font_other, self.font_ascii]
+        } else {
+            [self.font_other, None]
+        }
     }
 
     pub(super) fn caps(&self) -> bool {

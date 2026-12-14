@@ -463,7 +463,10 @@ impl Builder<'_, '_> {
                 Some(symbol) => symbol,
                 None => return,
             },
-            None => character,
+            None => match self.in_font(look.fonts_for(character), character) {
+                Some(character) => character,
+                None => return,
+            },
         };
         let character = match character {
             '\u{1e}' => '-',
@@ -531,6 +534,21 @@ impl Builder<'_, '_> {
         char::from_u32(code).filter(|character| {
             is_document_char(*character) && !('\u{E000}'..='\u{F8FF}').contains(character)
         })
+    }
+
+    fn in_font(&self, fonts: [Option<u16>; 2], character: char) -> Option<char> {
+        if character.is_control() {
+            return Some(character);
+        }
+        let symbol = fonts
+            .into_iter()
+            .flatten()
+            .filter_map(|font| self.context.fonts.get(usize::from(font)))
+            .find(|font| symbols::is_symbol_font(font));
+        match symbol {
+            Some(font) => symbols::convert_char(font, character),
+            None => Some(character).filter(|character| !symbols::is_private_use(*character)),
+        }
     }
 
     fn heading(&self, facts: &Facts) -> Option<u8> {
