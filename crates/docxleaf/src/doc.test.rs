@@ -1875,6 +1875,59 @@ fn text_in_a_symbol_font_reads_as_its_characters() {
     );
 }
 
+fn with_fonts(paragraphs: &[WordParagraph<'_>], sheet: &[WordStyle<'_>], names: &[&str]) -> String {
+    let (mut word, mut table) = word_streams(paragraphs, sheet, &[]);
+    let mut fonts = vec![u8::try_from(names.len()).unwrap(), 0, 0, 0];
+    for name in names {
+        let mut entry = vec![0u8; 39];
+        entry.extend(name.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
+        fonts.push(u8::try_from(entry.len()).unwrap());
+        fonts.extend(entry);
+    }
+    point_at(&mut word, &mut table, 30, &fonts);
+    crate::to_markdown(&word_file(&word, &table)).unwrap()
+}
+
+#[test]
+fn code_and_quote_styles_and_monospace_fonts_read_as_in_docx() {
+    let named = |name: &'static str, character: &'static [u8]| WordStyle {
+        built_in: 0x0FFE,
+        name,
+        base: 0,
+        sprms: &[],
+        character,
+    };
+    let mut sheet = styles();
+    sheet.extend([
+        named("HTML Preformatted", &[]),
+        named("Quote", &[]),
+        named("HTML Code", &[]),
+        named("Typed", &[0x4F, 0x4A, 1, 0]),
+    ]);
+    let courier: &[u8] = &[0x4F, 0x4A, 1, 0];
+    let code_style: &[u8] = &[0x30, 0x4A, 6, 0];
+    let runs: [(usize, &[u8]); 4] = [(4, courier), (8, &[]), (13, code_style), (19, &[])];
+    let paragraphs = [
+        styled("let x = 1;\r", 4, &[]),
+        styled("Said.\r", 5, &[]),
+        formatted("Run code and styled\r", 0, &runs),
+        styled("Typed\r", 7, &[]),
+    ];
+    assert_eq!(
+        with_fonts(&paragraphs, &sheet, &["Times New Roman", "Courier New"]),
+        "```\nlet x = 1;\n```\n\n> Said.\n\nRun `code` and `styled`\n\n```\nTyped\n```\n"
+    );
+    sheet[0].character = courier;
+    assert_eq!(
+        with_fonts(
+            &paragraphs[2..],
+            &sheet,
+            &["Times New Roman", "Courier New"]
+        ),
+        "Run code and `styled`\n\nTyped\n"
+    );
+}
+
 #[test]
 fn a_hidden_page_field_shows_no_number() {
     let text = "Page \u{13} PAGE \u{14}9\u{15}\r";

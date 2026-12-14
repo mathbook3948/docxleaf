@@ -47,6 +47,7 @@ pub(super) struct Look {
     symbol: Option<(u16, u16)>,
     font_ascii: Option<u16>,
     font_other: Option<u16>,
+    code: bool,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -107,6 +108,7 @@ pub(super) struct Change {
     symbol: Option<(u16, u16)>,
     font_ascii: Option<u16>,
     font_other: Option<u16>,
+    pub(super) code: Option<bool>,
 }
 
 pub(super) fn is_character_fact(code: u16) -> bool {
@@ -183,6 +185,10 @@ impl Change {
         }
     }
 
+    pub(super) fn font(&self) -> Option<u16> {
+        self.font_ascii.or(self.font_other)
+    }
+
     pub(super) fn then(self, later: Self) -> Self {
         Self {
             bold: self.bold.then(later.bold),
@@ -201,6 +207,7 @@ impl Change {
             symbol: later.symbol.or(self.symbol),
             font_ascii: later.font_ascii.or(self.font_ascii),
             font_other: later.font_other.or(self.font_other),
+            code: later.code.or(self.code),
         }
     }
 
@@ -222,6 +229,7 @@ impl Change {
             symbol: self.symbol.or(look.symbol),
             font_ascii: self.font_ascii.or(look.font_ascii),
             font_other: self.font_other.or(look.font_other),
+            code: look.code,
         }
     }
 }
@@ -267,7 +275,7 @@ impl Look {
             vertical: self.vertical,
             caps: false,
             small_caps: self.small_caps && !self.caps,
-            code: false,
+            code: self.code,
         }
     }
 }
@@ -331,6 +339,7 @@ impl<'w> Characters<'w> {
         modifier: &[u8],
         paragraph: Look,
         styles: &impl Fn(u16) -> Change,
+        is_code_font: &impl Fn(u16) -> bool,
         drops_style_emphasis: bool,
     ) -> Look {
         let sprms = index
@@ -342,9 +351,13 @@ impl<'w> Characters<'w> {
             .filter_map(|(_, operand)| u16_at(operand, 0))
             .last();
         let direct = Change::read(sprms).then(Change::read(modifier));
-        let change = character.map(styles).unwrap_or_default().then(direct);
+        let style = character.map(styles).unwrap_or_default();
+        let change = style.then(direct);
         let look = Look {
             symbol: direct.symbol,
+            code: direct
+                .font()
+                .map_or(style.code.unwrap_or(false), is_code_font),
             ..change.over(paragraph)
         };
         if drops_style_emphasis {

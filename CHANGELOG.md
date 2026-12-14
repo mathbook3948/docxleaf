@@ -10,6 +10,7 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ### Fixed
 
+- Code and quotes in `.doc` files now read as they do in DOCX files: paragraphs in a code style such as `HTML Preformatted` or in a monospace font become code blocks, runs in a code character style or a monospace font become inline code, and paragraphs in a quote style become block quotes.
 - Greek letters and signs typed in the Symbol or Wingdings font in `.doc` files, such as `θ` in a sentence, now show as their characters. They used to show as invisible private use characters, which also left stray `**` around italic ones.
 - MathType and Equation Editor equations that broke in KaTeX or MathJax now render: a math sign such as `∫` in a text-style run, two subscripts or superscripts in a row, a prime after a superscript, and contour double and triple integrals and the arc accent, which MathJax did not know.
 

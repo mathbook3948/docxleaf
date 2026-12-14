@@ -133,7 +133,8 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, embed: bool) -> Result<Documen
     let paragraphs = properties::Paragraphs::read(&word, &table, &data, fib.pair(PARAGRAPH_BINS));
     let characters = characters::Characters::read(&word, &table, fib.pair(CHARACTER_BINS));
     let modifiers = modifiers::Modifiers::read(slice(&table, fib.pair(CLX)).unwrap_or_default());
-    let styles = properties::Styles::read(&table, fib.pair(STYLE_SHEET));
+    let fonts = fonts(&table, fib.pair(FONTS));
+    let styles = properties::Styles::read(&table, fib.pair(STYLE_SHEET), &fonts);
     let sections = sections::Sections::read(&word, &table, fib.pair(SECTIONS));
     let numbering = lists::numbering(&table, fib.pair(LISTS), fib.pair(LIST_INSTANCES));
     let references = references::References::read(
@@ -167,7 +168,7 @@ pub(crate) fn read(bytes: &[u8], limits: &Limits, embed: bool) -> Result<Documen
         shown: &shown,
         objects: &objects,
         fields: &field_kinds,
-        fonts: &fonts(&table, fib.pair(FONTS)),
+        fonts: &fonts,
         bookmarks: &bookmarks,
         paragraphs: &paragraphs,
         characters: &characters,
