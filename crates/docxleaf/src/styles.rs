@@ -480,6 +480,12 @@ pub(crate) struct Listing {
 
 pub(crate) fn listing_of_name(name: &str) -> Option<Listing> {
     let lowered = name.trim().to_ascii_lowercase();
+    if lowered == "table of figures" {
+        return Some(Listing {
+            level: 1,
+            contents: true,
+        });
+    }
     let (number, contents) = [("toc", true), ("index", false)]
         .iter()
         .find_map(|(kind, contents)| Some((lowered.strip_prefix(kind)?, *contents)))?;
