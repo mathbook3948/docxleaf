@@ -489,12 +489,14 @@ impl Builder<'_, '_> {
         let run = self.context.characters.index_at(position);
         let modifier = self.context.modifiers.at(position);
         let facts = self.facts_at(position);
+        let role = self.context.styles.role(facts.style);
         let key = (
             run,
             modifier.map(|(group, _)| group),
             facts.style,
-            !(facts.in_table || facts.depth > 0)
-                && (self.heading(&facts).is_some() || self.context.styles.role(facts.style).title),
+            role.code
+                || !(facts.in_table || facts.depth > 0)
+                    && (self.heading(&facts).is_some() || role.title || role.quote),
         );
         if let Some((cached, look)) = self.look
             && cached == key
@@ -507,6 +509,7 @@ impl Builder<'_, '_> {
             modifier.map_or(&[][..], |(_, sprms)| sprms),
             styles.look(facts.style),
             &|character| styles.change(character),
+            &|font| styles.is_code_font(font),
             key.3,
         );
         self.look = Some((key, look));
@@ -713,7 +716,15 @@ impl Builder<'_, '_> {
         let heading = self
             .heading(facts)
             .map(|level| Role::Heading { level, label: None });
-        let plain = if style.title { Role::Title } else { Role::Body };
+        let plain = if style.title {
+            Role::Title
+        } else if style.code {
+            Role::Code
+        } else if style.quote {
+            Role::Quote
+        } else {
+            Role::Body
+        };
         let level = facts.level.or(style.level).unwrap_or(0);
         let marker = facts
             .list

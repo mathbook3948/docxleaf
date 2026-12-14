@@ -64,6 +64,9 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - Hidden text and text marked deleted by a tracked change are left out, so a document reads with its changes accepted.
 - A heading or title drops the bold, italic, strike, underline, and highlight of its paragraph style, as it does in a DOCX file, while character styles and direct formatting still show.
 - A heading or title inside a table cell keeps its paragraph style emphasis, as in a DOCX file.
+- A paragraph is a code line or a quote, and a run is inline code, by the same style names and monospace fonts as in a DOCX file, reading a style's name along its base styles and its font from its character properties, so a document's look does not depend on whether Word saved it as `.doc` or `.docx`.
+- A monospace font is no sign of code when it is the document's base font, which is the `Normal` style's font or else the style sheet's default font.
+- A code line drops its paragraph style emphasis even inside a table cell, and a quote drops it outside one, as in a DOCX file.
 - A toggle that a character style or direct formatting sets relative to the style, such as Word's `0x81`, is resolved against the paragraph style before that style's emphasis is dropped, so an explicit "not bold" in a bold heading style stays plain.
 - The character style of each style is worked out once for the whole sheet, and each run's look is worked out once however many characters it covers.
 - The text of every story, from the main text through the header text boxes, is read once from the piece table, and each story is built from its own range of character positions.
@@ -122,6 +125,7 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - Placing Word 6 and Word 95 text boxes at their drawn object anchors, and Word 6 comments and numbered paragraphs (autonumbered `ANLD` lists).
 - Word 6 East Asian double-byte text stored as 8-bit text.
 - Word 6 and Word 95 pictures that are not metafiles, such as bitmaps.
+- Word 6 and Word 95 run fonts for code and symbol text, since their text is decoded through its font while the file is upgraded and the font property is then dropped.
 - Splitting main and header drawings by the location byte (`dgglbl`) of each drawing rather than by its shape table.
 
 [MS-DOC]: https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-doc/ccd7b486-7881-484c-a137-51170af7cc22

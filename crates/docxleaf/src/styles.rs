@@ -385,7 +385,7 @@ pub(crate) fn font_of(properties: &Properties<'_>) -> Option<String> {
         .map(str::to_string)
 }
 
-fn is_monospace(font: &str) -> bool {
+pub(crate) fn is_monospace(font: &str) -> bool {
     font.split(|character: char| !character.is_alphanumeric())
         .map(str::to_lowercase)
         .any(|word| {
@@ -447,15 +447,15 @@ const QUOTE_NAMES: [&str; 5] = [
     "quotations",
 ];
 
-fn is_quote_name(name: &str) -> bool {
+pub(crate) fn is_quote_name(name: &str) -> bool {
     is_named(name, &QUOTE_NAMES)
 }
 
-fn is_code_paragraph_name(name: &str) -> bool {
+pub(crate) fn is_code_paragraph_name(name: &str) -> bool {
     is_named(name, &CODE_PARAGRAPH_NAMES)
 }
 
-fn is_code_run_name(name: &str) -> bool {
+pub(crate) fn is_code_run_name(name: &str) -> bool {
     is_named(name, &CODE_RUN_NAMES)
 }
 

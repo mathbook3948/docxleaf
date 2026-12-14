@@ -7,6 +7,10 @@ use crate::grid::RowShape;
 
 use super::characters::Change;
 use super::characters::Look;
+use crate::styles::is_code_paragraph_name;
+use crate::styles::is_code_run_name;
+use crate::styles::is_monospace;
+use crate::styles::is_quote_name;
 
 use super::slice;
 use super::u16_at;
@@ -18,6 +22,8 @@ const BX_PAP: usize = 13;
 const PARAGRAPH_STYLE: u16 = 1;
 const CHARACTER_STYLE: u16 = 2;
 const NO_STYLE: u16 = 0x0FFF;
+const STANDARD_FONT: usize = 14;
+const STANDARD_FONT_HEADER: u16 = 18;
 const MAX_STYLE_CHAIN: usize = 64;
 const HEADINGS: std::ops::RangeInclusive<u16> = 1..=9;
 const TITLE: u16 = 62;
@@ -395,6 +401,8 @@ pub(super) struct StyleRole {
     pub(super) list: Option<u16>,
     pub(super) level: Option<u8>,
     pub(super) indent: Option<i32>,
+    pub(super) quote: bool,
+    pub(super) code: bool,
 }
 
 struct Style {
@@ -409,16 +417,53 @@ struct Style {
 pub(super) struct Styles {
     roles: Vec<StyleRole>,
     changes: Vec<Change>,
+    code_fonts: Vec<bool>,
 }
 
 impl Styles {
-    pub(super) fn read(table: &[u8], range: (u32, u32)) -> Self {
+    pub(super) fn read(table: &[u8], range: (u32, u32), fonts: &[String]) -> Self {
         let styles = read_styles(table, range);
-        let roles = (0..styles.len())
+        let mut roles: Vec<StyleRole> = (0..styles.len())
             .map(|index| resolve(&styles, index))
             .collect();
-        let changes = changes(&styles);
-        Self { roles, changes }
+        let mut changes = changes(&styles);
+        let base = changes
+            .first()
+            .and_then(Change::font)
+            .or_else(|| standard_font(table, range))
+            .and_then(|font| fonts.get(usize::from(font)));
+        let code_fonts: Vec<bool> = fonts
+            .iter()
+            .map(|font| {
+                is_monospace(font) && !base.is_some_and(|base| base.eq_ignore_ascii_case(font))
+            })
+            .collect();
+        let is_code = |font: u16| code_fonts.get(usize::from(font)).copied().unwrap_or(false);
+        for (index, change) in changes.iter_mut().enumerate() {
+            let named = |test: fn(&str) -> bool| chain_has_name(&styles, index, test);
+            let font_code = change.font().map(is_code);
+            if let Some(role) = roles.get_mut(index) {
+                role.code = named(is_code_paragraph_name) || font_code == Some(true);
+                role.quote = named(is_quote_name);
+            }
+            change.code = if named(is_code_run_name) {
+                Some(true)
+            } else {
+                font_code
+            };
+        }
+        Self {
+            roles,
+            changes,
+            code_fonts,
+        }
+    }
+
+    pub(super) fn is_code_font(&self, font: u16) -> bool {
+        self.code_fonts
+            .get(usize::from(font))
+            .copied()
+            .unwrap_or(false)
     }
 
     pub(super) fn change(&self, style: u16) -> Change {
@@ -438,6 +483,32 @@ impl Styles {
             .copied()
             .unwrap_or_default()
     }
+}
+
+fn standard_font(table: &[u8], range: (u32, u32)) -> Option<u16> {
+    let sheet = slice(table, range)?;
+    (u16_at(sheet, 0)? >= STANDARD_FONT_HEADER)
+        .then(|| u16_at(sheet, STANDARD_FONT))
+        .flatten()
+}
+
+fn chain_has_name(styles: &[Option<Style>], index: usize, test: fn(&str) -> bool) -> bool {
+    let mut current = index;
+    for _ in 0..MAX_STYLE_CHAIN {
+        #[cfg(test)]
+        super::worked(1);
+        let Some(Some(style)) = styles.get(current) else {
+            return false;
+        };
+        if test(&style.name) {
+            return true;
+        }
+        if style.base == NO_STYLE || usize::from(style.base) == current {
+            return false;
+        }
+        current = usize::from(style.base);
+    }
+    false
 }
 
 fn resolve(styles: &[Option<Style>], index: usize) -> StyleRole {
