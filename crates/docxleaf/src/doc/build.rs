@@ -785,10 +785,12 @@ impl Builder<'_, '_> {
             )
         });
         let numbered = numbered.or_else(|| {
-            let level = style.listing.filter(|_| in_listing && heading.is_none())?;
-            Some(listing_entry(level))
+            let listing = style.listing.filter(|_| in_listing && heading.is_none())?;
+            Some(listing_entry(listing))
         });
-        self.entry = numbered.as_ref().is_some_and(|(_, list)| list.is_listing());
+        self.entry = numbered
+            .as_ref()
+            .is_some_and(|(_, list)| list.is_contents());
         let indent = own_indent.or(style_indent).unwrap_or(0);
         self.lists.role(heading, plain, numbered, indent)
     }

@@ -1161,7 +1161,9 @@ impl<'e> Reader<'_, 'e> {
                 .map(listing_entry),
             _ => None,
         };
-        self.entry = numbered.as_ref().is_some_and(|(_, list)| list.is_listing());
+        self.entry = numbered
+            .as_ref()
+            .is_some_and(|(_, list)| list.is_contents());
         let indent = properties
             .child("ind")
             .and_then(left_indent)

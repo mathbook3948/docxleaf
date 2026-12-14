@@ -18,7 +18,7 @@ use crate::model::Role;
 use crate::model::TextStyle;
 use crate::model::Vertical;
 use crate::pages;
-use crate::styles::listing_level_of_name;
+use crate::styles::listing_of_name;
 use crate::symbols;
 use crate::xml::is_document_char;
 
@@ -805,13 +805,13 @@ impl Reader {
                 false,
             );
         }
-        if let Some(level) = listing_level_of_name(&name).filter(|_| self.in_listing()) {
+        if let Some(listing) = listing_of_name(&name).filter(|_| self.in_listing()) {
             return (
                 Role::ListItem {
-                    depth: level.saturating_sub(1),
+                    depth: listing.level.saturating_sub(1),
                     marker: Marker::Bullet,
                 },
-                true,
+                listing.contents,
             );
         }
         let role = match name.as_str() {

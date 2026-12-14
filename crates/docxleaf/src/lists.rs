@@ -1,9 +1,11 @@
 use crate::model::Marker;
 use crate::model::Role;
+use crate::styles::Listing;
 
 pub(crate) const MAX_LIST_DEPTH: usize = 9;
 const DEFAULT_LEVEL_INDENT: i64 = 720;
-const LISTING_LIST: &str = "listing";
+const CONTENTS_LIST: &str = "contents";
+const INDEX_LIST: &str = "index";
 
 #[derive(Default)]
 pub(crate) struct Lists {
@@ -105,8 +107,8 @@ pub(crate) struct OpenList {
 }
 
 impl OpenList {
-    pub(crate) fn is_listing(&self) -> bool {
-        self.list == LISTING_LIST
+    pub(crate) fn is_contents(&self) -> bool {
+        self.list == CONTENTS_LIST
     }
 
     fn is_deeper_than(&self, item: &Self) -> bool {
@@ -119,13 +121,18 @@ impl OpenList {
     }
 }
 
-pub(crate) fn listing_entry(level: u8) -> (Marker, OpenList) {
-    let level = level.saturating_sub(1);
+pub(crate) fn listing_entry(listing: Listing) -> (Marker, OpenList) {
+    let level = listing.level.saturating_sub(1);
+    let list = if listing.contents {
+        CONTENTS_LIST
+    } else {
+        INDEX_LIST
+    };
     (
         Marker::Bullet,
         OpenList {
             indent: default_indent(level),
-            list: LISTING_LIST.to_string(),
+            list: list.to_string(),
             level,
         },
     )

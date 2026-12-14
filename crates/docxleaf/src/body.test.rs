@@ -2157,7 +2157,7 @@ fn an_index_nests_its_entries_by_their_index_level() {
     let begin = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> INDEX \e "	" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>"#;
     let end = r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#;
     let body = [
-        entry(1, begin, "Banana, 2", ""),
+        entry(1, begin, "Banana\t2", ""),
         entry(2, "", "Green, 2", ""),
         entry(1, "", "Cherry, 1", end),
         entry(2, "", "Styled like an entry", ""),
@@ -2166,7 +2166,7 @@ fn an_index_nests_its_entries_by_their_index_level() {
 
     assert_eq!(
         styled(&styles, &body),
-        "- Banana, 2\n  - Green, 2\n- Cherry, 1\n\nStyled like an entry\n"
+        "- Banana\t2\n  - Green, 2\n- Cherry, 1\n\nStyled like an entry\n"
     );
 }
 

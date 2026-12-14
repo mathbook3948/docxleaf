@@ -60,7 +60,7 @@ pub(crate) struct ParagraphFacts {
     pub(crate) numbering: Option<NumberingRef>,
     pub(crate) quote: bool,
     pub(crate) code: bool,
-    pub(crate) listing: Option<u8>,
+    pub(crate) listing: Option<Listing>,
     pub(crate) indent: Option<i64>,
 }
 
@@ -472,13 +472,21 @@ pub(crate) fn is_code_run_name(name: &str) -> bool {
     is_named(name, &CODE_RUN_NAMES)
 }
 
-pub(crate) fn listing_level_of_name(name: &str) -> Option<u8> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Listing {
+    pub(crate) level: u8,
+    pub(crate) contents: bool,
+}
+
+pub(crate) fn listing_of_name(name: &str) -> Option<Listing> {
     let lowered = name.trim().to_ascii_lowercase();
-    let number = ["toc", "index"]
+    let (number, contents) = [("toc", true), ("index", false)]
         .iter()
-        .find_map(|kind| lowered.strip_prefix(kind))?;
+        .find_map(|(kind, contents)| Some((lowered.strip_prefix(kind)?, *contents)))?;
     let level: u8 = number.trim_start().parse().ok()?;
-    (1..=9).contains(&level).then_some(level)
+    (1..=9)
+        .contains(&level)
+        .then_some(Listing { level, contents })
 }
 
 fn heading_of_name(name: &str) -> Option<Role> {
@@ -658,7 +666,7 @@ impl Styles {
             code: named(is_code_paragraph_name) || self.has_code_font(&chain),
             listing: chain
                 .iter()
-                .find_map(|def| def.name.as_deref().and_then(listing_level_of_name)),
+                .find_map(|def| def.name.as_deref().and_then(listing_of_name)),
             indent: chain.iter().find_map(|def| def.indent),
         }
     }
