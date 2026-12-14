@@ -10,6 +10,13 @@ pub(crate) fn is_symbol_font(font: &str) -> bool {
     table_of(font).is_some()
 }
 
+pub(crate) fn symbol_font_name(font: &str) -> Option<&'static str> {
+    let font = font.trim();
+    ["Symbol", "Wingdings", "Wingdings 2"]
+        .into_iter()
+        .find(|name| name.eq_ignore_ascii_case(font))
+}
+
 pub(crate) fn to_unicode(font: &str, code: u32) -> Option<char> {
     lookup(table_of(font)?, code)
 }

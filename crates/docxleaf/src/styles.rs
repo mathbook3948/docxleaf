@@ -4,6 +4,7 @@ use crate::model::Role;
 use crate::model::TextStyle;
 use crate::model::Vertical;
 use crate::numbering::left_indent;
+use crate::symbols::symbol_font_name;
 use crate::xml::Element;
 use crate::xml::Ns;
 use crate::xml::Properties;
@@ -39,6 +40,7 @@ pub(crate) struct RunBase {
     look: bool,
     defaults: Toggles,
     paragraph: Toggles,
+    pub(crate) symbol_font: Option<&'static str>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -49,6 +51,7 @@ pub(crate) struct CharacterRun {
     underline: Option<bool>,
     vertical: Option<Vertical>,
     code: Option<bool>,
+    pub(crate) symbol_font: Option<Option<&'static str>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -662,6 +665,7 @@ impl Styles {
             underline: if link { Some(false) } else { cascade.underline },
             vertical: cascade.vertical,
             code: if code_named { Some(true) } else { code_font },
+            symbol_font: cascade.font.as_deref().map(symbol_font_name),
         }
     }
 
@@ -710,6 +714,11 @@ impl Styles {
             },
             defaults,
             paragraph: own,
+            symbol_font: paragraph
+                .font
+                .as_deref()
+                .or(self.defaults.font.as_deref())
+                .and_then(symbol_font_name),
         }
     }
 

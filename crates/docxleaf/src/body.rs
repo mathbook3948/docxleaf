@@ -1238,9 +1238,12 @@ impl<'e> Reader<'_, 'e> {
             }
             return;
         }
-        let symbol_font = symbol_font_of(&properties);
+        let symbol_font = match own_font(&properties) {
+            Some(font) => font.as_deref().and_then(symbols::symbol_font_name),
+            None => character.symbol_font.unwrap_or(inherited.symbol_font),
+        };
         for element in run.elements() {
-            self.run_part(element, style, symbol_font.as_deref(), content);
+            self.run_part(element, style, symbol_font, content);
         }
     }
 
@@ -2182,6 +2185,15 @@ fn text_element(element: Element<'_>) -> String {
 
 fn symbol_font_of(properties: &Properties<'_>) -> Option<String> {
     font_of(properties).filter(|font| symbols::is_symbol_font(font))
+}
+
+fn own_font(properties: &Properties<'_>) -> Option<Option<String>> {
+    let sets = properties.all("rFonts").any(|fonts| {
+        ["ascii", "asciiTheme", "hAnsi", "hAnsiTheme"]
+            .into_iter()
+            .any(|name| fonts.attribute(Ns::W, name).is_some())
+    });
+    sets.then(|| font_of(properties))
 }
 
 fn character_text(element: Element<'_>, symbol_font: Option<&str>) -> Option<String> {

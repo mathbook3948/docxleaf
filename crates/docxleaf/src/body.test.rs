@@ -2181,6 +2181,27 @@ fn text_in_a_symbol_font_is_mapped_to_unicode() {
     assert_eq!(markdown(&body), "\u{2611}\u{3b1}\u{3b2}\u{20ac}\u{3b3}ab\n");
 }
 
+#[test]
+fn text_takes_a_symbol_font_from_its_styles_unless_the_run_sets_a_font() {
+    let styles = r#"<w:style w:type="paragraph" w:styleId="Greek"><w:name w:val="Greek"/><w:rPr><w:rFonts w:ascii="Symbol" w:hAnsi="Symbol"/></w:rPr></w:style><w:style w:type="character" w:styleId="Marks"><w:name w:val="Marks"/><w:rPr><w:rFonts w:ascii="Wingdings"/></w:rPr></w:style><w:style w:type="character" w:styleId="Plain"><w:name w:val="Plain"/><w:rPr><w:rFonts w:ascii="Calibri"/></w:rPr></w:style>"#;
+    let styled = |id: &str, text: &str| {
+        format!(r#"<w:r><w:rPr><w:rStyle w:val="{id}"/></w:rPr><w:t>{text}</w:t></w:r>"#)
+    };
+    let body = format!(
+        r#"<w:p><w:pPr><w:pStyle w:val="Greek"/></w:pPr>{}{}{}{}{}</w:p>"#,
+        run("", "ab"),
+        styled("Marks", "&#xF0FE;"),
+        styled("Plain", "ab&#xF061;"),
+        run(r#"<w:rFonts w:asciiTheme="minorHAnsi"/>"#, "ab"),
+        run(r#"<w:rFonts w:eastAsia="SimSun"/>"#, "&#xF067;"),
+    );
+
+    assert_eq!(
+        markdown_with(&body, &[("styles", styles)]),
+        "\u{3b1}\u{3b2}\u{2611}abab\u{3b3}\n"
+    );
+}
+
 const DIAGRAM_NS: &str = r#"xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main""#;
 const CHART_NS: &str = r#"xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main""#;
 const DIAGRAM_RELATIONSHIP: &str = r#"<Relationship Id="rIdDgm" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/diagramData" Target="diagrams/data1.xml"/>"#;
