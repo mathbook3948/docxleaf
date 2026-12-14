@@ -660,6 +660,19 @@ impl Writer {
                 character,
                 '{' | '}' | '$' | '%' | '#' | '&' | '_' | '\\' | '^' | '~'
             );
+            let textual = character.is_alphanumeric()
+                || character.is_whitespace()
+                || (character.is_ascii_punctuation() && !special);
+            if !textual {
+                if open {
+                    self.raw("}");
+                    open = false;
+                }
+                if !special {
+                    self.character(character, face);
+                    continue;
+                }
+            }
             if special && open {
                 self.raw("}");
                 open = false;
@@ -760,9 +773,9 @@ impl Writer {
         }
         for code in &glyph.embellishments {
             match code {
-                5 => self.raw("'"),
-                6 => self.raw("''"),
-                18 => self.raw("'''"),
+                5 => self.prime("'"),
+                6 => self.prime("''"),
+                18 => self.prime("'''"),
                 _ => {}
             }
         }
@@ -798,8 +811,8 @@ impl Writer {
             '^' => self.command("wedge"),
             '~' => self.command("sim"),
             '\u{2212}' => self.raw("-"),
-            '\u{2032}' => self.raw("'"),
-            '\u{2033}' => self.raw("''"),
+            '\'' | '\u{2032}' => self.prime("'"),
+            '\u{2033}' => self.prime("''"),
             _ => match command_for(character) {
                 Some(command) => self.command(command),
                 None => {
@@ -926,7 +939,11 @@ impl Writer {
                     .and_then(char::from_u32)
                     .and_then(|character| nary_command(&character.to_string()))
                     .unwrap_or(fallback);
-                self.command(operator);
+                match operator {
+                    "oiint" => self.raw("∯"),
+                    "oiiint" => self.raw("∰"),
+                    _ => self.command(operator),
+                }
                 self.limits(slot(1), slot(2));
                 self.node_or_nothing(slots.first().copied());
             }
@@ -940,6 +957,10 @@ impl Writer {
                 if let Some(label) = slot(1) {
                     self.raw(if over { "^" } else { "_" });
                     self.slot(Some(label));
+                    self.joint = Joint::Script {
+                        sub: !over,
+                        sup: over,
+                    };
                 }
             }
             Shape::LongDivision => {
@@ -969,6 +990,12 @@ impl Writer {
                 self.node_or_nothing(slot(1));
                 self.command("rangle");
             }
+            Shape::Accent("overgroup") => {
+                self.command("overset");
+                self.raw("{\\frown}{");
+                self.node_or_nothing(slots.first().copied());
+                self.raw("}");
+            }
             Shape::Accent(command) => self.wrap(&[command], slots.first().copied()),
             Shape::Plain => {
                 for node in slots {
@@ -990,6 +1017,18 @@ impl Writer {
     }
 
     fn limits(&mut self, below: Option<&Node>, above: Option<&Node>) {
+        if below.is_none() && above.is_none() {
+            return;
+        }
+        let (sub, sup) = match self.joint {
+            Joint::Script { sub, sup } => (sub, sup),
+            Joint::Prime { sub, .. } => (sub, true),
+            _ => (false, false),
+        };
+        let apart = (below.is_some() && sub) || (above.is_some() && sup);
+        if apart {
+            self.raw("{}");
+        }
         if let Some(below) = below {
             self.raw("_");
             self.slot(Some(below));
@@ -998,6 +1037,20 @@ impl Writer {
             self.raw("^");
             self.slot(Some(above));
         }
+        self.joint = Joint::Script {
+            sub: below.is_some() || (sub && !apart),
+            sup: above.is_some() || (sup && !apart),
+        };
+    }
+
+    fn prime(&mut self, marks: &str) {
+        let joint = self.joint;
+        let apart = joint.prime_needs_a_base();
+        if apart {
+            self.raw("{}");
+        }
+        self.raw(marks);
+        self.joint = joint.after_prime(apart);
     }
 
     fn node_or_nothing(&mut self, node: Option<&Node>) {

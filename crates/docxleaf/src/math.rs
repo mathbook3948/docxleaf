@@ -50,6 +50,32 @@ enum Joint {
     Text,
     Command,
     Row,
+    Script {
+        sub: bool,
+        sup: bool,
+    },
+    Prime {
+        spaced: bool,
+        sub: bool,
+    },
+}
+
+impl Joint {
+    fn prime_needs_a_base(self) -> bool {
+        matches!(
+            self,
+            Self::Script { sup: true, .. } | Self::Prime { spaced: true, .. }
+        )
+    }
+
+    fn after_prime(self, apart: bool) -> Self {
+        let sub = !apart
+            && matches!(
+                self,
+                Self::Script { sub: true, .. } | Self::Prime { sub: true, .. }
+            );
+        Self::Prime { spaced: false, sub }
+    }
 }
 
 fn join(out: &mut String, joint: &mut Joint, text: &str) {
@@ -58,18 +84,24 @@ fn join(out: &mut String, joint: &mut Joint, text: &str) {
             out.push(' ');
             text
         }
-        Joint::Row => {
+        Joint::Row | Joint::Script { .. } | Joint::Prime { .. } => {
             let body = text.trim_start();
-            out.push_str(&text[..text.len() - body.len()]);
+            let space = &text[..text.len() - body.len()];
+            out.push_str(space);
             if body.is_empty() {
+                if let Joint::Prime { sub, .. } = *joint
+                    && !space.is_empty()
+                {
+                    *joint = Joint::Prime { spaced: true, sub };
+                }
                 return;
             }
-            match body.strip_prefix('[') {
-                Some(after) => {
+            match (*joint, body.strip_prefix('[')) {
+                (Joint::Row, Some(after)) => {
                     out.push_str("{[}");
                     after
                 }
-                None => body,
+                _ => body,
             }
         }
         _ => text,
@@ -272,7 +304,9 @@ impl Writer {
                 self.out.push(character);
             }
             '~' => self.command("sim"),
-            '\'' if self.prime_needs_a_base() => self.put("{}'"),
+            '\'' => {
+                self.prime("'");
+            }
             '^' => self.put("\\hat{}"),
             '\u{2212}' => self.put("-"),
             '\u{b0}' => self.put("{{}^{\\circ}}"),
@@ -283,10 +317,14 @@ impl Writer {
         }
     }
 
-    fn prime_needs_a_base(&self) -> bool {
-        let tail = self.out.trim_end();
-        let after_space = tail.len() < self.out.len();
-        tail.ends_with('}') || (after_space && tail.ends_with('\''))
+    fn prime(&mut self, marks: &str) {
+        let joint = self.joint;
+        let apart = joint.prime_needs_a_base();
+        if apart {
+            self.put("{}");
+        }
+        self.put(marks);
+        self.joint = joint.after_prime(apart);
     }
 
     fn word(&mut self, word: &str) {
@@ -305,6 +343,10 @@ impl Writer {
             self.put("^");
             self.group_of(element, "sup");
         }
+        self.joint = Joint::Script {
+            sub: subscript,
+            sup: superscript,
+        };
     }
 
     fn pre_script(&mut self, element: Element<'_>) {
