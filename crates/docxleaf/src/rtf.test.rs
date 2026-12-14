@@ -176,6 +176,25 @@ fn a_table_of_contents_nests_its_entries_by_their_toc_level() {
 }
 
 #[test]
+fn an_index_nests_its_entries_by_their_index_level() {
+    let rtf = r#"{\rtf1{\stylesheet{\ql Normal;}{\s1 index 1;}{\s2 index 2;}}
+{\field{\*\fldinst INDEX}{\fldrslt \pard\s1 Banana, 2\par\pard\s2 Green, 2\par}}}"#;
+    let entry = |depth: u8, text: &str| {
+        paragraph(
+            Role::ListItem {
+                depth,
+                marker: Marker::Bullet,
+            },
+            vec![plain(text)],
+        )
+    };
+    assert_eq!(
+        read_text(rtf).blocks,
+        vec![entry(0, "Banana, 2"), entry(1, "Green, 2")]
+    );
+}
+
+#[test]
 fn headings_past_level_six_read_as_level_six() {
     let rtf = r"{\rtf1{\stylesheet{\ql Normal;}{\s7 heading 7;}{\s10 heading 10;}}
 \pard\s7 Seven\par\pard\outlinelevel8 Nine\par\pard\outlinelevel9 Body\par\pard\s10 Ten\par}";

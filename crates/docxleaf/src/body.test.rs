@@ -2143,6 +2143,34 @@ fn a_table_of_contents_nests_its_entries_by_their_toc_level() {
 }
 
 #[test]
+fn an_index_nests_its_entries_by_their_index_level() {
+    let styles: String = (1..=2)
+        .map(|level| {
+            paragraph_style_rpr(&format!("Index{level}"), &format!("index {level}"), "", "")
+        })
+        .collect();
+    let entry = |level: u8, before: &str, text: &str, after: &str| {
+        format!(
+            r#"<w:p><w:pPr><w:pStyle w:val="Index{level}"/></w:pPr>{before}<w:r><w:t xml:space="preserve">{text}</w:t></w:r>{after}</w:p>"#
+        )
+    };
+    let begin = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> INDEX \e "	" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>"#;
+    let end = r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#;
+    let body = [
+        entry(1, begin, "Banana\t2", ""),
+        entry(2, "", "Green, 2", ""),
+        entry(1, "", "Cherry, 1", end),
+        entry(2, "", "Styled like an entry", ""),
+    ]
+    .concat();
+
+    assert_eq!(
+        styled(&styles, &body),
+        "- Banana\t2\n  - Green, 2\n- Cherry, 1\n\nStyled like an entry\n"
+    );
+}
+
+#[test]
 fn a_table_of_contents_entry_links_its_title_and_drops_its_page_number() {
     let styles = paragraph_style_rpr("TOC1", "toc 1", "", "");
     let entry = |before: &str, title: &str, page: &str, after: &str| {

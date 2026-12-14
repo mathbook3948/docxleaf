@@ -2,16 +2,16 @@ use std::cell::RefCell;
 use std::mem;
 
 use crate::body::drop_page_leader;
-use crate::body::is_contents_field;
 use crate::body::is_form_choice;
+use crate::body::is_listing_field;
 use crate::body::link_entry_title;
 use crate::body::link_instruction;
 use crate::body::page_field;
 use crate::grid::Nest;
 use crate::lists::Lists;
 use crate::lists::OpenList;
-use crate::lists::contents_entry;
 use crate::lists::default_indent;
+use crate::lists::listing_entry;
 use crate::model::Block;
 use crate::model::ImageTarget;
 use crate::model::Inline;
@@ -99,8 +99,8 @@ pub(super) fn story(
         references: Vec::new(),
         notes: 0,
         comments: 0,
-        in_contents: false,
-        open_contents: 0,
+        in_listing: false,
+        open_listings: 0,
         entry: false,
     };
     let references = references.map_or(&[][..], References::at);
@@ -187,8 +187,8 @@ pub(super) fn story(
                     if field.instruction.is_some() {
                         builder.decide(&mut field, *position);
                     }
-                    if field.contents {
-                        builder.open_contents -= 1;
+                    if field.listing {
+                        builder.open_listings -= 1;
                     }
                     if let Some(link) = field.link.take() {
                         builder.close_link(link);
@@ -260,7 +260,7 @@ type LookKey = (Option<usize>, Option<usize>, u16, bool);
 
 struct Field {
     shown: bool,
-    contents: bool,
+    listing: bool,
     kind: Option<&'static str>,
     instruction: Option<String>,
     link: Option<OpenLink>,
@@ -277,7 +277,7 @@ impl Default for Field {
     fn default() -> Self {
         Self {
             shown: false,
-            contents: false,
+            listing: false,
             kind: None,
             instruction: Some(String::new()),
             link: None,
@@ -306,8 +306,8 @@ struct Builder<'c, 'd> {
     references: Vec<Reference>,
     notes: usize,
     comments: usize,
-    in_contents: bool,
-    open_contents: usize,
+    in_listing: bool,
+    open_listings: usize,
     entry: bool,
 }
 
@@ -354,10 +354,10 @@ impl Builder<'_, '_> {
         if let Some(kind) = field.kind {
             instruction = self.context.fields.named(kind, instruction);
         }
-        if is_contents_field(&instruction) {
-            field.contents = true;
-            self.in_contents = true;
-            self.open_contents += 1;
+        if is_listing_field(&instruction) {
+            field.listing = true;
+            self.in_listing = true;
+            self.open_listings += 1;
         }
         if let Some(page) = page_field(&instruction) {
             if self.hidden == 1 && self.look_at(position).shown() {
@@ -612,8 +612,8 @@ impl Builder<'_, '_> {
             self.lists.close();
             self.table_depth = level;
         }
-        let in_contents = mem::replace(&mut self.in_contents, self.open_contents > 0);
-        let role = self.role(&facts, in_contents);
+        let in_listing = mem::replace(&mut self.in_listing, self.open_listings > 0);
+        let role = self.role(&facts, in_listing);
         if self.entry
             && let Some(last) = segments.last_mut()
         {
@@ -737,7 +737,7 @@ impl Builder<'_, '_> {
         }
     }
 
-    fn role(&mut self, facts: &Facts, in_contents: bool) -> Role {
+    fn role(&mut self, facts: &Facts, in_listing: bool) -> Role {
         let style = self.context.styles.role(facts.style);
         let heading = self
             .heading(facts)
@@ -785,10 +785,8 @@ impl Builder<'_, '_> {
             )
         });
         let numbered = numbered.or_else(|| {
-            let level = style
-                .contents
-                .filter(|_| in_contents && heading.is_none())?;
-            Some(contents_entry(level))
+            let listing = style.listing.filter(|_| in_listing && heading.is_none())?;
+            Some(listing_entry(listing))
         });
         self.entry = numbered
             .as_ref()

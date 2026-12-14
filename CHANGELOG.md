@@ -8,6 +8,7 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 - A table of contents now reads as a nested list of its entries, one level per `TOC 1` to `TOC 9` style, in DOCX, `.doc`, and RTF files, instead of a flat run of paragraphs.
 - A table of contents entry no longer keeps its page number, and when only the page number linked to the heading, the entry's title now carries that link.
+- An index now reads as a nested list too, with subentries under their main entry, from the `Index 1` to `Index 9` styles in the result of an `INDEX` field.
 
 ## 0.2.2
 

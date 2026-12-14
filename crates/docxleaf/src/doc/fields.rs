@@ -3,8 +3,9 @@ use super::u32_at;
 const BEGIN: u8 = 0x13;
 const CHARACTER: u8 = 0x1F;
 const ENTRY: usize = 2;
-const KINDS: [(u8, &str); 8] = [
+const KINDS: [(u8, &str); 9] = [
     (0x03, "REF"),
+    (0x08, "INDEX"),
     (0x0D, "TOC"),
     (0x1A, "NUMPAGES"),
     (0x21, "PAGE"),

@@ -7,11 +7,12 @@ use crate::grid::RowShape;
 
 use super::characters::Change;
 use super::characters::Look;
-use crate::styles::contents_level_of_name;
+use crate::styles::Listing;
 use crate::styles::is_code_paragraph_name;
 use crate::styles::is_code_run_name;
 use crate::styles::is_monospace;
 use crate::styles::is_quote_name;
+use crate::styles::listing_of_name;
 
 use super::slice;
 use super::u16_at;
@@ -27,7 +28,7 @@ const STANDARD_FONT: usize = 14;
 const STANDARD_FONT_HEADER: u16 = 18;
 const MAX_STYLE_CHAIN: usize = 64;
 const HEADINGS: std::ops::RangeInclusive<u16> = 1..=9;
-const CONTENTS: std::ops::RangeInclusive<u16> = 19..=27;
+const LISTINGS: [(std::ops::RangeInclusive<u16>, bool); 2] = [(10..=18, false), (19..=27, true)];
 const TITLE: u16 = 62;
 const BODY_OUTLINE: u8 = 9;
 const MAX_COLUMNS: usize = 63;
@@ -405,7 +406,7 @@ pub(super) struct StyleRole {
     pub(super) indent: Option<i32>,
     pub(super) quote: bool,
     pub(super) code: bool,
-    pub(super) contents: Option<u8>,
+    pub(super) listing: Option<Listing>,
 }
 
 struct Style {
@@ -529,7 +530,7 @@ fn resolve(styles: &[Option<Style>], index: usize) -> StyleRole {
         role.list = role.list.or(style.facts.list);
         role.level = role.level.or(style.facts.level);
         role.indent = role.indent.or(style.facts.indent);
-        role.contents = role.contents.or_else(|| contents_level(style));
+        role.listing = role.listing.or_else(|| listing_level(style));
         if !kind_known {
             let name = style.name.to_ascii_lowercase();
             role.title = style.built_in == TITLE || name == "title";
@@ -554,11 +555,18 @@ fn resolve(styles: &[Option<Style>], index: usize) -> StyleRole {
     role
 }
 
-fn contents_level(style: &Style) -> Option<u8> {
-    if CONTENTS.contains(&style.built_in) {
-        return u8::try_from(style.built_in - CONTENTS.start() + 1).ok();
-    }
-    contents_level_of_name(&style.name)
+fn listing_level(style: &Style) -> Option<Listing> {
+    LISTINGS
+        .iter()
+        .find(|(range, _)| range.contains(&style.built_in))
+        .and_then(|(range, contents)| {
+            let level = u8::try_from(style.built_in - range.start() + 1).ok()?;
+            Some(Listing {
+                level,
+                contents: *contents,
+            })
+        })
+        .or_else(|| listing_of_name(&style.name))
 }
 
 fn read_styles(table: &[u8], range: (u32, u32)) -> Vec<Option<Style>> {

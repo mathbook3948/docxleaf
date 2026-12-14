@@ -1,5 +1,5 @@
 use super::Piece;
-use super::is_contents_field;
+use super::is_listing_field;
 use crate::model::TextStyle;
 
 pub(super) struct Field {
@@ -7,13 +7,13 @@ pub(super) struct Field {
     pub(super) pieces: Vec<Piece>,
     pub(super) form: Option<(String, TextStyle)>,
     in_result: bool,
-    contents: bool,
+    listing: bool,
 }
 
 #[derive(Default)]
 pub(super) struct Fields {
     open: Vec<Field>,
-    contents: usize,
+    listing: usize,
     unflushed: usize,
 }
 
@@ -24,7 +24,7 @@ impl Fields {
             pieces: Vec::new(),
             form,
             in_result: false,
-            contents: false,
+            listing: false,
         });
     }
 
@@ -37,17 +37,17 @@ impl Fields {
         let Some(field) = self.open.last_mut() else {
             return;
         };
-        if !field.in_result && is_contents_field(&field.instruction) {
-            field.contents = true;
-            self.contents += 1;
+        if !field.in_result && is_listing_field(&field.instruction) {
+            field.listing = true;
+            self.listing += 1;
         }
         field.in_result = true;
     }
 
     pub(super) fn end(&mut self) -> Option<Field> {
         let field = self.open.pop()?;
-        if field.contents {
-            self.contents -= 1;
+        if field.listing {
+            self.listing -= 1;
         }
         self.unflushed = self.unflushed.min(self.open.len());
         Some(field)
@@ -74,7 +74,7 @@ impl Fields {
         self.unflushed = self.open.len();
     }
 
-    pub(super) fn in_contents(&self) -> bool {
-        self.contents > 0
+    pub(super) fn in_listing(&self) -> bool {
+        self.listing > 0
     }
 }

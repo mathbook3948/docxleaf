@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::mem;
 
-use crate::body::is_contents_field;
+use crate::body::is_listing_field;
 use crate::body::link_entry_title;
 use crate::grid::CellShape;
 use crate::grid::Merge;
@@ -18,7 +18,7 @@ use crate::model::Role;
 use crate::model::TextStyle;
 use crate::model::Vertical;
 use crate::pages;
-use crate::styles::contents_level_of_name;
+use crate::styles::listing_of_name;
 use crate::symbols;
 use crate::xml::is_document_char;
 
@@ -214,7 +214,7 @@ struct Field {
     depth: usize,
     instruction: String,
     result: Option<(usize, u64)>,
-    contents: bool,
+    listing: bool,
 }
 
 struct Reader {
@@ -236,7 +236,7 @@ struct Reader {
     flows: Vec<Flow>,
     notes: Vec<Note>,
     fields: Vec<Field>,
-    open_contents: usize,
+    open_listings: usize,
     paragraphs: u64,
 }
 
@@ -264,7 +264,7 @@ impl Reader {
             flows: vec![Flow::default()],
             notes: Vec::new(),
             fields: Vec::new(),
-            open_contents: 0,
+            open_listings: 0,
             paragraphs: 0,
         }
     }
@@ -499,7 +499,7 @@ impl Reader {
                 depth: self.groups.len(),
                 instruction: String::new(),
                 result: None,
-                contents: false,
+                listing: false,
             }),
             b"fldinst" => self.group.target = Target::Instruction,
             b"fldrslt" => self.start_result(),
@@ -805,13 +805,13 @@ impl Reader {
                 false,
             );
         }
-        if let Some(level) = contents_level_of_name(&name).filter(|_| self.in_contents()) {
+        if let Some(listing) = listing_of_name(&name).filter(|_| self.in_listing()) {
             return (
                 Role::ListItem {
-                    depth: level.saturating_sub(1),
+                    depth: listing.level.saturating_sub(1),
                     marker: Marker::Bullet,
                 },
-                true,
+                listing.contents,
             );
         }
         let role = match name.as_str() {
@@ -822,8 +822,8 @@ impl Reader {
         (role, false)
     }
 
-    fn in_contents(&self) -> bool {
-        self.open_contents > 0
+    fn in_listing(&self) -> bool {
+        self.open_listings > 0
     }
 
     fn reach(&mut self, level: usize) {
@@ -866,9 +866,9 @@ impl Reader {
         flow.flush_text();
         let start = flow.inlines.len();
         if let Some(field) = self.fields.last_mut() {
-            if field.result.is_none() && is_contents_field(&field.instruction) {
-                field.contents = true;
-                self.open_contents += 1;
+            if field.result.is_none() && is_listing_field(&field.instruction) {
+                field.listing = true;
+                self.open_listings += 1;
             }
             field.result = Some((start, paragraph));
         }
@@ -878,8 +878,8 @@ impl Reader {
         let Some(field) = self.fields.pop() else {
             return;
         };
-        if field.contents {
-            self.open_contents -= 1;
+        if field.listing {
+            self.open_listings -= 1;
         }
         let Some((start, paragraph)) = field.result else {
             return;
