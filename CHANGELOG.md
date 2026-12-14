@@ -4,6 +4,10 @@ All notable changes to `docxleaf` are recorded here. The format follows [Keep a 
 
 ## Unreleased
 
+### Added
+
+- Equations made with the Equation Editor 1.0 that ships with Word 6 and Word 95 read as LaTeX in `.doc` files instead of showing their picture.
+
 ### Fixed
 
 - MathType and Equation Editor equations that broke in KaTeX or MathJax now render: a math sign such as `∫` in a text-style run, two subscripts or superscripts in a row, a prime after a superscript, and contour double and triple integrals and the arc accent, which MathJax did not know.

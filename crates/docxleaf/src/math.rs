@@ -4,6 +4,7 @@ use crate::xml::Ns;
 mod mtef;
 
 pub(crate) use self::mtef::latex as equation;
+pub(crate) use self::mtef::latex_of_ole1 as ole1_equation;
 
 const FUNCTIONS: [&str; 32] = [
     "arccos", "arcsin", "arctan", "arg", "cos", "cosh", "cot", "coth", "csc", "deg", "det", "dim",

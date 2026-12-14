@@ -1437,6 +1437,47 @@ fn equation_objects_read_as_latex() {
 }
 
 #[test]
+fn equation_editor_1_objects_read_as_latex() {
+    let text =
+        "F \u{13} EMBED Equation \u{14}\u{1}\u{15} and \u{13} EMBED Paint \u{14}\u{1}\u{15}\r";
+    let units = |end: usize| text[..end].encode_utf16().count();
+    let separators: Vec<usize> = text
+        .match_indices('\u{14}')
+        .map(|(at, _)| units(at))
+        .collect();
+    let equation = object_run(7);
+    let other = object_run(9);
+    let runs: [(usize, &[u8]); 4] = [
+        (separators[0], &equation),
+        (separators[0] + 1, &[]),
+        (separators[1], &other),
+        (separators[1] + 1, &[]),
+    ];
+    let (word, table) = word_streams(&[formatted(text, 0, &runs)], &styles(), &[]);
+    let program = |name: &[u8]| {
+        let mut bytes = u32::try_from(name.len() + 1)
+            .unwrap()
+            .to_le_bytes()
+            .to_vec();
+        bytes.extend_from_slice(name);
+        bytes.push(0);
+        bytes
+    };
+    let body = [2, 0, 1, 1, 0, 10, 1, 0x12, 0x83, b'x', 2, 0x84, b'q', 0, 0];
+    let mut native = u32::try_from(body.len()).unwrap().to_le_bytes().to_vec();
+    native.extend_from_slice(&body);
+    let file = compound_streams(&[
+        ("WordDocument", &word),
+        ("1Table", &table),
+        ("ObjectPool/_7/\u{1}Ole10FmtProgID", &program(b"Equation")),
+        ("ObjectPool/_7/\u{1}Ole10Native", &native),
+        ("ObjectPool/_9/\u{1}Ole10FmtProgID", &program(b"PBrush")),
+        ("ObjectPool/_9/\u{1}Ole10Native", &native),
+    ]);
+    assert_eq!(crate::to_markdown(&file).unwrap(), "F $x\\theta$ and\n");
+}
+
+#[test]
 fn equations_in_hidden_or_deleted_text_stay_hidden() {
     let with = |extra: &[u8]| -> String {
         let text = "A \u{13} EMBED Equation.3 \u{14}\u{1}\u{15} B \u{13} EMBED Equation.3 \u{14}\u{1}\u{15}\r";

@@ -353,3 +353,24 @@ fn output_and_work_grow_linearly() {
     );
     assert!(large_cost <= 5 * small_cost, "{small_cost} {large_cost}");
 }
+
+#[test]
+fn equation_editor_1_reads_eight_bit_characters_by_face_and_platform() {
+    let ole1 = |platform: u8, records: &[u8]| {
+        let mut body = vec![2, platform, 1, 1, 0];
+        body.extend_from_slice(records);
+        body.extend_from_slice(&[0, 0]);
+        let mut native = u32::try_from(body.len()).unwrap().to_le_bytes().to_vec();
+        native.extend_from_slice(&body);
+        latex_of_ole1(&native, 256)
+    };
+    let records = [
+        10, 1, 0x12, 0x84, b'a', 0x12, 0x85, b'W', 0x12, 0x86, 0xB3, 0x12, 0x81, 0x8E,
+    ];
+    let windows = ole1(1, &records).unwrap();
+    let mac = ole1(0, &records).unwrap();
+    assert_eq!(windows, "\\alpha\\Omega\\geq\\text{Ž}");
+    assert_eq!(mac, "\\alpha\\Omega\\geq\\text{é}");
+    assert_eq!(ole1(1, &[]), None);
+    assert_eq!(ole1(1, &[10, 1, 0x12, 0x83]), None);
+}
