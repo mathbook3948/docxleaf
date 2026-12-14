@@ -2143,6 +2143,28 @@ fn a_table_of_contents_nests_its_entries_by_their_toc_level() {
 }
 
 #[test]
+fn a_table_of_figures_lists_its_entries_like_a_table_of_contents() {
+    let styles = paragraph_style_rpr("TableofFigures", "table of figures", "", "");
+    let entry = |before: &str, text: &str, after: &str| {
+        format!(
+            r#"<w:p><w:pPr><w:pStyle w:val="TableofFigures"/></w:pPr>{before}<w:r><w:t xml:space="preserve">{text}</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t>4</w:t></w:r>{after}</w:p>"#
+        )
+    };
+    let begin = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \h \c "Figure" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>"#;
+    let end = r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#;
+    let body = [
+        entry(begin, "Figure 1 Layout", ""),
+        entry("", "Figure 2 Flow", end),
+    ]
+    .concat();
+
+    assert_eq!(
+        styled(&styles, &body),
+        "- Figure 1 Layout\n- Figure 2 Flow\n"
+    );
+}
+
+#[test]
 fn an_index_nests_its_entries_by_their_index_level() {
     let styles: String = (1..=2)
         .map(|level| {
