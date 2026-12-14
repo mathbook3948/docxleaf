@@ -105,6 +105,10 @@ pub(crate) struct OpenList {
 }
 
 impl OpenList {
+    pub(crate) fn is_contents(&self) -> bool {
+        self.list == CONTENTS_LIST
+    }
+
     fn is_deeper_than(&self, item: &Self) -> bool {
         self.indent > item.indent
             || (self.indent == item.indent && self.list == item.list && self.level > item.level)

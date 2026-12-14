@@ -143,6 +143,8 @@ WordprocessingML records how a document looks, not what its parts mean, so a rea
 - A link to a bookmark that ends in a tab and a page number, as a table of contents entry does, leaves out the tab and the number.
 - A paragraph in the result of a `TOC` field whose style chain is named `toc 1` to `toc 9` is a table of contents entry, a bullet item nested by that number alone, since producers give the levels hanging or equal indents that would misplace them.
 - A paragraph in a `toc N` style outside a `TOC` field stays a paragraph, since documents also use those styles as plain formatting.
+- A table of contents entry that ends in a tab and a page number leaves them out whether or not they are linked, and when only the page number links to the heading, as a `TOC` without `\h` writes it, the title takes that link, so every entry reads as its title linked to its heading.
+- A bookmark in the dropped page number stays at the end of the entry, so links to it still land, and a rendered page break inside an entry moves before the entry, since the page marker cannot split a list item.
 - Bookmarks in headers and footers give no anchor, since a header can show on many pages.
 - A link to a bookmark that gives no anchor keeps only its text, so every internal link in the Markdown lands somewhere.
 - Text boxes are read as blocks after the paragraph that anchors them.

@@ -2143,6 +2143,51 @@ fn a_table_of_contents_nests_its_entries_by_their_toc_level() {
 }
 
 #[test]
+fn a_table_of_contents_entry_links_its_title_and_drops_its_page_number() {
+    let styles = paragraph_style_rpr("TOC1", "toc 1", "", "");
+    let entry = |before: &str, title: &str, page: &str, after: &str| {
+        format!(
+            r#"<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr>{before}<w:r><w:t xml:space="preserve">{title}</w:t></w:r><w:r><w:tab/></w:r>{page}{after}</w:p>"#
+        )
+    };
+    let begin = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \o </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>"#;
+    let end = r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#;
+    let linked = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGEREF _Toc1 \h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>4</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>"#;
+    let body = [
+        entry(begin, "1\tScope", linked, ""),
+        entry("", "Annex", "<w:r><w:t>12</w:t></w:r>", ""),
+        entry("", "Notes", "<w:r><w:t>see below</w:t></w:r>", end),
+        r#"<w:p><w:bookmarkStart w:id="1" w:name="_Toc1"/><w:r><w:t>Scope</w:t></w:r></w:p>"#
+            .to_string(),
+    ]
+    .concat();
+
+    assert_eq!(
+        styled(&styles, &body),
+        "- [1\tScope](#_Toc1)\n- Annex\n- Notes\tsee below\n\n<a id=\"_Toc1\"></a>Scope\n"
+    );
+}
+
+#[test]
+fn a_table_of_contents_entry_keeps_tail_anchors_and_moves_page_breaks_before_it() {
+    let styles = paragraph_style_rpr("TOC1", "toc 1", "", "");
+    let begin = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \o </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>"#;
+    let body = [
+        r#"<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr>"#,
+        begin,
+        r#"<w:r><w:t>Marked</w:t></w:r><w:r><w:tab/></w:r><w:bookmarkStart w:id="1" w:name="mark"/><w:r><w:t>3</w:t></w:r></w:p>"#,
+        r#"<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr><w:r><w:t>Turned</w:t></w:r><w:r><w:tab/><w:lastRenderedPageBreak/><w:t>6</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#,
+        r#"<w:p><w:hyperlink w:anchor="mark"><w:r><w:t>back</w:t></w:r></w:hyperlink></w:p>"#,
+    ]
+    .concat();
+
+    assert_eq!(
+        styled(&styles, &body),
+        "<!-- page 1 -->\n\n- Marked<a id=\"mark\"></a>\n\n<!-- page 2 -->\n\n- Turned\n\n[back](#mark)\n"
+    );
+}
+
+#[test]
 fn a_table_of_contents_begun_inside_an_insertion_or_control_lists_its_first_entry() {
     let styles: String = (1..=2)
         .map(|level| paragraph_style_rpr(&format!("TOC{level}"), &format!("toc {level}"), "", ""))
