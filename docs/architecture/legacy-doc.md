@@ -112,11 +112,11 @@ Word 97 to 2003 saved documents as an OLE compound file holding a `WordDocument`
 - A `META` stream whose data does not start with a Windows metafile header is not embedded, so a damaged stream never goes out labelled as a metafile.
 - The compound file's directory is indexed once, so each object storage is found without walking the whole tree again.
 - An object that is not an equation, or that cannot be read, keeps the result Word saved for it.
-- Equations stored as OLE1 packages in `.doc` files are not read yet, since their MTEF version 2 data has no published description, so they show the picture Word saved.
+- An Equation Editor 1.0 object, an OLE1 package whose `\u0001Ole10FmtProgID` stream names `Equation`, reads from its `\u0001Ole10Native` stream (a 32-bit size, then MTEF version 2) with the same reader.
+- MTEF version 2 lays out records like version 3 but stores each character in one byte, read as a Symbol font character in the Greek and symbol faces and otherwise in the Mac Roman or Windows Latin code page that the data's platform byte names.
 
 ## Open
 
-- Reading OLE1 equation packages of `.doc` files.
 - Placing Word 6 and Word 95 text boxes at their drawn object anchors, and Word 6 comments and numbered paragraphs (autonumbered `ANLD` lists).
 - Word 6 East Asian double-byte text stored as 8-bit text.
 - Word 6 and Word 95 pictures that are not metafiles, such as bitmaps.

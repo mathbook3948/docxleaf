@@ -24,6 +24,8 @@ const ENCODING_DEF: u8 = 19;
 const FUTURE: u8 = 100;
 
 const NUDGE: u8 = 0x08;
+const MAC_ROMAN: u32 = 10000;
+const WINDOWS_LATIN: u32 = 1252;
 
 #[cfg(test)]
 thread_local! {
@@ -32,6 +34,9 @@ thread_local! {
 
 const FACE_TEXT: i16 = 1;
 const FACE_FUNCTION: i16 = 2;
+const FACE_LOWER_GREEK: i16 = 4;
+const FACE_UPPER_GREEK: i16 = 5;
+const FACE_SYMBOL: i16 = 6;
 const FACE_VECTOR: i16 = 7;
 const FACE_EXPAND: i16 = 22;
 const FACE_MARKER: i16 = 23;
@@ -39,8 +44,21 @@ const FACE_SPACE: i16 = 24;
 
 pub(crate) fn latex(native: &[u8], max_depth: usize) -> Option<String> {
     let (version, nodes, _) = parse(native, max_depth)?;
+    write(version, &nodes)
+}
+
+pub(crate) fn latex_of_ole1(native: &[u8], max_depth: usize) -> Option<String> {
+    let declared = usize::try_from(u32::from_le_bytes(native.get(..4)?.try_into().ok()?)).ok()?;
+    let body = native.get(4..)?;
+    let body = body.get(..declared.min(body.len()))?;
+    let mut parser = Parser::new(body, max_depth)?;
+    let nodes = parser.list()?;
+    write(parser.version, &nodes)
+}
+
+fn write(version: u8, nodes: &[Node]) -> Option<String> {
     let mut writer = Writer::new(version);
-    writer.line(&nodes);
+    writer.line(nodes);
     if writer.lost {
         return None;
     }
@@ -112,7 +130,7 @@ impl<'b> Parser<'b> {
             max_depth,
         };
         match version {
-            3 => {}
+            2 | 3 => {}
             5 => {
                 parser.string()?;
                 parser.byte()?;
@@ -153,7 +171,7 @@ impl<'b> Parser<'b> {
 
     fn tag(&mut self) -> Option<(u8, u8)> {
         let byte = self.byte()?;
-        if self.version == 3 {
+        if self.version <= 3 {
             return Some((byte & 0x0F, byte >> 4));
         }
         let options = match byte {
@@ -194,7 +212,7 @@ impl<'b> Parser<'b> {
     }
 
     fn record(&mut self, kind: u8, options: u8) -> Option<Option<Node>> {
-        if self.version == 3 && kind > 14 {
+        if self.version <= 3 && kind > 14 {
             return None;
         }
         let node = match kind {
@@ -212,7 +230,7 @@ impl<'b> Parser<'b> {
                 self.ruler()?;
                 None
             }
-            FONT_STYLE_DEF if self.version == 3 => {
+            FONT_STYLE_DEF if self.version <= 3 => {
                 self.skip(2)?;
                 self.string()?;
                 None
@@ -319,7 +337,11 @@ impl<'b> Parser<'b> {
         let face = i16::from(self.byte()?) - 128;
         let mut code = None;
         let embellished;
-        if self.version == 3 {
+        if self.version == 2 {
+            let byte = self.byte()?;
+            code = Some(self.eight_bit(face, byte));
+            embellished = options & 0x02 != 0;
+        } else if self.version <= 3 {
             code = Some(u32::from(self.word()?));
             embellished = options & 0x02 != 0;
         } else {
@@ -346,7 +368,7 @@ impl<'b> Parser<'b> {
                 }
                 self.nudge(options)?;
                 embellishments.push(self.byte()?);
-                if self.version == 3 && self.byte()? != END {
+                if self.version <= 3 && self.byte()? != END {
                     return None;
                 }
             }
@@ -356,6 +378,22 @@ impl<'b> Parser<'b> {
             code,
             embellishments,
         })
+    }
+
+    fn eight_bit(&self, face: i16, code: u8) -> u32 {
+        if matches!(face, FACE_LOWER_GREEK | FACE_UPPER_GREEK | FACE_SYMBOL) {
+            return crate::symbols::to_unicode("Symbol", u32::from(code))
+                .map_or(u32::from(code), u32::from);
+        }
+        let page = if self.bytes.get(1) == Some(&0) {
+            MAC_ROMAN
+        } else {
+            WINDOWS_LATIN
+        };
+        code.checked_sub(0x80)
+            .and_then(|index| crate::pages::table(page)?.get(usize::from(index)).copied())
+            .filter(|unit| *unit != 0)
+            .map_or(u32::from(code), u32::from)
     }
 
     fn template(&mut self, options: u8) -> Option<Node> {
@@ -441,7 +479,7 @@ enum Shape {
 
 impl Shape {
     fn of(version: u8, selector: u8, variation: u16) -> Self {
-        if version == 3 {
+        if version <= 3 {
             Self::v3(selector, variation)
         } else {
             Self::v5(selector, variation)

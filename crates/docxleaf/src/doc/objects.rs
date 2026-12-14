@@ -7,6 +7,9 @@ use crate::math;
 
 const POOL: &str = "ObjectPool";
 const EQUATION: &str = "Equation Native";
+const OLE1_NATIVE: &str = "\u{1}Ole10Native";
+const OLE1_PROGRAM: &str = "\u{1}Ole10FmtProgID";
+const PROGRAM_LIMIT: usize = 256;
 const PREVIEW: &str = "\u{3}META";
 const METAFILE_PICTURE: usize = 8;
 const PLACEABLE: u32 = 0x9AC6_CDD7;
@@ -47,11 +50,15 @@ impl<'c> Objects<'c> {
     }
 
     fn decode(&self, id: u32) -> Option<String> {
-        let index = self.native(id)?;
+        let (index, ole1) = self.native(id)?;
         let size = usize::try_from(self.compound.size(index)?).ok()?;
         self.charge(size)?;
         let native = self.compound.read(index, size)?;
-        math::equation(&native, self.max_depth)
+        if ole1 {
+            math::ole1_equation(&native, self.max_depth)
+        } else {
+            math::equation(&native, self.max_depth)
+        }
     }
 
     fn charge(&self, size: usize) -> Option<()> {
@@ -59,8 +66,17 @@ impl<'c> Objects<'c> {
         Some(())
     }
 
-    fn native(&self, id: u32) -> Option<usize> {
-        self.compound.find(&[POOL, &format!("_{id}"), EQUATION])
+    fn native(&self, id: u32) -> Option<(usize, bool)> {
+        let storage = format!("_{id}");
+        if let Some(index) = self.compound.find(&[POOL, &storage, EQUATION]) {
+            return Some((index, false));
+        }
+        let program = self.compound.find(&[POOL, &storage, OLE1_PROGRAM])?;
+        let name = self.compound.read(program, PROGRAM_LIMIT)?;
+        if !name.get(4..)?.starts_with(b"Equation") {
+            return None;
+        }
+        Some((self.compound.find(&[POOL, &storage, OLE1_NATIVE])?, true))
     }
 
     pub(super) fn preview(&self, id: u32, limit: usize) -> Option<Vec<u8>> {
