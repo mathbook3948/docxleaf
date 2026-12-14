@@ -99,6 +99,7 @@ pub(super) fn story(
         notes: 0,
         comments: 0,
         in_contents: false,
+        open_contents: 0,
     };
     let references = references.map_or(&[][..], References::at);
     let mut next_reference = 0;
@@ -183,6 +184,9 @@ pub(super) fn story(
                 if let Some(mut field) = builder.fields.pop() {
                     if field.instruction.is_some() {
                         builder.decide(&mut field, *position);
+                    }
+                    if field.contents {
+                        builder.open_contents -= 1;
                     }
                     if let Some(link) = field.link.take() {
                         builder.close_link(link);
@@ -301,6 +305,7 @@ struct Builder<'c, 'd> {
     notes: usize,
     comments: usize,
     in_contents: bool,
+    open_contents: usize,
 }
 
 impl Builder<'_, '_> {
@@ -349,6 +354,7 @@ impl Builder<'_, '_> {
         if is_contents_field(&instruction) {
             field.contents = true;
             self.in_contents = true;
+            self.open_contents += 1;
         }
         if let Some(page) = page_field(&instruction) {
             if self.hidden == 1 && self.look_at(position).shown() {
@@ -603,10 +609,7 @@ impl Builder<'_, '_> {
             self.lists.close();
             self.table_depth = level;
         }
-        let in_contents = mem::replace(
-            &mut self.in_contents,
-            self.fields.iter().any(|field| field.contents),
-        );
+        let in_contents = mem::replace(&mut self.in_contents, self.open_contents > 0);
         let role = self.role(&facts, in_contents);
         let page_break = facts
             .page_break

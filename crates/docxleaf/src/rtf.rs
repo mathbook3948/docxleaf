@@ -213,6 +213,7 @@ struct Field {
     depth: usize,
     instruction: String,
     result: Option<(usize, u64)>,
+    contents: bool,
 }
 
 struct Reader {
@@ -234,6 +235,7 @@ struct Reader {
     flows: Vec<Flow>,
     notes: Vec<Note>,
     fields: Vec<Field>,
+    open_contents: usize,
     paragraphs: u64,
 }
 
@@ -261,6 +263,7 @@ impl Reader {
             flows: vec![Flow::default()],
             notes: Vec::new(),
             fields: Vec::new(),
+            open_contents: 0,
             paragraphs: 0,
         }
     }
@@ -495,6 +498,7 @@ impl Reader {
                 depth: self.groups.len(),
                 instruction: String::new(),
                 result: None,
+                contents: false,
             }),
             b"fldinst" => self.group.target = Target::Instruction,
             b"fldrslt" => self.start_result(),
@@ -805,9 +809,7 @@ impl Reader {
     }
 
     fn in_contents(&self) -> bool {
-        self.fields
-            .iter()
-            .any(|field| field.result.is_some() && is_contents_field(&field.instruction))
+        self.open_contents > 0
     }
 
     fn reach(&mut self, level: usize) {
@@ -850,6 +852,10 @@ impl Reader {
         flow.flush_text();
         let start = flow.inlines.len();
         if let Some(field) = self.fields.last_mut() {
+            if field.result.is_none() && is_contents_field(&field.instruction) {
+                field.contents = true;
+                self.open_contents += 1;
+            }
             field.result = Some((start, paragraph));
         }
     }
@@ -858,6 +864,9 @@ impl Reader {
         let Some(field) = self.fields.pop() else {
             return;
         };
+        if field.contents {
+            self.open_contents -= 1;
+        }
         let Some((start, paragraph)) = field.result else {
             return;
         };

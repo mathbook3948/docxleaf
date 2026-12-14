@@ -2143,6 +2143,45 @@ fn a_table_of_contents_nests_its_entries_by_their_toc_level() {
 }
 
 #[test]
+fn a_table_of_contents_begun_inside_an_insertion_or_control_lists_its_first_entry() {
+    let styles: String = (1..=2)
+        .map(|level| paragraph_style_rpr(&format!("TOC{level}"), &format!("toc {level}"), "", ""))
+        .collect();
+    let begin = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \o </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>One</w:t></w:r>"#;
+    let rest = r#"<w:p><w:pPr><w:pStyle w:val="TOC2"/></w:pPr><w:r><w:t>Two</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#;
+    for wrapper in [
+        ("<w:ins w:id=\"1\" w:author=\"a\">", "</w:ins>"),
+        ("<w:sdt><w:sdtContent>", "</w:sdtContent></w:sdt>"),
+    ] {
+        let body = format!(
+            r#"<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr>{}{begin}{}</w:p>{rest}"#,
+            wrapper.0, wrapper.1
+        );
+        assert_eq!(styled(&styles, &body), "- One\n  - Two\n", "{}", wrapper.0);
+    }
+}
+
+#[test]
+fn paragraphs_under_many_open_fields_cost_work_in_proportion() {
+    let styles = paragraph_style_rpr("TOC1", "toc 1", "", "");
+    let work_for = |count: usize| {
+        let open = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> QUOTE x </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>"#;
+        let mut body = format!("<w:p>{}</w:p>", open.repeat(count));
+        for index in 0..count {
+            body.push_str(&format!(
+                r#"<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr><w:r><w:t>entry {index}</w:t></w:r></w:p>"#
+            ));
+        }
+        let before = crate::binding::work();
+        let _ = styled(&styles, &body);
+        crate::binding::work() - before
+    };
+    let small = work_for(200);
+    let large = work_for(800);
+    assert!(large <= 5 * small + 100, "{small} {large}");
+}
+
+#[test]
 fn a_drop_cap_joins_the_paragraph_it_starts() {
     let frame = |kind: &str| {
         format!(r#"<w:pPr><w:framePr w:dropCap="{kind}" w:lines="3" w:wrap="around"/></w:pPr>"#)
