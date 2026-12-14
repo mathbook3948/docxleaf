@@ -1852,6 +1852,27 @@ fn symbol_characters_read_through_their_font_but_not_their_style() {
 }
 
 #[test]
+fn text_in_a_symbol_font_reads_as_its_characters() {
+    let text = "x \u{F071}, q; \u{F061} \u{F071}\u{E001}.\r";
+    let ascii: &[u8] = &[0x4F, 0x4A, 1, 0];
+    let other: &[u8] = &[0x51, 0x4A, 1, 0];
+    let runs: [(usize, &[u8]); 4] = [(2, ascii), (6, &[]), (8, other), (9, &[])];
+    let (mut word, mut table) = word_streams(&[formatted(text, 0, &runs)], &styles(), &[]);
+    let mut fonts = vec![2, 0, 0, 0];
+    for name in ["Times New Roman", "Symbol"] {
+        let mut entry = vec![0u8; 39];
+        entry.extend(name.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
+        fonts.push(u8::try_from(entry.len()).unwrap());
+        fonts.extend(entry);
+    }
+    point_at(&mut word, &mut table, 30, &fonts);
+    assert_eq!(
+        crate::to_markdown(&word_file(&word, &table)).unwrap(),
+        "x θ, θ; α .\n"
+    );
+}
+
+#[test]
 fn a_hidden_page_field_shows_no_number() {
     let text = "Page \u{13} PAGE \u{14}9\u{15}\r";
     let hidden: &[u8] = &[0x3C, 0x08, 1];

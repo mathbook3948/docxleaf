@@ -33,19 +33,28 @@ pub(crate) fn convert_text(font: &str, text: &str) -> String {
         return text.to_string();
     };
     text.chars()
-        .filter_map(|character| {
-            let code = u32::from(character);
-            if character.is_whitespace() {
-                Some(character)
-            } else if code == PRIVATE_USE_SPACE {
-                Some(' ')
-            } else if code > 0xFF && !PRIVATE_USE_GLYPHS.contains(&code) {
-                Some(character)
-            } else {
-                lookup(table, code)
-            }
-        })
+        .filter_map(|character| convert(table, character))
         .collect()
+}
+
+pub(crate) fn convert_char(font: &str, character: char) -> Option<char> {
+    match table_of(font) {
+        Some(table) => convert(table, character),
+        None => Some(character),
+    }
+}
+
+fn convert(table: Table, character: char) -> Option<char> {
+    let code = u32::from(character);
+    if character.is_whitespace() {
+        Some(character)
+    } else if code == PRIVATE_USE_SPACE {
+        Some(' ')
+    } else if code > 0xFF && !PRIVATE_USE_GLYPHS.contains(&code) {
+        Some(character)
+    } else {
+        lookup(table, code)
+    }
 }
 
 fn table_of(font: &str) -> Option<Table> {
