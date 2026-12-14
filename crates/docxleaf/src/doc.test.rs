@@ -1853,10 +1853,11 @@ fn symbol_characters_read_through_their_font_but_not_their_style() {
 
 #[test]
 fn text_in_a_symbol_font_reads_as_its_characters() {
-    let text = "x \u{F071}, q; \u{F061}q \u{F071}\u{E001}.\r";
+    let text = "x \u{F071}, q; \u{F061}q \u{F071}\u{E001}.\u{E9}\r";
     let ascii: &[u8] = &[0x4F, 0x4A, 1, 0];
     let other: &[u8] = &[0x51, 0x4A, 1, 0];
-    let runs: [(usize, &[u8]); 4] = [(2, ascii), (6, &[]), (8, other), (10, &[])];
+    let mixed: &[u8] = &[0x4F, 0x4A, 1, 0, 0x51, 0x4A, 0, 0];
+    let runs: [(usize, &[u8]); 5] = [(2, ascii), (6, &[]), (8, other), (10, &[]), (14, mixed)];
     let mut sheet = styles();
     sheet[0].character = &[0x4F, 0x4A, 0, 0];
     let (mut word, mut table) = word_streams(&[formatted(text, 0, &runs)], &sheet, &[]);
@@ -1870,7 +1871,7 @@ fn text_in_a_symbol_font_reads_as_its_characters() {
     point_at(&mut word, &mut table, 30, &fonts);
     assert_eq!(
         crate::to_markdown(&word_file(&word, &table)).unwrap(),
-        "x θ, θ; αq .\n"
+        "x θ, θ; αq .é\n"
     );
 }
 

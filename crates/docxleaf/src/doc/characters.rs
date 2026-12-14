@@ -1,5 +1,6 @@
 use crate::model::TextStyle;
 use crate::model::Vertical;
+use crate::symbols;
 
 use super::properties::Sprms;
 use super::properties::pages;
@@ -245,8 +246,10 @@ impl Look {
     pub(super) fn fonts_for(&self, character: char) -> [Option<u16>; 2] {
         if character.is_ascii() {
             [self.font_ascii.or(self.font_other), None]
-        } else {
+        } else if symbols::is_private_use(character) {
             [self.font_other, self.font_ascii]
+        } else {
+            [self.font_other, None]
         }
     }
 
