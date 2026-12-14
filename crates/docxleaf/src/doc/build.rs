@@ -463,7 +463,7 @@ impl Builder<'_, '_> {
                 Some(symbol) => symbol,
                 None => return,
             },
-            None => match self.in_font(look.font(), character) {
+            None => match self.in_font(look.fonts_for(character), character) {
                 Some(character) => character,
                 None => return,
             },
@@ -536,13 +536,18 @@ impl Builder<'_, '_> {
         })
     }
 
-    fn in_font(&self, font: Option<u16>, character: char) -> Option<char> {
+    fn in_font(&self, fonts: [Option<u16>; 2], character: char) -> Option<char> {
         if character.is_control() {
             return Some(character);
         }
-        match font.and_then(|font| self.context.fonts.get(usize::from(font))) {
-            Some(font) if symbols::is_symbol_font(font) => symbols::convert_char(font, character),
-            _ => Some(character).filter(|character| !symbols::is_private_use(*character)),
+        let symbol = fonts
+            .into_iter()
+            .flatten()
+            .filter_map(|font| self.context.fonts.get(usize::from(font)))
+            .find(|font| symbols::is_symbol_font(font));
+        match symbol {
+            Some(font) => symbols::convert_char(font, character),
+            None => Some(character).filter(|character| !symbols::is_private_use(*character)),
         }
     }
 

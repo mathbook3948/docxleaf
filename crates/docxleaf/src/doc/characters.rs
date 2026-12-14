@@ -242,8 +242,12 @@ impl Look {
         self.symbol
     }
 
-    pub(super) fn font(&self) -> Option<u16> {
-        self.font_ascii.or(self.font_other)
+    pub(super) fn fonts_for(&self, character: char) -> [Option<u16>; 2] {
+        if character.is_ascii() {
+            [self.font_ascii.or(self.font_other), None]
+        } else {
+            [self.font_other, self.font_ascii]
+        }
     }
 
     pub(super) fn caps(&self) -> bool {
