@@ -126,11 +126,12 @@ pub(super) fn story(
             if at == cp {
                 let ranges = boxes.map(|boxes| boxes.take(*shape)).unwrap_or_default();
                 if builder.hidden == 0 && builder.look_at(*position).shown() {
-                    builder.floating_shape(*shape, !ranges.is_empty());
-                    for range in ranges {
-                        let mut blocks = story(context, range, None, None).blocks;
-                        builder.floating.append(&mut blocks);
-                    }
+                    let mut blocks: Vec<Block> = ranges
+                        .into_iter()
+                        .flat_map(|range| story(context, range, None, None).blocks)
+                        .collect();
+                    builder.floating_shape(*shape, shows_object(&blocks));
+                    builder.floating.append(&mut blocks);
                 }
             }
             next_anchor += 1;
@@ -634,8 +635,8 @@ impl Builder<'_, '_> {
         }
     }
 
-    fn floating_shape(&mut self, id: u32, has_story: bool) {
-        self.drawn_shape(id, has_story);
+    fn floating_shape(&mut self, id: u32, story_shows_object: bool) {
+        self.drawn_shape(id, story_shows_object);
         let drawings = self.context.drawings;
         let members = drawings.members(id);
         if !members.is_empty() && self.context.shown.borrow_mut().first_group(id) {
@@ -645,12 +646,12 @@ impl Builder<'_, '_> {
         }
     }
 
-    fn drawn_shape(&mut self, id: u32, has_story: bool) {
+    fn drawn_shape(&mut self, id: u32, story_shows_object: bool) {
         let drawings = self.context.drawings;
         let Some(shape) = drawings.shape(id) else {
             return;
         };
-        if let Some(picture) = shape.picture.filter(|_| !(shape.ole && has_story)) {
+        if let Some(picture) = shape.picture.filter(|_| !(shape.ole && story_shows_object)) {
             let alt = self.context.shown.borrow_mut().alt(&shape.alt);
             self.inline(Inline::Image {
                 alt,
@@ -770,4 +771,25 @@ fn list_index(value: u16) -> Option<u16> {
         value
     };
     (1..=LAST_LIST).contains(&index).then_some(index)
+}
+
+fn shows_object(blocks: &[Block]) -> bool {
+    blocks.iter().any(|block| match block {
+        Block::Paragraph(paragraph) => inlines_show_object(&paragraph.inlines),
+        Block::Table(table) => table
+            .rows
+            .iter()
+            .flat_map(|row| &row.cells)
+            .any(|cell| shows_object(&cell.blocks)),
+        Block::Math(_) => true,
+        _ => false,
+    })
+}
+
+fn inlines_show_object(inlines: &[Inline]) -> bool {
+    inlines.iter().any(|inline| match inline {
+        Inline::Image { .. } | Inline::Math { .. } => true,
+        Inline::Link { inlines, .. } => inlines_show_object(inlines),
+        _ => false,
+    })
 }
