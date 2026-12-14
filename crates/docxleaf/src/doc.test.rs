@@ -707,6 +707,7 @@ struct Stories<'s> {
     boxes: &'s [&'s str],
     header_boxes: &'s [&'s str],
     sections: &'s [(u32, &'s [u8])],
+    first_box_runs: &'s [(usize, &'s [u8])],
 }
 
 fn with_stories(stories: &Stories<'_>) -> Vec<u8> {
@@ -724,6 +725,7 @@ fn story_streams(stories: &Stories<'_>) -> (Vec<u8>, Vec<u8>) {
         boxes,
         header_boxes,
         sections,
+        first_box_runs,
     } = *stories;
     let comment_texts: Vec<&str> = comments.iter().map(|(_, text)| *text).collect();
     let mut header_texts: Vec<&str> = headers.to_vec();
@@ -745,10 +747,16 @@ fn story_streams(stories: &Stories<'_>) -> (Vec<u8>, Vec<u8>) {
             .chain(&header_texts)
             .chain(&comment_texts)
             .chain(endnotes)
-            .chain(&box_texts)
-            .chain(&header_box_texts)
             .map(|text| body(text)),
     );
+    for (index, text) in box_texts.iter().enumerate() {
+        paragraphs.push(if index == 0 {
+            formatted(text, 0, first_box_runs)
+        } else {
+            body(text)
+        });
+    }
+    paragraphs.extend(header_box_texts.iter().map(|text| body(text)));
     paragraphs.push(body("\r"));
     let (mut word, mut table) = word_streams(&paragraphs, &styles(), sections);
     let length = |text: &str| u32::try_from(text.encode_utf16().count()).unwrap();
@@ -1206,6 +1214,52 @@ fn text_boxes_follow_the_paragraph_of_their_shape() {
     assert_eq!(
         crate::to_markdown(&file).unwrap(),
         "Beforeafter\n\nBoxed\n\nGrouped\n\nIn a group\n\nLast\n\nUnanchored\n"
+    );
+}
+
+#[test]
+fn an_ole_shape_whose_story_shows_the_object_drops_its_preview() {
+    let equation = "\u{13} EMBED Equation.3 \u{14}\u{1}\u{15}\r";
+    let object = object_run(7);
+    let runs: [(usize, &[u8]); 2] = [(19, &object), (20, &[])];
+    let boxes = [(1025, equation), (1026, "Caption\r"), (1027, "Label\r")];
+    let texts: Vec<&str> = boxes.iter().map(|(_, text)| *text).collect();
+    let (mut word, mut table) = story_streams(&Stories {
+        main: "A\u{8}B\u{8}C\u{8}\r",
+        boxes: &texts,
+        first_box_runs: &runs,
+        ..Stories::default()
+    });
+    let shapes = Shapes {
+        texts: 112,
+        anchors_at: 80,
+        boxes: &boxes,
+        anchors: &[(1, 1025), (3, 1026), (5, 1027)],
+    };
+    place_shapes(&mut word, &mut table, &shapes);
+    let picture_shape = |id: u32, flags: u32| {
+        let mut body = described_shape(id, Some(1), "");
+        let fsp_flags = 8 + 8 + 4;
+        body[fsp_flags..fsp_flags + 4].copy_from_slice(&flags.to_le_bytes());
+        body
+    };
+    let store = record(0x0F | (1 << 4), 0xF001, &blip_entry(&png_blip()));
+    let mut drawings = record(0x0F, 0xF000, &store);
+    drawings.push(0);
+    let mut children = picture_shape(1025, 0x0A10);
+    children.extend(picture_shape(1026, 0x0A00));
+    children.extend(picture_shape(1027, 0x0A10));
+    drawings.extend(record(0x0F, 0xF002, &record(0x0F, 0xF003, &children)));
+    point_at(&mut word, &mut table, 100, &drawings);
+    let native = equation_native();
+    let file = compound_streams(&[
+        ("WordDocument", &word),
+        ("1Table", &table),
+        ("ObjectPool/_7/Equation Native", &native),
+    ]);
+    assert_eq!(
+        crate::to_markdown(&file).unwrap(),
+        "AB![]()C![]()\n\n$x^{2}$\n\nCaption\n\nLabel\n"
     );
 }
 
