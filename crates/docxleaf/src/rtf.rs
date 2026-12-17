@@ -1,8 +1,9 @@
 use std::collections::HashMap;
 use std::mem;
 
-use crate::body::is_listing_field;
-use crate::body::link_entry_title;
+use crate::fields::hyperlink;
+use crate::fields::is_listing_field;
+use crate::fields::link_entry_title;
 use crate::grid::CellShape;
 use crate::grid::Merge;
 use crate::grid::Nest;
@@ -884,7 +885,7 @@ impl Reader {
         let Some((start, paragraph)) = field.result else {
             return;
         };
-        let Some(target) = hyperlink(&field.instruction) else {
+        let Some(target) = hyperlink(&field.instruction).filter(|target| !target.is_empty()) else {
             return;
         };
         if paragraph != self.paragraphs {
@@ -993,49 +994,6 @@ fn marker_of(label: &str) -> Marker {
         return Marker::Number(number);
     }
     Marker::Label(label.to_string())
-}
-
-fn hyperlink(instruction: &str) -> Option<String> {
-    let mut words = Vec::new();
-    let mut rest = instruction.trim();
-    while !rest.is_empty() {
-        if let Some(quoted) = rest.strip_prefix('"') {
-            let end = quoted.find('"').unwrap_or(quoted.len());
-            words.push(quoted.get(..end).unwrap_or_default().to_string());
-            rest = quoted.get(end + 1..).unwrap_or_default().trim_start();
-        } else {
-            let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
-            words.push(rest.get(..end).unwrap_or_default().to_string());
-            rest = rest.get(end..).unwrap_or_default().trim_start();
-        }
-    }
-    let mut words = words.into_iter();
-    if !words.next()?.eq_ignore_ascii_case("HYPERLINK") {
-        return None;
-    }
-    let mut address = None;
-    let mut anchor = None;
-    while let Some(word) = words.next() {
-        match word.as_str() {
-            "\\l" => anchor = words.next(),
-            "\\o" | "\\t" => {
-                words.next();
-            }
-            switch if switch.starts_with('\\') => {}
-            _ => {
-                if address.is_none() {
-                    address = Some(word);
-                }
-            }
-        }
-    }
-    let address = address.unwrap_or_default();
-    let target = match anchor {
-        Some(anchor) if address.is_empty() => format!("#{anchor}"),
-        Some(anchor) => format!("{address}#{anchor}"),
-        None => address,
-    };
-    (!target.is_empty()).then_some(target)
 }
 
 #[cfg(test)]

@@ -24,6 +24,7 @@ mod cfb;
 mod dates;
 mod doc;
 mod error;
+mod fields;
 #[cfg(test)]
 mod fixture;
 mod flat;

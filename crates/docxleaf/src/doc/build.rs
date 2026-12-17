@@ -1,12 +1,12 @@
 use std::cell::RefCell;
 use std::mem;
 
-use crate::body::drop_page_leader;
-use crate::body::is_form_choice;
-use crate::body::is_listing_field;
-use crate::body::link_entry_title;
-use crate::body::link_instruction;
-use crate::body::page_field;
+use crate::fields::drop_page_leader;
+use crate::fields::is_form_choice;
+use crate::fields::is_listing_field;
+use crate::fields::link_entry_title;
+use crate::fields::link_instruction;
+use crate::fields::page_field;
 use crate::grid::Nest;
 use crate::lists::Lists;
 use crate::lists::OpenList;

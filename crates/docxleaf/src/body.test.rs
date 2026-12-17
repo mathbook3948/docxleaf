@@ -1,7 +1,13 @@
 use super::*;
 use crate::error::ErrorKind;
+use crate::fields::page_field;
 use crate::fixture::docx;
 use crate::fixture::docx_with;
+use crate::model::PageField;
+use crate::model::PageFormat;
+use crate::model::PageValue;
+use crate::model::SectionStart;
+use crate::model::Table;
 
 fn read_docx(bytes: &[u8]) -> Document {
     crate::fixture::read(bytes).unwrap()
