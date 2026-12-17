@@ -1,6 +1,6 @@
 use std::cell::Cell;
 
-const KINDS: usize = 9;
+const KINDS: usize = Work::ZipEntryRead as usize + 1;
 
 thread_local! {
     static COUNTS: [Cell<usize>; KINDS] = const { [const { Cell::new(0) }; KINDS] };
@@ -25,7 +25,7 @@ pub(crate) enum Work {
     Mtef,
     /// A relationship looked up by id.
     RelationshipLookup,
-    /// A ZIP entry extracted.
+    /// A ZIP entry extracted. It stays last, since it sets how many kinds there are.
     ZipEntryRead,
 }
 
