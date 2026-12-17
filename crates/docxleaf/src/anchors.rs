@@ -17,16 +17,12 @@ pub(crate) fn is_anchor_name(name: &str) -> bool {
 pub(crate) fn resolve(document: &mut Document) {
     for_each_blocks(document, &mut hoist_from_code);
     let mut targets = HashSet::new();
-    for_each_inlines(document, &mut |inlines, _| {
-        collect_targets(inlines, &mut targets)
-    });
+    document.for_each_inlines(&mut |inlines, _| collect_targets(inlines, &mut targets));
     let mut placed = HashSet::new();
-    for_each_inlines(document, &mut |inlines, running| {
+    document.for_each_inlines(&mut |inlines, running| {
         place_anchors(inlines, running, &targets, &mut placed);
     });
-    for_each_inlines(document, &mut |inlines, _| {
-        unwrap_dangling(inlines, &placed)
-    });
+    document.for_each_inlines(&mut |inlines, _| unwrap_dangling(inlines, &placed));
 }
 
 fn for_each_blocks(document: &mut Document, visit: &mut impl FnMut(&mut Vec<Block>)) {
@@ -109,44 +105,6 @@ fn take_anchors(inlines: &mut Vec<Inline>, anchors: &mut Vec<Inline>) {
                 inlines.push(inline);
             }
             _ => inlines.push(inline),
-        }
-    }
-}
-
-pub(crate) fn for_each_inlines(
-    document: &mut Document,
-    visit: &mut impl FnMut(&mut Vec<Inline>, bool),
-) {
-    walk(&mut document.blocks, false, visit);
-    for note in &mut document.notes {
-        walk(&mut note.blocks, false, visit);
-    }
-    for comment in &mut document.comments {
-        walk(&mut comment.blocks, false, visit);
-        for reply in &mut comment.replies {
-            walk(&mut reply.blocks, false, visit);
-        }
-    }
-    for blocks in &mut document.running {
-        walk(blocks, true, visit);
-    }
-}
-
-fn walk(blocks: &mut [Block], running: bool, visit: &mut impl FnMut(&mut Vec<Inline>, bool)) {
-    for block in blocks {
-        match block {
-            Block::Paragraph(paragraph) => visit(&mut paragraph.inlines, running),
-            Block::Table(table) => {
-                for cell in table.rows.iter_mut().flat_map(|row| &mut row.cells) {
-                    walk(&mut cell.blocks, running, visit);
-                }
-            }
-            Block::PageBreak
-            | Block::ManualPageBreak
-            | Block::ParityBreak(_)
-            | Block::SectionEnd
-            | Block::Chapter { .. }
-            | Block::Math(_) => {}
         }
     }
 }

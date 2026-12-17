@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 
-use crate::anchors::for_each_inlines;
 use crate::error::Error;
 use crate::model::Document;
 use crate::model::ImageTarget;
@@ -102,7 +101,7 @@ pub(crate) fn embed(document: &mut Document, package: &mut Package<'_>) -> Resul
         pictures: Vec::new(),
         failure: None,
     };
-    for_each_inlines(document, &mut |inlines, _| embedder.visit(inlines));
+    document.for_each_inlines(&mut |inlines, _| embedder.visit(inlines));
     if let Some(error) = embedder.failure {
         return Err(error);
     }

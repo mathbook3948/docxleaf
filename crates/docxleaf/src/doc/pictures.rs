@@ -3,7 +3,6 @@ use std::collections::HashSet;
 
 use miniz_oxide::inflate::decompress_to_vec_zlib_with_limit;
 
-use crate::anchors::for_each_inlines;
 use crate::model;
 use crate::model::Document;
 use crate::model::ImageTarget;
@@ -500,7 +499,7 @@ pub(super) struct Embedding<'s> {
 pub(super) fn resolve(document: &mut Document, mut embedding: Embedding<'_>) {
     let mut known: HashMap<String, Option<usize>> = HashMap::new();
     let mut pictures = Vec::new();
-    for_each_inlines(document, &mut |inlines, _| {
+    document.for_each_inlines(&mut |inlines, _| {
         visit(inlines, &mut embedding, &mut known, &mut pictures);
     });
     document.pictures = pictures;

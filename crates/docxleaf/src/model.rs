@@ -52,6 +52,45 @@ impl Document {
     pub(crate) fn to_markdown(&self) -> crate::markdown::Rendered {
         crate::markdown::render(self)
     }
+
+    /// Calls `visit` on the inlines of every paragraph of the body, the notes, the comments and
+    /// their replies, and then the headers and footers, telling it whether they are running.
+    pub(crate) fn for_each_inlines(&mut self, visit: &mut impl FnMut(&mut Vec<Inline>, bool)) {
+        let mut content = |inlines: &mut Vec<Inline>| visit(inlines, false);
+        for_each_inlines_in(&mut self.blocks, &mut content);
+        for note in &mut self.notes {
+            for_each_inlines_in(&mut note.blocks, &mut content);
+        }
+        for comment in &mut self.comments {
+            for_each_inlines_in(&mut comment.blocks, &mut content);
+            for reply in &mut comment.replies {
+                for_each_inlines_in(&mut reply.blocks, &mut content);
+            }
+        }
+        for blocks in &mut self.running {
+            for_each_inlines_in(blocks, &mut |inlines| visit(inlines, true));
+        }
+    }
+}
+
+/// Calls `visit` on the inlines of every paragraph in `blocks`, table cells included.
+pub(crate) fn for_each_inlines_in(blocks: &mut [Block], visit: &mut impl FnMut(&mut Vec<Inline>)) {
+    for block in blocks {
+        match block {
+            Block::Paragraph(paragraph) => visit(&mut paragraph.inlines),
+            Block::Table(table) => {
+                for cell in table.rows.iter_mut().flat_map(|row| &mut row.cells) {
+                    for_each_inlines_in(&mut cell.blocks, visit);
+                }
+            }
+            Block::PageBreak
+            | Block::ManualPageBreak
+            | Block::ParityBreak(_)
+            | Block::SectionEnd
+            | Block::Chapter { .. }
+            | Block::Math(_) => {}
+        }
+    }
 }
 
 /// A block of the body, a table cell, or a note.
