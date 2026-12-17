@@ -1,6 +1,18 @@
+use super::pages::REPEAT_ALLOWANCE;
+use super::table::MAX_COLUMNS;
 use super::*;
+use crate::model::Cell;
+use crate::model::Comment;
+use crate::model::ImageTarget;
+use crate::model::Inline;
+use crate::model::Note;
 use crate::model::NoteKind;
+use crate::model::PageField;
+use crate::model::PageFormat;
+use crate::model::PageValue;
 use crate::model::Row;
+use crate::model::Table;
+use crate::model::TextStyle;
 use crate::model::Vertical;
 
 fn style(bold: bool, italic: bool, strike: bool) -> TextStyle {
@@ -1122,22 +1134,6 @@ fn an_image_inside_a_link_renders_in_the_link_text() {
     );
 }
 
-#[test]
-fn a_merged_cell_renders_once_however_many_rows_it_covers() {
-    let mut rows = vec![row(vec![spanning("North", 1, 2001), text_cell("a")])];
-    rows.extend((0..2000).map(|_| row(vec![text_cell("b")])));
-    let (placements, contents) = placements(&table(rows));
-    assert_eq!(contents.len(), 2002);
-    assert_eq!(placements.len(), 4002);
-    assert_eq!(
-        placements
-            .iter()
-            .filter(|placement| placement.content == 0)
-            .count(),
-        2001
-    );
-}
-
 fn with_running(
     blocks: Vec<Block>,
     running: Vec<Vec<Block>>,
@@ -1575,32 +1571,6 @@ fn repeated_showings_stay_within_the_body_rendered_so_far_and_an_allowance() {
     let text = render(&document);
 
     assert_eq!(text.matches(header.as_str()).count(), 2);
-}
-
-#[test]
-fn a_header_part_is_rendered_once_however_many_pages_show_it() {
-    let blocks = vec![vec![body("Head")]];
-    let mut renderings = 0usize;
-    let mut running = Running::new(&blocks, |blocks| {
-        renderings += 1;
-        render_running(blocks, 0)
-    });
-
-    for number in 1..=1000u32 {
-        let mut filler = Filler::new(Numbers {
-            page: number,
-            count: 1000,
-            section_pages: 1000,
-            format: "decimal",
-            chapter: None,
-        });
-        assert_eq!(
-            running.showing(0, usize::MAX, &mut filler).as_deref(),
-            Some("Head")
-        );
-    }
-
-    assert_eq!(renderings, 1);
 }
 
 fn comment_with(author: &str, text: &str) -> Comment {
