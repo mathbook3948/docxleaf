@@ -1,21 +1,3 @@
-#[cfg(test)]
-thread_local! {
-    static WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(test)]
-fn worked(steps: usize) {
-    WORK.with(|work| work.set(work.get().saturating_add(steps)));
-}
-
-#[cfg(not(test))]
-fn worked(_steps: usize) {}
-
-#[cfg(test)]
-pub(super) fn work() -> usize {
-    WORK.with(std::cell::Cell::get)
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct BareUrl {
     pub(super) start: usize,
@@ -59,7 +41,8 @@ impl Host {
             }
             host.end = at.saturating_add(character.len_utf8());
         }
-        worked(host.end.saturating_sub(start));
+        #[cfg(test)]
+        crate::work::Work::BareUrl.add(host.end.saturating_sub(start));
         host
     }
 
@@ -82,7 +65,8 @@ pub(super) fn github_links(markdown: &str) -> Vec<BareUrl> {
     let mut stop = 0;
     let mut index = 0;
     while index < bytes.len() {
-        worked(1);
+        #[cfg(test)]
+        crate::work::Work::BareUrl.add(1);
         let Some((host_start, needs_scheme)) = link_start(bytes, index) else {
             index = index.saturating_add(1);
             continue;
@@ -102,7 +86,8 @@ pub(super) fn github_links(markdown: &str) -> Vec<BareUrl> {
                 .get(index..)
                 .and_then(|tail| tail.find(|c: char| c.is_whitespace() || c == '<'))
                 .map_or(markdown.len(), |at| index.saturating_add(at));
-            worked(stop.saturating_sub(index));
+            #[cfg(test)]
+            crate::work::Work::BareUrl.add(stop.saturating_sub(index));
         }
         let end = trim_trailing(markdown, host_start, stop);
         found.push(BareUrl {
@@ -142,7 +127,8 @@ fn starts_with_ignoring_case(bytes: &[u8], prefix: &str) -> bool {
 
 fn trim_trailing(text: &str, start: usize, mut end: usize) -> usize {
     let url = text.get(start..end).unwrap_or_default();
-    worked(url.len());
+    #[cfg(test)]
+    crate::work::Work::BareUrl.add(url.len());
     let opening = url.matches('(').count();
     let mut closing = url.matches(')').count();
     while end > start {

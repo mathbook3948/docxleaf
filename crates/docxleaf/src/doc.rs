@@ -81,21 +81,6 @@ const LIST_INSTANCES: usize = 148;
 const LEVELS_PER_TABLE: usize = 3;
 
 #[cfg(test)]
-thread_local! {
-    static WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(test)]
-fn worked(steps: usize) {
-    WORK.with(|work| work.set(work.get().saturating_add(steps)));
-}
-
-#[cfg(test)]
-fn work() -> usize {
-    WORK.with(std::cell::Cell::get) + crate::grid::work()
-}
-
-#[cfg(test)]
 #[path = "doc.test.rs"]
 mod tests;
 
@@ -415,7 +400,7 @@ fn fonts(table: &[u8], pair: (u32, u32)) -> Vec<String> {
     let mut names = Vec::new();
     while let Some((size, rest)) = entries.split_first() {
         #[cfg(test)]
-        worked(1);
+        crate::work::Work::Doc.add(1);
         let Some(entry) = rest.get(..usize::from(*size)) else {
             break;
         };

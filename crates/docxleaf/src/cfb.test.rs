@@ -1,6 +1,7 @@
 use super::*;
 use crate::fixture::compound;
 use crate::fixture::compound_streams;
+use crate::work::Work;
 
 #[test]
 fn a_small_stream_is_read_from_the_mini_stream() {
@@ -58,9 +59,9 @@ fn a_chain_that_loops_ends() {
 }
 
 fn work(run: impl FnOnce()) -> usize {
-    WORK.with(|work| work.set(0));
+    let before = Work::Compound.count();
     run();
-    WORK.with(std::cell::Cell::get)
+    Work::Compound.count() - before
 }
 
 fn difat_loop(size: usize, looping: bool) -> Vec<u8> {

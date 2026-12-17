@@ -6,21 +6,6 @@ use crate::model::Cell;
 use crate::model::Row;
 use crate::model::Table;
 
-#[cfg(test)]
-thread_local! {
-    static WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(test)]
-fn worked(steps: usize) {
-    WORK.with(|work| work.set(work.get().saturating_add(steps)));
-}
-
-#[cfg(test)]
-pub(crate) fn work() -> usize {
-    WORK.with(std::cell::Cell::get)
-}
-
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum Merge {
     #[default]
@@ -63,7 +48,7 @@ impl TableBuild {
         let shape = shape.map_or_else(RowShape::default, |shape| {
             let used = shape.cells.len().min(cells.len());
             #[cfg(test)]
-            worked(used);
+            crate::work::Work::Grid.add(used);
             RowShape {
                 left: shape.left,
                 cells: shape.cells.get(..used).unwrap_or_default().to_vec(),
@@ -79,7 +64,7 @@ impl TableBuild {
         let mut edges: Vec<i32> = Vec::new();
         for row in &self.rows {
             #[cfg(test)]
-            worked(row.shape.cells.len() + 1);
+            crate::work::Work::Grid.add(row.shape.cells.len() + 1);
             edges.push(row.shape.left);
             edges.extend(row.shape.cells.iter().filter_map(|cell| cell.right));
         }
@@ -94,7 +79,7 @@ impl TableBuild {
             let mut column = column_of(left);
             for (index, blocks) in raw.cells.into_iter().enumerate() {
                 #[cfg(test)]
-                worked(1);
+                crate::work::Work::Grid.add(1);
                 let shape = raw.shape.cells.get(index).copied().unwrap_or_default();
                 let span = match shape.right {
                     Some(right) if right > left => {

@@ -250,7 +250,7 @@ fn weight(element: Element<'_>) -> u64 {
     let mut pending = vec![element];
     while let Some(element) = pending.pop() {
         #[cfg(test)]
-        binding::worked(1);
+        crate::work::Work::Binding.add(1);
         total = total.saturating_add(1);
         for child in element.children() {
             match child {

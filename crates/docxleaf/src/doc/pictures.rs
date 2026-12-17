@@ -260,7 +260,7 @@ pub(super) fn picture(blip: Blip, streams: [&[u8]; 3], budget: &mut usize) -> Op
             }
             *budget -= claimed;
             #[cfg(test)]
-            super::worked(claimed);
+            crate::work::Work::Doc.add(claimed);
             let mut bytes = decompress_to_vec_zlib_with_limit(raw, claimed).ok()?;
             *budget += claimed - bytes.len();
             bytes.shrink_to_fit();
@@ -335,7 +335,7 @@ fn records(bytes: &[u8]) -> impl Iterator<Item = (u16, u16, usize, &[u8])> {
     let mut at = 0;
     std::iter::from_fn(move || {
         #[cfg(test)]
-        super::worked(1);
+        crate::work::Work::Doc.add(1);
         let header = u16_at(bytes, at)?;
         let kind = u16_at(bytes, at + 2)?;
         let length = usize::try_from(u32_at(bytes, at + 4)?).ok()?;
@@ -371,14 +371,14 @@ fn outside(bytes: &[u8], depth: usize, drawings: &mut Drawings) {
     }
     for (header, kind, _, body) in records(bytes) {
         #[cfg(test)]
-        super::worked(1);
+        crate::work::Work::Doc.add(1);
         if header & CONTAINER != CONTAINER {
             continue;
         }
         if kind == GROUP {
             for (_, child, _, inner) in records(body) {
                 #[cfg(test)]
-                super::worked(1);
+                crate::work::Work::Doc.add(1);
                 if child != GROUP && child != SHAPE_CONTAINER {
                     continue;
                 }
@@ -409,7 +409,7 @@ fn inside(bytes: &[u8], depth: usize, found: &mut Vec<u32>) {
     }
     for (header, kind, _, body) in records(bytes) {
         #[cfg(test)]
-        super::worked(1);
+        crate::work::Work::Doc.add(1);
         if kind == SHAPE_ID {
             found.extend(u32_at(body, 0));
         } else if header & CONTAINER == CONTAINER {
@@ -446,7 +446,7 @@ fn properties(table: &[u8], count: usize, shape: &mut Shape) {
     let mut complex = count * PROPERTY;
     for index in 0..count {
         #[cfg(test)]
-        super::worked(1);
+        crate::work::Work::Doc.add(1);
         let (Some(tag), Some(value)) = (
             u16_at(table, index * PROPERTY),
             u32_at(table, index * PROPERTY + 2),

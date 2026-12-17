@@ -117,7 +117,7 @@ pub(super) fn story(
         .zip(&text.cps[first..last]);
     for ((character, position), cp) in characters {
         #[cfg(test)]
-        super::worked(1);
+        crate::work::Work::Doc.add(1);
         while let Some((at, name)) = bookmarks.get(next_bookmark)
             && at <= cp
         {

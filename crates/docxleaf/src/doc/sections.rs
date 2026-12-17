@@ -35,7 +35,7 @@ impl Sections {
         let mut shapes = HashMap::new();
         for index in 0..count {
             #[cfg(test)]
-            super::worked(1);
+            crate::work::Work::Doc.add(1);
             let (Some(end), Some(sepx)) = (
                 u32_at(plc, (index + 1) * 4),
                 u32_at(plc, (count + 1) * 4 + index * SED + 2),
@@ -103,7 +103,7 @@ fn shape_of(word: &[u8], sepx: u32) -> Shape {
     };
     for (code, operand) in Sprms::new(grpprl) {
         #[cfg(test)]
-        super::worked(1);
+        crate::work::Work::Doc.add(1);
         match code {
             BREAK_KIND => {
                 shape.start = match operand.first() {

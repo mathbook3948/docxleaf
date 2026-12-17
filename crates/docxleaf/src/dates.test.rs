@@ -1,4 +1,5 @@
 use super::*;
+use crate::work::Work;
 
 fn shown(value: &str, picture: &str) -> String {
     match Moment::parse(value).unwrap().format(picture, true) {
@@ -37,10 +38,10 @@ fn a_long_picture_is_read_in_one_pass() {
         "d".repeat(4000),
         "dx".repeat(2000),
     ] {
-        SCANNED.with(|scanned| scanned.set(0));
+        let before = Work::DateScan.count();
         let moment = Moment::parse("2026-10-22").unwrap();
         let _ = moment.format(&picture, true);
-        let scanned = SCANNED.with(std::cell::Cell::get);
+        let scanned = Work::DateScan.count() - before;
         assert!(scanned <= picture.len(), "{scanned} for {}", picture.len());
     }
 }

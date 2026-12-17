@@ -99,7 +99,7 @@ fn entries(
     let data = (count + 1) * 4;
     (0..count).filter_map(move |index| {
         #[cfg(test)]
-        super::worked(1);
+        crate::work::Work::Doc.add(1);
         let cp = u32_at(plc, index * 4)?;
         let entry = plc.get(data + index * size..data + (index + 1) * size)?;
         Some((cp, index, entry))
@@ -117,7 +117,7 @@ fn authors(mut owners: &[u8]) -> Vec<String> {
     let mut authors = Vec::new();
     while let Some(length) = u16_at(owners, 0) {
         #[cfg(test)]
-        super::worked(1);
+        crate::work::Work::Doc.add(1);
         let end = 2 + usize::from(length) * 2;
         let Some(units) = owners.get(2..end) else {
             break;

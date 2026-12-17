@@ -34,7 +34,7 @@ impl FieldKinds {
             let data = (count + 1) * 4;
             for index in 0..count {
                 #[cfg(test)]
-                super::worked(1);
+                crate::work::Work::Doc.add(1);
                 let (Some(cp), Some(entry)) = (
                     u32_at(plc, index * 4),
                     plc.get(data + index * ENTRY..data + (index + 1) * ENTRY),

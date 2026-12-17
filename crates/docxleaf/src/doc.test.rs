@@ -8,6 +8,7 @@ use crate::fixture::word_97;
 use crate::fixture::word_97_with_lists;
 use crate::fixture::word_file;
 use crate::fixture::word_streams;
+use crate::work::Work;
 
 const IN_TABLE: [u8; 3] = [0x16, 0x24, 1];
 const ROW_END: [u8; 6] = [0x16, 0x24, 1, 0x17, 0x24, 1];
@@ -2320,4 +2321,8 @@ fn one_long_drop_down_entry_shown_many_times_stays_linear() {
             file.len()
         );
     }
+}
+
+pub(super) fn work() -> usize {
+    Work::Doc.count() + Work::Grid.count()
 }
