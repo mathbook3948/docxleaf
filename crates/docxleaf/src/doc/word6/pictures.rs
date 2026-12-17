@@ -79,7 +79,7 @@ impl<'w> Pictures<'w> {
         }
         self.budget -= total;
         #[cfg(test)]
-        super::super::worked(total);
+        crate::work::Work::Doc.add(total);
         let size = |value: usize| u32::try_from(value).ok();
         let start = size(self.data.len())?;
         let mut picture = vec![0u8; HEADER];

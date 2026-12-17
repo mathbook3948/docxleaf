@@ -1,4 +1,5 @@
 use super::*;
+use crate::work::Work;
 
 const VARIABLE: u8 = 0x83;
 const NUMBER: u8 = 0x88;
@@ -53,9 +54,9 @@ fn template(selector: u8, variation: u8, items: &[Vec<u8>]) -> Vec<u8> {
 }
 
 fn work(run: impl FnOnce()) -> usize {
-    WORK.with(|work| work.set(0));
+    let before = Work::Mtef.count();
     run();
-    WORK.with(std::cell::Cell::get)
+    Work::Mtef.count() - before
 }
 
 #[test]

@@ -240,7 +240,7 @@ pub(super) fn translate_with(
     let mut out = Vec::new();
     for (code, operand) in old_sprms(grpprl) {
         #[cfg(test)]
-        super::super::worked(1);
+        crate::work::Work::Doc.add(1);
         let mut sprm = Vec::new();
         match code {
             OLD_SYMBOL => {

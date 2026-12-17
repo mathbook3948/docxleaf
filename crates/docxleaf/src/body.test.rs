@@ -8,6 +8,7 @@ use crate::model::PageFormat;
 use crate::model::PageValue;
 use crate::model::SectionStart;
 use crate::model::Table;
+use crate::work::Work;
 
 fn read_docx(bytes: &[u8]) -> Document {
     crate::fixture::read(bytes).unwrap()
@@ -1450,9 +1451,9 @@ fn relationship_lookups_stay_one_per_reference_however_many_relationships_there_
     let body = format!("<w:p>{links}</w:p>") + &final_section(&references);
     let bytes = docx_with(&body, &[("rels", &rels), ("header1", &header_part("H"))]);
 
-    crate::package::RELATIONSHIP_LOOKUPS.with(|lookups| lookups.set(0));
+    let before = Work::RelationshipLookup.count();
     let document = read_docx(&bytes);
-    let lookups = crate::package::RELATIONSHIP_LOOKUPS.with(std::cell::Cell::get);
+    let lookups = Work::RelationshipLookup.count() - before;
 
     assert_eq!(document.running.len(), 1);
     assert_eq!(lookups, many + 1);
@@ -2273,9 +2274,9 @@ fn paragraphs_under_many_open_fields_cost_work_in_proportion() {
                 r#"<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr><w:r><w:t>entry {index}</w:t></w:r></w:p>"#
             ));
         }
-        let before = crate::binding::work();
+        let before = Work::Binding.count();
         let _ = styled(&styles, &body);
-        crate::binding::work() - before
+        Work::Binding.count() - before
     };
     let small = work_for(200);
     let large = work_for(800);

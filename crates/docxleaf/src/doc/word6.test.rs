@@ -299,9 +299,9 @@ fn work_for(count: usize, text: &[u8], runs: &[(usize, &[u8])]) -> usize {
         })
         .collect();
     let bytes = word_6(&file(&paragraphs, &styles, &[("Arial", 0), ("Symbol", 2)]));
-    let before = super::super::work();
+    let before = super::super::tests::work();
     let _ = crate::to_markdown(&bytes);
-    super::super::work() - before
+    super::super::tests::work() - before
 }
 
 #[test]
@@ -429,9 +429,9 @@ fn word_6_pictures_that_overlap_copy_no_more_than_the_stream() {
             }
             (locations, bytes)
         });
-        let before = super::super::work();
+        let before = super::super::tests::work();
         crate::to_markdown(&file).unwrap();
-        (super::super::work() - before, file.len())
+        (super::super::tests::work() - before, file.len())
     };
     for pictures in [200, 800] {
         let (work, size) = count(pictures);

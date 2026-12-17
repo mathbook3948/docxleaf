@@ -1,5 +1,6 @@
 use crate::fixture::read;
 use crate::fixture::zip;
+use crate::work::Work;
 
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const W14: &str = "http://schemas.microsoft.com/office/word/2010/wordml";
@@ -372,9 +373,9 @@ fn sections_past_the_budget_stay_linear() {
                 "<d:item/>".repeat(sections * 64)
             );
             let body = section("/d:data[1]/d:items[1]/d:item", &template).repeat(sections);
-            let before = crate::binding::work();
+            let before = Work::Binding.count();
             docx(&body, &data);
-            crate::binding::work() - before
+            Work::Binding.count() - before
         };
         let small = work(256);
         let large = work(1024);

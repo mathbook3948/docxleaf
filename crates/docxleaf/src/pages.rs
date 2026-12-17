@@ -1,3 +1,19 @@
+pub(crate) fn of_charset(charset: i32) -> Option<u32> {
+    Some(match charset {
+        77 => 10000,
+        161 => 1253,
+        162 => 1254,
+        163 => 1258,
+        177 => 1255,
+        178 => 1256,
+        186 => 1257,
+        204 => 1251,
+        222 => 874,
+        238 => 1250,
+        _ => return None,
+    })
+}
+
 pub(crate) fn table(page: u32) -> Option<&'static [u16; 128]> {
     match page {
         437 => Some(&CP437),

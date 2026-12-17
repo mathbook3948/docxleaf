@@ -36,11 +36,6 @@ struct Entry {
     local_offset: u64,
 }
 
-#[cfg(test)]
-thread_local! {
-    pub(crate) static ENTRY_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
 #[derive(Debug)]
 pub(crate) struct Archive<'a> {
     source: Source<'a>,
@@ -140,7 +135,7 @@ impl<'a> Archive<'a> {
                     return Ok(None);
                 };
                 #[cfg(test)]
-                ENTRY_READS.with(|reads| reads.set(reads.get().saturating_add(1)));
+                crate::work::Work::ZipEntryRead.add(1);
                 self.extract(bytes, entry)?
             }
             Source::Loose(parts) => {

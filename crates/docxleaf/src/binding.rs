@@ -185,7 +185,7 @@ impl Stores {
 
     pub(crate) fn item(&self, items: &Items, index: u32) -> Option<u32> {
         #[cfg(test)]
-        worked(1);
+        crate::work::Work::Binding.add(1);
         let at = *self.paths.get(&(items.parent, items.name, index))?;
         self.span_in(at, items.store).map(|_| at)
     }
@@ -551,21 +551,6 @@ pub(crate) fn displayed(value: &str, multiline: bool) -> Vec<String> {
                 .collect()
         })
         .collect()
-}
-
-#[cfg(test)]
-thread_local! {
-    static WORK: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(test)]
-pub(crate) fn worked(steps: u64) {
-    WORK.with(|work| work.set(work.get().saturating_add(steps)));
-}
-
-#[cfg(test)]
-pub(crate) fn work() -> u64 {
-    WORK.with(std::cell::Cell::get)
 }
 
 #[cfg(test)]

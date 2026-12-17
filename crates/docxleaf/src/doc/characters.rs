@@ -139,7 +139,7 @@ impl Change {
         let mut change = Self::default();
         for (code, operand) in Sprms::new(sprms) {
             #[cfg(test)]
-            super::worked(1);
+            crate::work::Work::Doc.add(1);
             let Some(value) = operand.first().copied() else {
                 continue;
             };
@@ -298,7 +298,7 @@ impl<'w> Characters<'w> {
             let crun = usize::from(fkp[FKP - 1]);
             for index in 0..crun {
                 #[cfg(test)]
-                super::worked(1);
+                crate::work::Work::Doc.add(1);
                 let (Some(start), Some(end)) =
                     (u32_at(fkp, index * 4), u32_at(fkp, (index + 1) * 4))
                 else {

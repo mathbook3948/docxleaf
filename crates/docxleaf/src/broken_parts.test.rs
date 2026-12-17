@@ -3,6 +3,7 @@ use crate::fixture::W;
 use crate::fixture::W15;
 use crate::fixture::zip_deflated;
 use crate::to_markdown;
+use crate::work::Work;
 
 const RELS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
 const KIND: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -384,12 +385,12 @@ fn many_references_to_one_damaged_header_read_it_once() {
         &[],
     );
 
-    crate::zip::ENTRY_READS.with(|reads| reads.set(0));
+    let before = Work::ZipEntryRead.count();
     let text = to_markdown(&baseline).unwrap();
-    let without = crate::zip::ENTRY_READS.with(std::cell::Cell::get);
-    crate::zip::ENTRY_READS.with(|reads| reads.set(0));
+    let without = Work::ZipEntryRead.count() - before;
+    let before = Work::ZipEntryRead.count();
     assert_eq!(to_markdown(&bytes).unwrap(), text);
-    let with = crate::zip::ENTRY_READS.with(std::cell::Cell::get);
+    let with = Work::ZipEntryRead.count() - before;
 
     assert_eq!(with, without + 1);
 }

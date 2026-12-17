@@ -41,7 +41,7 @@ impl TextBoxes {
         let cps = super::bounds(plc.get(..data).unwrap_or_default(), story);
         for index in 0..count.saturating_sub(1) {
             #[cfg(test)]
-            super::worked(1);
+            crate::work::Work::Doc.add(1);
             let entry = data + index * TEXT_BOX_ENTRY;
             let (Some(start), Some(end), Some(reusable), Some(shape)) = (
                 cps.get(index).copied(),
@@ -67,7 +67,7 @@ impl TextBoxes {
         let data = (count + 1) * 4;
         for index in 0..count {
             #[cfg(test)]
-            super::worked(1);
+            crate::work::Work::Doc.add(1);
             let (Some(cp), Some(shape)) = (
                 u32_at(plc, index * 4),
                 u32_at(plc, data + index * SHAPE_ENTRY),
@@ -97,7 +97,7 @@ impl TextBoxes {
             .iter()
             .map(|index| {
                 #[cfg(test)]
-                super::worked(1);
+                crate::work::Work::Doc.add(1);
                 self.ranges[*index]
             })
             .collect()

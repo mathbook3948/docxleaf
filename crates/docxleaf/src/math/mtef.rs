@@ -27,11 +27,6 @@ const NUDGE: u8 = 0x08;
 const MAC_ROMAN: u32 = 10000;
 const WINDOWS_LATIN: u32 = 1252;
 
-#[cfg(test)]
-thread_local! {
-    static WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
 const FACE_TEXT: i16 = 1;
 const FACE_FUNCTION: i16 = 2;
 const FACE_LOWER_GREEK: i16 = 4;
@@ -142,7 +137,7 @@ impl<'b> Parser<'b> {
 
     fn byte(&mut self) -> Option<u8> {
         #[cfg(test)]
-        WORK.with(|work| work.set(work.get() + 1));
+        crate::work::Work::Mtef.add(1);
         let byte = *self.bytes.get(self.at)?;
         self.at += 1;
         Some(byte)
@@ -617,7 +612,7 @@ impl Writer {
 
     fn raw(&mut self, text: &str) {
         #[cfg(test)]
-        WORK.with(|work| work.set(work.get() + 1));
+        crate::work::Work::Mtef.add(1);
         join(&mut self.out, &mut self.joint, text);
     }
 

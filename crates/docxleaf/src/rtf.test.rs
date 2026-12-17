@@ -2,6 +2,7 @@ use super::*;
 use crate::model::Cell;
 use crate::model::Row;
 use crate::model::Table;
+use crate::work::Work;
 
 fn read_text(rtf: &str) -> Chunk {
     read(rtf.replace("#u", "\\u").as_bytes(), &Limits::default())
@@ -457,9 +458,9 @@ fn rows_sharing_one_wide_shape_stay_linear() {
                 .collect::<String>(),
             r"\pard\intbl b\cell\row".repeat(rows)
         );
-        let before = super::work();
+        let before = Work::Grid.count();
         read_text(&rtf);
-        super::work() - before
+        Work::Grid.count() - before
     };
     let small = work(1000);
     let large = work(4000);

@@ -49,11 +49,6 @@ pub(crate) struct Part {
     by_id: HashMap<String, usize>,
 }
 
-#[cfg(test)]
-thread_local! {
-    pub(crate) static RELATIONSHIP_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
 #[derive(Clone, Debug)]
 struct Relationship {
     id: String,
@@ -284,7 +279,7 @@ impl Part {
 
     fn relationship(&self, id: &str, suffix: &str) -> Option<&Relationship> {
         #[cfg(test)]
-        RELATIONSHIP_LOOKUPS.with(|lookups| lookups.set(lookups.get().saturating_add(1)));
+        crate::work::Work::RelationshipLookup.add(1);
         self.by_id
             .get(id)
             .and_then(|index| self.relationships.get(*index))

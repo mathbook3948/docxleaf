@@ -1,4 +1,5 @@
 use super::*;
+use crate::work::Work;
 
 fn linked(markdown: &str) -> Vec<&str> {
     github_links(markdown)
@@ -43,12 +44,12 @@ fn finding_links_is_linear_in_the_text() {
     ] {
         let small = pattern.repeat(2000);
         let large = pattern.repeat(8000);
-        let before = work();
+        let before = Work::BareUrl.count();
         github_links(&small);
-        let small_work = work().saturating_sub(before);
-        let before = work();
+        let small_work = Work::BareUrl.count().saturating_sub(before);
+        let before = Work::BareUrl.count();
         github_links(&large);
-        let large_work = work().saturating_sub(before);
+        let large_work = Work::BareUrl.count().saturating_sub(before);
         assert!(
             large_work <= 5 * small_work + 64,
             "{pattern}: {small_work} then {large_work}"

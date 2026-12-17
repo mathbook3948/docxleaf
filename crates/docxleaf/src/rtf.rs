@@ -965,22 +965,12 @@ fn merged(inlines: Vec<Inline>) -> Vec<Inline> {
 }
 
 fn page_of_charset(charset: i32, default_page: u32) -> Option<u32> {
-    Some(match charset {
-        0 => 1252,
-        1 => default_page,
-        77 => 10000,
-        161 => 1253,
-        162 => 1254,
-        163 => 1258,
-        177 => 1255,
-        178 => 1256,
-        186 => 1257,
-        204 => 1251,
-        222 => 874,
-        238 => 1250,
-        255 => 437,
-        _ => return None,
-    })
+    match charset {
+        0 => Some(1252),
+        1 => Some(default_page),
+        255 => Some(437),
+        _ => pages::of_charset(charset),
+    }
 }
 
 fn marker_of(label: &str) -> Marker {
@@ -994,11 +984,6 @@ fn marker_of(label: &str) -> Marker {
         return Marker::Number(number);
     }
     Marker::Label(label.to_string())
-}
-
-#[cfg(test)]
-fn work() -> usize {
-    crate::grid::work()
 }
 
 #[cfg(test)]

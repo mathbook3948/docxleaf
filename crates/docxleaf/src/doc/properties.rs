@@ -90,7 +90,7 @@ impl Facts {
     pub(super) fn apply(&mut self, sprms: &[u8], mut shape: Option<&mut RowShape>) {
         for (code, operand) in Sprms::new(sprms) {
             #[cfg(test)]
-            super::worked(1);
+            crate::work::Work::Doc.add(1);
             let flag = operand.first().is_some_and(|value| *value != 0);
             match code {
                 IN_TABLE => self.in_table = flag,
@@ -237,7 +237,7 @@ pub(super) fn pages<'w>(word: &'w [u8], table: &[u8], plc: (u32, u32)) -> Vec<&'
     let mut seen = HashSet::new();
     for index in 0..count {
         #[cfg(test)]
-        super::worked(1);
+        crate::work::Work::Doc.add(1);
         let Some(page) = u32_at(bins, (count + 1) * 4 + index * 4).map(|pn| pn & PAGE_MASK) else {
             break;
         };
@@ -297,7 +297,7 @@ fn read_fkp(fkp: &[u8], huge: &mut Huge<'_>, runs: &mut Vec<Run>) {
     let crun = usize::from(fkp[FKP - 1]);
     for index in 0..crun {
         #[cfg(test)]
-        super::worked(1);
+        crate::work::Work::Doc.add(1);
         let (Some(start), Some(end)) = (u32_at(fkp, index * 4), u32_at(fkp, (index + 1) * 4))
         else {
             return;
@@ -500,7 +500,7 @@ fn chain_has_name(styles: &[Option<Style>], index: usize, test: fn(&str) -> bool
     let mut current = index;
     for _ in 0..MAX_STYLE_CHAIN {
         #[cfg(test)]
-        super::worked(1);
+        crate::work::Work::Doc.add(1);
         let Some(Some(style)) = styles.get(current) else {
             return false;
         };
@@ -522,7 +522,7 @@ fn resolve(styles: &[Option<Style>], index: usize) -> StyleRole {
     let mut current = index;
     for _ in 0..MAX_STYLE_CHAIN {
         #[cfg(test)]
-        super::worked(1);
+        crate::work::Work::Doc.add(1);
         let Some(Some(style)) = styles.get(current) else {
             break;
         };
@@ -583,7 +583,7 @@ fn read_styles(table: &[u8], range: (u32, u32)) -> Vec<Option<Style>> {
     let mut at = 2 + usize::from(header);
     for _ in 0..count {
         #[cfg(test)]
-        super::worked(1);
+        crate::work::Work::Doc.add(1);
         let Some(size) = u16_at(sheet, at).map(usize::from) else {
             break;
         };
@@ -651,7 +651,7 @@ fn changes(styles: &[Option<Style>]) -> Vec<Change> {
         let mut current = index;
         while changes.get(current).is_some_and(Option::is_none) && chain.len() < MAX_STYLE_CHAIN {
             #[cfg(test)]
-            super::worked(1);
+            crate::work::Work::Doc.add(1);
             if chain.contains(&current) {
                 break;
             }

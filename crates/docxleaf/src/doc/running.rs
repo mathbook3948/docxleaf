@@ -27,7 +27,7 @@ pub(super) fn read(
     for section in 0..sections {
         for (slot, shown) in current.iter_mut().enumerate() {
             #[cfg(test)]
-            super::worked(1);
+            crate::work::Work::Doc.add(1);
             let index = SEPARATORS + section * PER_SECTION + slot;
             if index >= stories {
                 continue;
