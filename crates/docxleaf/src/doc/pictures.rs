@@ -551,3 +551,7 @@ fn visit(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "pictures.test.rs"]
+mod tests;

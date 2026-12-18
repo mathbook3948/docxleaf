@@ -119,3 +119,7 @@ fn shape_of(word: &[u8], sepx: u32) -> Shape {
     }
     shape
 }
+
+#[cfg(test)]
+#[path = "sections.test.rs"]
+mod tests;

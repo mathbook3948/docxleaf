@@ -54,3 +54,7 @@ pub(super) fn read(
     }
     (running, slots)
 }
+
+#[cfg(test)]
+#[path = "running.test.rs"]
+mod tests;

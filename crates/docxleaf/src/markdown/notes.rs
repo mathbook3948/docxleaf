@@ -131,3 +131,7 @@ fn indent_lines(text: &str, skip_first: bool) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
+
+#[cfg(test)]
+#[path = "notes.test.rs"]
+mod tests;

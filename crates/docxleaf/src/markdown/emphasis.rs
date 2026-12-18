@@ -499,3 +499,7 @@ fn is_punctuation(character: char) -> bool {
                 | '\u{FF5F}'..='\u{FF65}'
         )
 }
+
+#[cfg(test)]
+#[path = "emphasis.test.rs"]
+mod tests;

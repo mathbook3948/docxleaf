@@ -53,3 +53,7 @@ fn read_names(sttb: &[u8]) -> Vec<String> {
     }
     names
 }
+
+#[cfg(test)]
+#[path = "bookmarks.test.rs"]
+mod tests;

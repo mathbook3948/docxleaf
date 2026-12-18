@@ -267,3 +267,7 @@ impl<'e> Reader<'_, 'e> {
         self.fields.flush(&mut content.pieces);
     }
 }
+
+#[cfg(test)]
+#[path = "fields.test.rs"]
+mod tests;

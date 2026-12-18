@@ -144,3 +144,7 @@ fn compact(group: &[u8]) -> Vec<u8> {
         .flat_map(|(_, (_, sprm))| sprm.iter().copied())
         .collect()
 }
+
+#[cfg(test)]
+#[path = "modifiers.test.rs"]
+mod tests;

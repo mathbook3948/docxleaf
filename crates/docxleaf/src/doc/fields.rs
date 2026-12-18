@@ -80,3 +80,7 @@ impl FieldKinds {
             .is_ok()
     }
 }
+
+#[cfg(test)]
+#[path = "fields.test.rs"]
+mod tests;

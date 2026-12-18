@@ -453,3 +453,7 @@ fn run_text(element: Element<'_>, text: &mut String) {
 fn collapsed(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
+
+#[cfg(test)]
+#[path = "graphics.test.rs"]
+mod tests;

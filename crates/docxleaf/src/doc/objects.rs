@@ -105,3 +105,7 @@ fn is_metafile(picture: &[u8]) -> bool {
         || (matches!(word(0), Some(MEMORY_METAFILE | DISK_METAFILE))
             && word(2) == Some(METAFILE_HEADER_WORDS))
 }
+
+#[cfg(test)]
+#[path = "objects.test.rs"]
+mod tests;

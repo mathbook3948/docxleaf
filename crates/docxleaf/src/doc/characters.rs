@@ -367,3 +367,7 @@ impl<'w> Characters<'w> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "characters.test.rs"]
+mod tests;
