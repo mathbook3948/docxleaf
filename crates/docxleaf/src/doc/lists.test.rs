@@ -4,10 +4,10 @@ use crate::doc::tests::body;
 use crate::doc::tests::markdown;
 use crate::doc::tests::styled;
 use crate::doc::tests::styles;
-use crate::fixture::WordLevel;
-use crate::fixture::WordList;
-use crate::fixture::WordParagraph;
-use crate::fixture::word_97_with_lists;
+use crate::fixture::word::WordLevel;
+use crate::fixture::word::WordList;
+use crate::fixture::word::WordParagraph;
+use crate::fixture::word::word_97_with_lists;
 
 fn listed<'s>(text: &'s str, sprms: &'s [u8]) -> WordParagraph<'s> {
     styled(text, 0, sprms)

@@ -12,8 +12,8 @@ use crate::doc::tests::record;
 use crate::doc::tests::shape;
 use crate::doc::tests::story_streams;
 use crate::doc::tests::work;
-use crate::fixture::compound_streams;
-use crate::fixture::word_file;
+use crate::fixture::compound::compound_streams;
+use crate::fixture::word::word_file;
 use crate::limits::Limits;
 
 fn place_drawing(word: &mut [u8], table: &mut Vec<u8>, mut children: Vec<u8>, groups: &[&[u32]]) {

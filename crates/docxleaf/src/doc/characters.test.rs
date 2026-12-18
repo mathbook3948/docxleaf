@@ -7,11 +7,11 @@ use crate::doc::tests::markdown;
 use crate::doc::tests::point_at;
 use crate::doc::tests::styled;
 use crate::doc::tests::styles;
-use crate::fixture::WordParagraph;
-use crate::fixture::WordStyle;
-use crate::fixture::word_97;
-use crate::fixture::word_file;
-use crate::fixture::word_streams;
+use crate::fixture::word::WordParagraph;
+use crate::fixture::word::WordStyle;
+use crate::fixture::word::word_97;
+use crate::fixture::word::word_file;
+use crate::fixture::word::word_streams;
 
 #[test]
 fn runs_show_their_formatting() {

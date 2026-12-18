@@ -3,7 +3,7 @@ use crate::doc::tests::body;
 use crate::doc::tests::styled;
 use crate::doc::tests::styles;
 use crate::doc::tests::work;
-use crate::fixture::word_97;
+use crate::fixture::word::word_97;
 
 #[test]
 fn many_sections_sharing_their_properties_stay_linear() {

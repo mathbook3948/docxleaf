@@ -2,7 +2,7 @@ use crate::doc::read;
 use crate::doc::tests::Stories;
 use crate::doc::tests::story_streams;
 use crate::doc::tests::with_stories;
-use crate::fixture::word_file;
+use crate::fixture::word::word_file;
 use crate::limits::Limits;
 
 #[test]

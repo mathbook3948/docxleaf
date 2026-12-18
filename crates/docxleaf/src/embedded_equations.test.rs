@@ -1,4 +1,4 @@
-use crate::fixture::compound;
+use crate::fixture::compound::compound;
 use crate::fixture::docx_with_media;
 use crate::fixture::read;
 

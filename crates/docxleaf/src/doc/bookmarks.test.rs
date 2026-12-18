@@ -2,8 +2,8 @@ use crate::doc::tests::assert_linear;
 use crate::doc::tests::body;
 use crate::doc::tests::bookmark_streams;
 use crate::doc::tests::markdown;
-use crate::fixture::WordParagraph;
-use crate::fixture::word_file;
+use crate::fixture::word::WordParagraph;
+use crate::fixture::word::word_file;
 
 fn with_bookmarks(paragraphs: &[WordParagraph<'_>], bookmarks: &[(u32, &str)]) -> Vec<u8> {
     let (word, table) = bookmark_streams(paragraphs, bookmarks);

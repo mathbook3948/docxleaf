@@ -1,16 +1,16 @@
 use super::*;
 
-use crate::fixture::WordParagraph;
+use crate::fixture::word::WordParagraph;
 
-use crate::fixture::WordStyle;
+use crate::fixture::word::WordStyle;
 
-use crate::fixture::compound_streams;
+use crate::fixture::compound::compound_streams;
 
-use crate::fixture::word_97;
+use crate::fixture::word::word_97;
 
-use crate::fixture::word_file;
+use crate::fixture::word::word_file;
 
-use crate::fixture::word_streams;
+use crate::fixture::word::word_streams;
 
 use crate::work::Work;
 
