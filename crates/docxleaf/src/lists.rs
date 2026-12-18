@@ -1,5 +1,6 @@
 use crate::model::Marker;
 use crate::model::Role;
+use crate::numbering::Numbering;
 use crate::styles::Listing;
 
 pub(crate) const MAX_LIST_DEPTH: usize = 9;
@@ -121,6 +122,29 @@ impl OpenList {
     }
 }
 
+pub(crate) fn numbered_entry(
+    numbering: &Numbering,
+    marker: Marker,
+    num_id: &str,
+    level: u8,
+    own_indent: Option<i64>,
+    style_indent: Option<i64>,
+) -> (Marker, OpenList) {
+    let indent = own_indent
+        .or_else(|| numbering.indent(num_id, level))
+        .or(style_indent)
+        .unwrap_or_else(|| default_indent(level));
+    let list = numbering.list_of(num_id).unwrap_or(num_id).to_string();
+    (
+        marker,
+        OpenList {
+            indent,
+            list,
+            level,
+        },
+    )
+}
+
 pub(crate) fn listing_entry(listing: Listing) -> (Marker, OpenList) {
     let level = listing.level.saturating_sub(1);
     let list = if listing.contents {
@@ -138,7 +162,7 @@ pub(crate) fn listing_entry(listing: Listing) -> (Marker, OpenList) {
     )
 }
 
-pub(crate) fn default_indent(level: u8) -> i64 {
+fn default_indent(level: u8) -> i64 {
     DEFAULT_LEVEL_INDENT.saturating_mul(i64::from(level).saturating_add(1))
 }
 

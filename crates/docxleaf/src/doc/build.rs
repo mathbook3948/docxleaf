@@ -9,9 +9,8 @@ use crate::fields::link_instruction;
 use crate::fields::page_field;
 use crate::grid::Nest;
 use crate::lists::Lists;
-use crate::lists::OpenList;
-use crate::lists::default_indent;
 use crate::lists::listing_entry;
+use crate::lists::numbered_entry;
 use crate::model::Block;
 use crate::model::ImageTarget;
 use crate::model::Inline;
@@ -765,23 +764,13 @@ impl Builder<'_, '_> {
         let own_indent = facts.indent.map(i64::from);
         let style_indent = style.indent.map(i64::from);
         let numbered = marker.map(|(list, marker)| {
-            let indent = own_indent
-                .or_else(|| self.context.numbering.indent(&list, level))
-                .or(style_indent)
-                .unwrap_or_else(|| default_indent(level));
-            let list = self
-                .context
-                .numbering
-                .list_of(&list)
-                .unwrap_or(&list)
-                .to_string();
-            (
+            numbered_entry(
+                self.context.numbering,
                 marker,
-                OpenList {
-                    indent,
-                    list,
-                    level,
-                },
+                &list,
+                level,
+                own_indent,
+                style_indent,
             )
         });
         let numbered = numbered.or_else(|| {
