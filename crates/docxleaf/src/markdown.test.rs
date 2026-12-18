@@ -57,14 +57,6 @@ pub(super) fn item(depth: u8, marker: Marker, text: &str) -> Block {
     paragraph(Role::ListItem { depth, marker }, vec![plain(text)])
 }
 
-pub(super) fn spanning(text: &str, columns: u32, rows: u32) -> Cell {
-    Cell {
-        blocks: vec![body(text)],
-        columns,
-        rows,
-    }
-}
-
 pub(super) fn cell(blocks: Vec<Block>, columns: u32) -> Cell {
     Cell {
         blocks,

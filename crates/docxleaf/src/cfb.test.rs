@@ -1,6 +1,6 @@
 use super::*;
-use crate::fixture::compound;
-use crate::fixture::compound_streams;
+use crate::fixture::compound::compound;
+use crate::fixture::compound::compound_streams;
 use crate::work::Work;
 
 #[test]

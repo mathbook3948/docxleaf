@@ -4,7 +4,7 @@ use crate::doc::tests::ROW_END;
 use crate::doc::tests::styled;
 use crate::doc::tests::with_pictures;
 use crate::doc::tests::work;
-use crate::fixture::WordParagraph;
+use crate::fixture::word::WordParagraph;
 use crate::limits::Limits;
 
 fn huge(offset: u32) -> Vec<u8> {

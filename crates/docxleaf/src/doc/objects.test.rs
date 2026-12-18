@@ -4,8 +4,8 @@ use crate::doc::tests::formatted;
 use crate::doc::tests::object_run;
 use crate::doc::tests::styles;
 use crate::doc::tests::work;
-use crate::fixture::compound_streams;
-use crate::fixture::word_streams;
+use crate::fixture::compound::compound_streams;
+use crate::fixture::word::word_streams;
 use crate::limits::Limits;
 
 #[test]

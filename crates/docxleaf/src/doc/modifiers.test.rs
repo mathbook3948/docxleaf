@@ -5,9 +5,9 @@ use crate::doc::tests::body;
 use crate::doc::tests::styles;
 use crate::doc::tests::work;
 use crate::doc::u32_at;
-use crate::fixture::WordParagraph;
-use crate::fixture::word_file;
-use crate::fixture::word_streams;
+use crate::fixture::word::WordParagraph;
+use crate::fixture::word::word_file;
+use crate::fixture::word::word_streams;
 use crate::limits::Limits;
 
 fn with_modifiers(word: &mut [u8], table: &mut Vec<u8>, groups: &[&[u8]], modifier: u16) {

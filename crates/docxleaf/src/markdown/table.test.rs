@@ -1,3 +1,4 @@
+use super::*;
 use crate::markdown::tests::body;
 use crate::markdown::tests::body_of;
 use crate::markdown::tests::cell;
@@ -10,18 +11,23 @@ use crate::markdown::tests::plain;
 use crate::markdown::tests::render;
 use crate::markdown::tests::render_blocks;
 use crate::markdown::tests::row;
-use crate::markdown::tests::spanning;
 use crate::markdown::tests::styled;
 use crate::markdown::tests::table;
 use crate::markdown::tests::text_cell;
-use crate::model::Document;
-
-use super::*;
 use crate::model::Block;
+use crate::model::Document;
 use crate::model::Inline;
 use crate::model::Role;
 use crate::model::Row;
 use crate::model::TextStyle;
+
+fn spanning(text: &str, columns: u32, rows: u32) -> Cell {
+    Cell {
+        blocks: vec![body(text)],
+        columns,
+        rows,
+    }
+}
 
 #[test]
 fn a_merged_cell_renders_once_however_many_rows_it_covers() {

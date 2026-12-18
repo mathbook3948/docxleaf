@@ -7,10 +7,10 @@ use crate::doc::tests::point_at;
 use crate::doc::tests::story_streams;
 use crate::doc::tests::styled;
 use crate::doc::tests::styles;
-use crate::fixture::WordStyle;
-use crate::fixture::word_97;
-use crate::fixture::word_file;
-use crate::fixture::word_streams;
+use crate::fixture::word::WordStyle;
+use crate::fixture::word::word_97;
+use crate::fixture::word::word_file;
+use crate::fixture::word::word_streams;
 
 #[test]
 fn a_field_shows_its_result() {

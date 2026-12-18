@@ -1,16 +1,15 @@
+use super::*;
 use crate::markdown::tests::body;
 use crate::markdown::tests::body_of;
 use crate::markdown::tests::item;
 use crate::markdown::tests::note;
 use crate::markdown::tests::plain;
 use crate::markdown::tests::render;
+use crate::model::Block;
+use crate::model::Inline;
 use crate::model::Marker;
 use crate::model::Note;
 use crate::model::NoteKind;
-
-use super::*;
-use crate::model::Block;
-use crate::model::Inline;
 use crate::model::Paragraph;
 use crate::model::Role;
 use crate::model::TextStyle;

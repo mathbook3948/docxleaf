@@ -13,7 +13,7 @@ use crate::doc::tests::shape;
 use crate::doc::tests::story_streams;
 use crate::doc::tests::with_pictures;
 use crate::doc::tests::work;
-use crate::fixture::word_file;
+use crate::fixture::word::word_file;
 use crate::limits::Limits;
 
 fn inline_picture(alt: &str) -> Vec<u8> {

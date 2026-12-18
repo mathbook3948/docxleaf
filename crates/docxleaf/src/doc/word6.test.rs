@@ -1,10 +1,10 @@
 use crate::error::ErrorKind;
-use crate::fixture::Word6;
-use crate::fixture::Word6Paragraph;
-use crate::fixture::WordStyle;
-use crate::fixture::compound_streams;
-use crate::fixture::word_6;
-use crate::fixture::word_6_stream;
+use crate::fixture::compound::compound_streams;
+use crate::fixture::word::Word6;
+use crate::fixture::word::Word6Paragraph;
+use crate::fixture::word::WordStyle;
+use crate::fixture::word::word_6;
+use crate::fixture::word::word_6_stream;
 
 const BOLD: [u8; 2] = [85, 1];
 const ITALIC: [u8; 2] = [86, 1];
