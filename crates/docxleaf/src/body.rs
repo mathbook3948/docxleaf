@@ -8,8 +8,8 @@ use crate::anchors::is_anchor_name;
 use crate::error::Error;
 use crate::lists::Lists;
 use crate::lists::OpenList;
-use crate::lists::default_indent;
 use crate::lists::listing_entry;
+use crate::lists::numbered_entry;
 use crate::math;
 use crate::model::Block;
 use crate::model::Document;
@@ -464,6 +464,7 @@ impl<'e> Reader<'_, 'e> {
         } else {
             Role::Body
         };
+        let own_indent = properties.child("ind").and_then(left_indent);
         let numbering = direct_numbering(properties, style.numbering)
             .map(|reference| self.numbering.instance(reference));
         let marker = numbering.and_then(|reference| {
@@ -472,26 +473,14 @@ impl<'e> Reader<'_, 'e> {
                 .map(|marker| (reference, marker))
         });
         let numbered = match (&heading, marker) {
-            (None, Some((reference, marker))) => {
-                let indent = properties
-                    .child("ind")
-                    .and_then(left_indent)
-                    .or_else(|| self.numbering.indent(&reference.num_id, reference.level))
-                    .unwrap_or_else(|| default_indent(reference.level));
-                let list = self
-                    .numbering
-                    .list_of(&reference.num_id)
-                    .unwrap_or(reference.num_id.as_str())
-                    .to_string();
-                Some((
-                    marker,
-                    OpenList {
-                        indent,
-                        list,
-                        level: reference.level,
-                    },
-                ))
-            }
+            (None, Some((reference, marker))) => Some(numbered_entry(
+                self.numbering,
+                marker,
+                &reference.num_id,
+                reference.level,
+                own_indent,
+                None,
+            )),
             (Some(Role::Heading { level, .. }), Some((reference, marker))) => {
                 self.chapter = chapter_label(&marker).map(|label| (*level, label));
                 Some((
@@ -512,11 +501,7 @@ impl<'e> Reader<'_, 'e> {
         self.entry = numbered
             .as_ref()
             .is_some_and(|(_, list)| list.is_contents());
-        let indent = properties
-            .child("ind")
-            .and_then(left_indent)
-            .or(style.indent)
-            .unwrap_or(0);
+        let indent = own_indent.or(style.indent).unwrap_or(0);
         self.lists.role(heading, plain, numbered, indent)
     }
 
