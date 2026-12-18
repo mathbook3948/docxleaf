@@ -164,3 +164,7 @@ pub(super) fn break_sections(blocks: Vec<Block>, sections: &[Section]) -> Vec<Bl
     }
     out
 }
+
+#[cfg(test)]
+#[path = "sections.test.rs"]
+mod tests;

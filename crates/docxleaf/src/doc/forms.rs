@@ -64,3 +64,7 @@ pub(super) fn value(data: &[u8], offset: u32) -> Option<String> {
 fn skip_string(data: &[u8], at: usize) -> Option<usize> {
     at.checked_add(2 + 2 * usize::from(u16_at(data, at)?) + 2)
 }
+
+#[cfg(test)]
+#[path = "forms.test.rs"]
+mod tests;

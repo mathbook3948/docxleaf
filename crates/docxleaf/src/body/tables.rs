@@ -170,3 +170,7 @@ impl<'e> Reader<'_, 'e> {
         ))
     }
 }
+
+#[cfg(test)]
+#[path = "tables.test.rs"]
+mod tests;

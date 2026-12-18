@@ -408,3 +408,7 @@ impl<'e> Reader<'_, 'e> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "pictures.test.rs"]
+mod tests;

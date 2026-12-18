@@ -111,3 +111,7 @@ impl TextBoxes {
             .collect()
     }
 }
+
+#[cfg(test)]
+#[path = "boxes.test.rs"]
+mod tests;

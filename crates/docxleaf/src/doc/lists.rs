@@ -206,3 +206,7 @@ fn format_name(code: u8) -> &'static str {
             .unwrap_or("decimal"),
     }
 }
+
+#[cfg(test)]
+#[path = "lists.test.rs"]
+mod tests;

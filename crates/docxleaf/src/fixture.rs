@@ -177,6 +177,22 @@ pub(crate) fn read(bytes: &[u8]) -> Result<Document, Error> {
     crate::body::read(&mut package)
 }
 
+pub(crate) fn read_docx(bytes: &[u8]) -> Document {
+    read(bytes).unwrap()
+}
+
+pub(crate) fn markdown(body: &str) -> String {
+    read_docx(&docx(body)).to_markdown().text
+}
+
+pub(crate) fn markdown_with(body: &str, parts: &[(&str, &str)]) -> String {
+    read_docx(&docx_with(body, parts)).to_markdown().text
+}
+
+pub(crate) fn p(text: &str) -> String {
+    format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>")
+}
+
 pub(crate) fn compound(name: &str, data: &[u8]) -> Vec<u8> {
     compound_streams(&[(name, data)])
 }

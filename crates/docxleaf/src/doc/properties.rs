@@ -678,3 +678,7 @@ fn changes(styles: &[Option<Style>]) -> Vec<Change> {
     }
     changes.into_iter().map(Option::unwrap_or_default).collect()
 }
+
+#[cfg(test)]
+#[path = "properties.test.rs"]
+mod tests;

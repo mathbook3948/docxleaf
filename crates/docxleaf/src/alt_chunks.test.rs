@@ -1,4 +1,5 @@
 use crate::fixture::docx_with_media;
+use crate::fixture::p;
 use crate::fixture::read;
 
 const CHUNK_TYPE: &str =
@@ -6,10 +7,6 @@ const CHUNK_TYPE: &str =
 
 fn chunk_body(id: &str) -> String {
     format!(r#"<w:altChunk r:id="{id}"/>"#)
-}
-
-fn p(text: &str) -> String {
-    format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>")
 }
 
 fn with_chunks(body: &str, chunks: &[(&str, &str, &[u8])]) -> String {

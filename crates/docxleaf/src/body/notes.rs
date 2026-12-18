@@ -294,3 +294,7 @@ impl<'e> Reader<'_, 'e> {
         (comments, map)
     }
 }
+
+#[cfg(test)]
+#[path = "notes.test.rs"]
+mod tests;

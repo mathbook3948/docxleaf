@@ -138,3 +138,7 @@ fn authors(mut owners: &[u8]) -> Vec<String> {
     }
     authors
 }
+
+#[cfg(test)]
+#[path = "references.test.rs"]
+mod tests;

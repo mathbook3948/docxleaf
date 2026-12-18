@@ -531,3 +531,7 @@ fn starts_entity(rest: &str) -> bool {
             .get(name_length..)
             .is_some_and(|tail| tail.starts_with(';'))
 }
+
+#[cfg(test)]
+#[path = "inline.test.rs"]
+mod tests;

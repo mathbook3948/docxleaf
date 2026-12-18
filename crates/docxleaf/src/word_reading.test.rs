@@ -1,14 +1,5 @@
-use crate::fixture::docx;
-use crate::fixture::docx_with;
-use crate::fixture::read;
-
-fn markdown(body: &str) -> String {
-    read(&docx(body)).unwrap().to_markdown().text
-}
-
-fn markdown_with(body: &str, parts: &[(&str, &str)]) -> String {
-    read(&docx_with(body, parts)).unwrap().to_markdown().text
-}
+use crate::fixture::markdown;
+use crate::fixture::markdown_with;
 
 fn run(properties: &str, text: &str) -> String {
     format!(r#"<w:r><w:rPr>{properties}</w:rPr><w:t xml:space="preserve">{text}</w:t></w:r>"#)

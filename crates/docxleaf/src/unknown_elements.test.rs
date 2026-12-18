@@ -1,16 +1,7 @@
-use crate::fixture::docx;
-use crate::fixture::docx_with;
-use crate::fixture::read;
+use crate::fixture::markdown;
+use crate::fixture::markdown_with;
 
 const MADE: &str = "w:madeUp";
-
-fn markdown(body: &str) -> String {
-    read(&docx(body)).unwrap().to_markdown().text
-}
-
-fn markdown_with(body: &str, parts: &[(&str, &str)]) -> String {
-    read(&docx_with(body, parts)).unwrap().to_markdown().text
-}
 
 fn run(text: &str) -> String {
     format!("<w:r><w:t>{text}</w:t></w:r>")
