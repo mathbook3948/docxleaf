@@ -8,17 +8,12 @@ Every change is reviewed against the same rules, so the rules live in tools that
 
 ## Decisions
 
-- Every pull request runs `mise run check` on Linux, macOS, and Windows, and merges only when it passes.
-- `mise run check` runs the formatting, guard, license, and lint checks, the rustdoc build, and every test.
-- The `pre-commit` hook runs `mise run check-fast`, the `commit-msg` hook checks the commit subject, and the `pre-push` hook runs `mise run check`.
-- Every pull request also checks each of its commit subjects, that the crate packages and builds from its packaged files alone, and that it builds on the stable toolchain, which may fail without failing the workflow.
-- Every push to `main` checks the subject of each commit it adds, which is the pull request title, since pull requests merge by squash.
-- Code has no comments, and doc comments document only items with a visibility modifier, which ast-grep rules in `guards/` check.
+- `mise run check` is the one gate, run by the `pre-push` hook and by every pull request on Linux, macOS, and Windows, and a pull request merges only when it passes.
+- A rule that can be checked is a guard in `guards/` or an `xtask` check, not a line in a document.
+- Code has no comments, and doc comments document only public API contracts.
 - Unit tests live in a sibling `<name>.test.rs` file.
-- Integration tests in `tests/fixtures.rs` read real files written by python-docx and LibreOffice, each kept with the script or source it was made from, and compare the whole Markdown with a checked-in expected file.
-- Integration tests in `tests/corpus.rs` read the test files of other DOCX libraries, copied unchanged with their licenses and listed with their source commits, and compare each with a checked-in expected Markdown file or error kind.
-- `tests/corpus/sweep.sh` reads every DOCX file of those libraries at their pinned commits and fails on a panic or a timeout, and the `corpus` workflow runs it on every push to `main`, on pull requests that change the reader or the corpus, and weekly.
-- Every workflow pins each action to a full commit SHA, and no checkout keeps the token.
+- Output tests compare the whole Markdown of a real file with a checked-in expected file, reviewed by hand when it changes.
+- The test files of other DOCX libraries are copied unchanged with their licenses and source commits, and every file those libraries hold is read for panics and timeouts on every change to the reader and once a week.
 
 ## Open
 

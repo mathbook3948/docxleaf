@@ -120,7 +120,7 @@ End.
 - **Tracked changes** read as if accepted, and hidden text is left out.
 - **Older `.doc` files** from Word 97 to 2003 read through the same functions, and so do Word 6 and Word 95 files, with their text, headings, lists, tables, character formatting, footnotes, endnotes, comments, headers and footers, links and bookmarks, text boxes, pictures, equations as LaTeX, form check boxes and drop-down lists, page and section breaks, and field results.
 
-Colors, fonts, sizes, and layout are left out on purpose, and so are the image files unless you ask for them with `Options::embed_images(true)`. Each picture is then written once at the end as a `data:` URI that every use refers to, as `![alt][image-1]`. That is meant for language models and your own renderer: GitHub's preview does not show data URIs. The full list of what is read and how is in [docs/architecture/reading.md](https://github.com/mathbook3948/docxleaf/blob/main/docs/architecture/reading.md).
+Colors, fonts, sizes, and layout are left out on purpose, and so are the image files unless you ask for them with `Options::embed_images(true)`. Each picture is then written once at the end as a `data:` URI that every use refers to, as `![alt][image-1]`. That is meant for language models and your own renderer: GitHub's preview does not show data URIs.
 
 ## Untrusted files
 
