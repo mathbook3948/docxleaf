@@ -253,7 +253,15 @@ fn render_pieces(pieces: &[Piece<'_>], context: Context, line_start: bool) -> St
     };
     mark_runs(pieces, runs);
     let mut emphasis = Emphasis::default();
-    let mut out = String::new();
+    let length: usize = pieces
+        .iter()
+        .map(|piece| match piece {
+            Piece::Text { text, .. } => text.len(),
+            Piece::Break => 0,
+            Piece::Atom(text) | Piece::Math(text) | Piece::Display(text) => text.len(),
+        })
+        .sum();
+    let mut out = String::with_capacity(length);
     let mut content_end = 0;
     let mut at_line_start = line_start;
     let mut skip_space = false;
