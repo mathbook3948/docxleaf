@@ -41,13 +41,8 @@ fn class(byte: u8) -> u8 {
 }
 
 fn find(bytes: &[u8], from: usize, wanted: impl Fn(u8) -> bool) -> Option<usize> {
-    let mut at = from;
-    loop {
-        if wanted(*bytes.get(at)?) {
-            return Some(at);
-        }
-        at += 1;
-    }
+    let at = bytes.get(from..)?.iter().position(|byte| wanted(*byte))?;
+    Some(from + at)
 }
 
 fn plain_run(bytes: &[u8], from: usize, ends: impl Fn(u8) -> bool) -> Result<usize, Unread> {
