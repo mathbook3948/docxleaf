@@ -513,6 +513,17 @@ fn escape_before_bracket(out: &mut String) {
     }
 }
 
+const MAY_NEED_ESCAPE: [bool; 256] = {
+    let mut may = [false; 256];
+    let marks = b"\\`*_[]<>~$|!&#+-=.)";
+    let mut index = 0;
+    while index < marks.len() {
+        may[marks[index] as usize] = true;
+        index += 1;
+    }
+    may
+};
+
 fn escape_plain(
     out: &mut String,
     text: &str,
@@ -524,6 +535,9 @@ fn escape_plain(
     let leading_digits = text.bytes().take_while(u8::is_ascii_digit).count();
     let mut copied = 0;
     for (index, byte) in text.bytes().enumerate() {
+        if !MAY_NEED_ESCAPE[usize::from(byte)] {
+            continue;
+        }
         let rest = || text.get(index.saturating_add(1)..).unwrap_or_default();
         let needs_escape = match byte {
             b'\\' | b'`' | b'*' | b'_' | b'[' | b']' | b'<' | b'>' | b'~' | b'$' => true,
