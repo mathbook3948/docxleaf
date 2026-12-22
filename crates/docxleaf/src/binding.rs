@@ -184,7 +184,6 @@ impl Stores {
     }
 
     pub(crate) fn item(&self, items: &Items, index: u32) -> Option<u32> {
-        #[cfg(test)]
         crate::work::Work::Binding.add(1);
         let at = *self.paths.get(&(items.parent, items.name, index))?;
         self.span_in(at, items.store).map(|_| at)

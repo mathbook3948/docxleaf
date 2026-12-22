@@ -1,9 +1,9 @@
 use super::*;
 use crate::fixture;
+use crate::fixture::R;
 
 const RELS_OPEN: &str =
     r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#;
-const RELS_TYPE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
 fn open(bytes: &[u8]) -> Package<'_> {
     Package::open(bytes, &Limits::default()).unwrap()
@@ -11,7 +11,7 @@ fn open(bytes: &[u8]) -> Package<'_> {
 
 fn package_with(root_target: &str, entries: &[(&str, &str)]) -> Vec<u8> {
     let rels = format!(
-        r#"{RELS_OPEN}<Relationship Id="rId1" Type="{RELS_TYPE}/officeDocument" Target="{root_target}"/></Relationships>"#
+        r#"{RELS_OPEN}<Relationship Id="rId1" Type="{R}/officeDocument" Target="{root_target}"/></Relationships>"#
     );
     let mut all: Vec<(&str, &[u8])> = vec![("_rels/.rels", rels.as_bytes())];
     for (name, xml) in entries {
@@ -61,7 +61,7 @@ fn accepts_the_strict_office_document_type() {
 #[test]
 fn reads_the_last_of_several_main_relationships_as_a_fresh_word_does() {
     let rels = format!(
-        r#"{RELS_OPEN}<Relationship Id="rId1" Type="{RELS_TYPE}/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="{RELS_TYPE}/officeDocument" Target="word/other.xml"/><Relationship Id="rId3" Type="{RELS_TYPE}/officeDocument" Target="https://example.com/x.xml" TargetMode="External"/></Relationships>"#
+        r#"{RELS_OPEN}<Relationship Id="rId1" Type="{R}/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="{R}/officeDocument" Target="word/other.xml"/><Relationship Id="rId3" Type="{R}/officeDocument" Target="https://example.com/x.xml" TargetMode="External"/></Relationships>"#
     );
     let document = format!(r#"<w:document xmlns:w="{}"/>"#, fixture::W);
     let bytes = fixture::zip(&[
@@ -127,7 +127,7 @@ fn a_missing_root_relationships_part_is_a_missing_part() {
 #[test]
 fn no_office_document_relationship_is_a_missing_part() {
     let rels = format!(
-        r#"{RELS_OPEN}<Relationship Id="rId1" Type="{RELS_TYPE}/image" Target="a.png"/></Relationships>"#
+        r#"{RELS_OPEN}<Relationship Id="rId1" Type="{R}/image" Target="a.png"/></Relationships>"#
     );
     let bytes = fixture::zip(&[("_rels/.rels", rels.as_bytes())]);
 
@@ -191,7 +191,7 @@ fn an_absent_related_part_is_none() {
 #[test]
 fn a_relationship_to_a_part_missing_from_the_archive_is_none() {
     let rels = format!(
-        r#"{RELS_OPEN}<Relationship Id="rId9" Type="{RELS_TYPE}/numbering" Target="numbering.xml"/></Relationships>"#
+        r#"{RELS_OPEN}<Relationship Id="rId9" Type="{R}/numbering" Target="numbering.xml"/></Relationships>"#
     );
     let document = format!(r#"<w:document xmlns:w="{}"/>"#, fixture::W);
     let bytes = package_with(
@@ -213,7 +213,7 @@ fn a_relationship_to_a_part_missing_from_the_archive_is_none() {
 #[test]
 fn resolves_related_parts_relative_to_the_main_document() {
     let rels = format!(
-        r#"{RELS_OPEN}<Relationship Id="rId9" Type="{RELS_TYPE}/styles" Target="../shared/styles.xml"/></Relationships>"#
+        r#"{RELS_OPEN}<Relationship Id="rId9" Type="{R}/styles" Target="../shared/styles.xml"/></Relationships>"#
     );
     let document = format!(r#"<w:document xmlns:w="{}"/>"#, fixture::W);
     let styles = format!(r#"<w:styles xmlns:w="{}"/>"#, fixture::W);
@@ -237,7 +237,7 @@ fn resolves_related_parts_relative_to_the_main_document() {
 #[test]
 fn looks_up_hyperlinks_by_id() {
     let rels = format!(
-        r#"<Relationship Id="rId5" Type="{RELS_TYPE}/hyperlink" Target="https://example.com/a?b=1" TargetMode="External"/><Relationship Id="rId6" Type="{RELS_TYPE}/image" Target="media/a.png"/>"#
+        r#"<Relationship Id="rId5" Type="{R}/hyperlink" Target="https://example.com/a?b=1" TargetMode="External"/><Relationship Id="rId6" Type="{R}/image" Target="media/a.png"/>"#
     );
     let bytes = fixture::docx_with("<w:p/>", &[("rels", &rels)]);
     let part = open(&bytes).main_document().unwrap();
@@ -260,7 +260,7 @@ fn a_missing_document_relationships_part_leaves_no_hyperlinks_or_images() {
 #[test]
 fn looks_up_internal_and_external_images_by_id() {
     let rels = format!(
-        r#"<Relationship Id="rId1" Type="{RELS_TYPE}/image" Target="media/image1.png"/><Relationship Id="rId2" Type="{RELS_TYPE}/image" Target="https://example.com/p.png" TargetMode="External"/><Relationship Id="rId3" Type="{RELS_TYPE}/hyperlink" Target="https://example.com/" TargetMode="External"/><Relationship Id="rId4" Type="{RELS_TYPE}/thumbnail" Target="media/t.png"/><Relationship Id="rId5" Type="{RELS_TYPE}/image" Target="../media/up.png"/>"#
+        r#"<Relationship Id="rId1" Type="{R}/image" Target="media/image1.png"/><Relationship Id="rId2" Type="{R}/image" Target="https://example.com/p.png" TargetMode="External"/><Relationship Id="rId3" Type="{R}/hyperlink" Target="https://example.com/" TargetMode="External"/><Relationship Id="rId4" Type="{R}/thumbnail" Target="media/t.png"/><Relationship Id="rId5" Type="{R}/image" Target="../media/up.png"/>"#
     );
     let bytes = fixture::docx_with("<w:p/>", &[("rels", &rels)]);
     let part = open(&bytes).main_document().unwrap();
@@ -296,10 +296,10 @@ fn the_image_type_match_is_anchored_at_a_slash() {
 #[test]
 fn a_related_part_has_the_relationships_of_its_own_rels_part() {
     let document_rels = format!(
-        r#"<Relationship Id="rId1" Type="{RELS_TYPE}/hyperlink" Target="https://document.example/" TargetMode="External"/><Relationship Id="rId2" Type="{RELS_TYPE}/image" Target="media/doc.png"/>"#
+        r#"<Relationship Id="rId1" Type="{R}/hyperlink" Target="https://document.example/" TargetMode="External"/><Relationship Id="rId2" Type="{R}/image" Target="media/doc.png"/>"#
     );
     let footnote_rels = format!(
-        r#"<Relationship Id="rId1" Type="{RELS_TYPE}/hyperlink" Target="https://footnote.example/" TargetMode="External"/><Relationship Id="rId2" Type="{RELS_TYPE}/image" Target="media/note.png"/>"#
+        r#"<Relationship Id="rId1" Type="{R}/hyperlink" Target="https://footnote.example/" TargetMode="External"/><Relationship Id="rId2" Type="{R}/image" Target="media/note.png"/>"#
     );
     let bytes = fixture::docx_with(
         "<w:p/>",
@@ -339,10 +339,10 @@ fn a_related_part_has_the_relationships_of_its_own_rels_part() {
 #[test]
 fn a_related_part_resolves_targets_from_its_own_folder() {
     let main_rels = format!(
-        r#"{RELS_OPEN}<Relationship Id="rId9" Type="{RELS_TYPE}/footnotes" Target="notes/footnotes.xml"/></Relationships>"#
+        r#"{RELS_OPEN}<Relationship Id="rId9" Type="{R}/footnotes" Target="notes/footnotes.xml"/></Relationships>"#
     );
     let part_rels = format!(
-        r#"{RELS_OPEN}<Relationship Id="rId1" Type="{RELS_TYPE}/image" Target="../media/a.png"/><Relationship Id="rId2" Type="{RELS_TYPE}/image" Target="/shared/b.png"/></Relationships>"#
+        r#"{RELS_OPEN}<Relationship Id="rId1" Type="{R}/image" Target="../media/a.png"/><Relationship Id="rId2" Type="{R}/image" Target="/shared/b.png"/></Relationships>"#
     );
     let document = format!(r#"<w:document xmlns:w="{}"/>"#, fixture::W);
     let footnotes = format!(r#"<w:footnotes xmlns:w="{}"/>"#, fixture::W);

@@ -1,3 +1,5 @@
+use crate::fixture::R;
+use crate::fixture::W;
 use crate::fixture::docx_with_media;
 use crate::fixture::p;
 use crate::fixture::read;
@@ -259,12 +261,10 @@ fn a_header_chunk_reference_is_ignored() {
 
 const DOCX_CHUNK: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
-const W_NS: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
 fn flat(body: &str) -> String {
     format!(
-        r#"<?xml version="1.0"?><pkg:package xmlns:pkg="http://schemas.microsoft.com/office/2006/xmlPackage"><pkg:part pkg:name="/_rels/.rels" pkg:contentType="application/vnd.openxmlformats-package.relationships+xml"><pkg:xmlData><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{R_NS}/officeDocument" Target="word/document.xml"/></Relationships></pkg:xmlData></pkg:part><pkg:part pkg:name="/word/document.xml" pkg:contentType="{DOCX_CHUNK}"><pkg:xmlData><w:document xmlns:w="{W_NS}" xmlns:r="{R_NS}"><w:body>{body}</w:body></w:document></pkg:xmlData></pkg:part></pkg:package>"#
+        r#"<?xml version="1.0"?><pkg:package xmlns:pkg="http://schemas.microsoft.com/office/2006/xmlPackage"><pkg:part pkg:name="/_rels/.rels" pkg:contentType="application/vnd.openxmlformats-package.relationships+xml"><pkg:xmlData><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{R}/officeDocument" Target="word/document.xml"/></Relationships></pkg:xmlData></pkg:part><pkg:part pkg:name="/word/document.xml" pkg:contentType="{DOCX_CHUNK}"><pkg:xmlData><w:document xmlns:w="{W}" xmlns:r="{R}"><w:body>{body}</w:body></w:document></pkg:xmlData></pkg:part></pkg:package>"#
     )
 }
 

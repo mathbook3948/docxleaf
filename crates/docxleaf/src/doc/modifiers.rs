@@ -46,7 +46,6 @@ impl Modifiers {
         let mut groups = Vec::new();
         let mut at = 0;
         while clx.get(at) == Some(&PROPERTY_GROUP) {
-            #[cfg(test)]
             crate::work::Work::Doc.add(1);
             let Some(size) = u16_at(clx, at + 1).map(usize::from) else {
                 return Self::default();
@@ -70,7 +69,6 @@ impl Modifiers {
         let count = pieces.len().saturating_sub(4) / (4 + PIECE);
         let mut ranges = Vec::new();
         for index in 0..count {
-            #[cfg(test)]
             crate::work::Work::Doc.add(1);
             let entry = (count + 1) * 4 + index * PIECE;
             let (Some(first), Some(last), Some(fc), Some(modifier)) = (
@@ -131,7 +129,6 @@ fn compact(group: &[u8]) -> Vec<u8> {
         let Some((code, _)) = sprms.next() else {
             break;
         };
-        #[cfg(test)]
         crate::work::Work::Doc.add(1);
         if is_paragraph_fact(code) || is_character_fact(code) {
             last.insert(code, kept.len());

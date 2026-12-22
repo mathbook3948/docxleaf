@@ -136,7 +136,6 @@ impl<'b> Parser<'b> {
     }
 
     fn byte(&mut self) -> Option<u8> {
-        #[cfg(test)]
         crate::work::Work::Mtef.add(1);
         let byte = *self.bytes.get(self.at)?;
         self.at += 1;
@@ -611,7 +610,6 @@ impl Writer {
     }
 
     fn raw(&mut self, text: &str) {
-        #[cfg(test)]
         crate::work::Work::Mtef.add(1);
         join(&mut self.out, &mut self.joint, text);
     }

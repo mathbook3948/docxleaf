@@ -1,36 +1,37 @@
 use crate::ErrorKind;
 use crate::Options;
+use crate::fixture::PACKAGE_RELS;
+use crate::fixture::R;
 use crate::fixture::W;
 use crate::fixture::W14;
 use crate::fixture::zip_deflated;
 use crate::to_markdown;
 use crate::to_markdown_with;
 
-const RELS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
-const KIND: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 
 fn namespaces() -> String {
-    format!(r#"xmlns:w="{W}" xmlns:r="{KIND}" xmlns:mc="{MC}" xmlns:w14="{W14}""#)
+    format!(r#"xmlns:w="{W}" xmlns:r="{R}" xmlns:mc="{MC}" xmlns:w14="{W14}""#)
 }
 
 fn package(main: &str, headers: &[(&str, &str)]) -> Vec<u8> {
     let types = r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>"#;
     let package_rels = format!(
-        r#"<Relationships xmlns="{RELS}"><Relationship Id="rId1" Type="{KIND}/officeDocument" Target="word/document.xml"/></Relationships>"#
+        r#"<Relationships xmlns="{PACKAGE_RELS}"><Relationship Id="rId1" Type="{R}/officeDocument" Target="word/document.xml"/></Relationships>"#
     );
     let mut relationships = String::new();
     let mut parts: Vec<(String, String)> = Vec::new();
     for (id, text) in headers {
         relationships.push_str(&format!(
-            r#"<Relationship Id="{id}" Type="{KIND}/header" Target="{id}.xml"/>"#
+            r#"<Relationship Id="{id}" Type="{R}/header" Target="{id}.xml"/>"#
         ));
         parts.push((
             format!("word/{id}.xml"),
             format!(r#"<w:hdr xmlns:w="{W}"><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:hdr>"#),
         ));
     }
-    let document_rels = format!(r#"<Relationships xmlns="{RELS}">{relationships}</Relationships>"#);
+    let document_rels =
+        format!(r#"<Relationships xmlns="{PACKAGE_RELS}">{relationships}</Relationships>"#);
     let mut entries: Vec<(&str, &[u8])> = vec![
         ("[Content_Types].xml", types.as_bytes()),
         ("_rels/.rels", package_rels.as_bytes()),

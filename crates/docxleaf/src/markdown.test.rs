@@ -116,25 +116,21 @@ fn doc(blocks: Vec<Block>) -> Document {
 }
 
 #[test]
-
 fn empty_document_renders_empty_string() {
     assert_eq!(render(&Document::default()), "");
 }
 
 #[test]
-
 fn body_paragraphs_are_separated_by_blank_line_and_end_with_newline() {
     assert_eq!(render_blocks(vec![body("a"), body("b")]), "a\n\nb\n");
 }
 
 #[test]
-
 fn body_paragraph_is_trimmed() {
     assert_eq!(render_blocks(vec![body("  \t hello \u{a0} ")]), "hello\n");
 }
 
 #[test]
-
 fn headings_one_to_six() {
     let blocks = (1..=6).map(|n| heading(n, "T")).collect();
     assert_eq!(
@@ -144,7 +140,6 @@ fn headings_one_to_six() {
 }
 
 #[test]
-
 fn heading_level_is_clamped() {
     assert_eq!(
         render_blocks(vec![heading(0, "a"), heading(9, "b")]),
@@ -153,7 +148,6 @@ fn heading_level_is_clamped() {
 }
 
 #[test]
-
 fn empty_paragraph_and_heading_render_nothing() {
     let blocks = vec![
         body("a"),
@@ -173,13 +167,11 @@ fn empty_paragraph_and_heading_render_nothing() {
 }
 
 #[test]
-
 fn only_empty_blocks_render_empty_string() {
     assert_eq!(render_blocks(vec![body(" "), heading(1, "")]), "");
 }
 
 #[test]
-
 fn tight_list_with_depths_numbers_and_labels() {
     let blocks = vec![
         body("intro"),
@@ -196,7 +188,6 @@ fn tight_list_with_depths_numbers_and_labels() {
 }
 
 #[test]
-
 fn label_marker_is_escaped_as_text() {
     let blocks = vec![
         item(0, Marker::Label("1.2.".to_string()), "x"),
@@ -207,14 +198,12 @@ fn label_marker_is_escaped_as_text() {
 }
 
 #[test]
-
 fn line_break_in_body_is_backslash_newline() {
     let inlines = vec![plain("a"), Inline::LineBreak, plain("b")];
     assert_eq!(render_inlines(inlines), "a\\\nb\n");
 }
 
 #[test]
-
 fn line_break_in_list_item_indents_to_content_column() {
     let inlines = vec![plain("a"), Inline::LineBreak, plain("b")];
     let blocks = vec![paragraph(
@@ -228,7 +217,6 @@ fn line_break_in_list_item_indents_to_content_column() {
 }
 
 #[test]
-
 fn line_break_in_heading_becomes_space() {
     let inlines = vec![plain("a"), Inline::LineBreak, plain("b")];
     assert_eq!(
@@ -244,7 +232,6 @@ fn line_break_in_heading_becomes_space() {
 }
 
 #[test]
-
 fn literal_newlines_in_text_are_line_breaks() {
     assert_eq!(
         render_inlines(vec![plain("a\r\nb\rc\nd")]),
@@ -253,7 +240,6 @@ fn literal_newlines_in_text_are_line_breaks() {
 }
 
 #[test]
-
 fn line_endings_at_the_edges_of_a_text_and_in_a_row_each_break_once() {
     assert_eq!(
         render_inlines(vec![plain("a\n\r\nb\r\rc"), plain("\r\nd")]),
@@ -262,7 +248,6 @@ fn line_endings_at_the_edges_of_a_text_and_in_a_row_each_break_once() {
 }
 
 #[test]
-
 fn texts_in_one_style_join_before_their_edges_are_trimmed() {
     assert_eq!(
         render_inlines(vec![plain("  a"), plain(" b "), plain("c  ")]),
@@ -271,7 +256,6 @@ fn texts_in_one_style_join_before_their_edges_are_trimmed() {
 }
 
 #[test]
-
 fn leading_and_trailing_line_breaks_are_dropped() {
     let inlines = vec![
         Inline::LineBreak,
@@ -284,14 +268,12 @@ fn leading_and_trailing_line_breaks_are_dropped() {
 }
 
 #[test]
-
 fn leading_whitespace_after_break_is_trimmed() {
     let inlines = vec![plain("a"), Inline::LineBreak, plain("    code")];
     assert_eq!(render_inlines(inlines), "a\\\ncode\n");
 }
 
 #[test]
-
 fn page_breaks_number_pages_that_hold_content() {
     let blocks = vec![
         Block::PageBreak,
@@ -312,7 +294,6 @@ fn page_breaks_number_pages_that_hold_content() {
 }
 
 #[test]
-
 fn page_marker_separates_list_items() {
     let blocks = vec![
         item(0, Marker::Bullet, "a"),
@@ -326,26 +307,22 @@ fn page_marker_separates_list_items() {
 }
 
 #[test]
-
 fn only_page_breaks_render_nothing() {
     assert_eq!(render_blocks(vec![Block::PageBreak, Block::PageBreak]), "");
 }
 
 #[test]
-
 fn heading_text_starting_with_marker_is_not_escaped() {
     assert_eq!(render_blocks(vec![heading(1, "- x")]), "# - x\n");
 }
 
 #[test]
-
 fn heading_closing_hashes_are_guarded() {
     assert_eq!(render_blocks(vec![heading(1, "a #")]), "# a \\#\n");
     assert_eq!(render_blocks(vec![heading(1, "C#")]), "# C#\n");
 }
 
 #[test]
-
 fn full_document_mixing_everything() {
     let bold = style(true, false, false);
     let italic = style(false, true, false);
@@ -407,7 +384,6 @@ fn full_document_mixing_everything() {
 }
 
 #[test]
-
 fn a_skipped_depth_nests_under_the_parent_content_column() {
     let blocks = vec![
         item(0, Marker::Number(10), "ten"),
@@ -418,7 +394,6 @@ fn a_skipped_depth_nests_under_the_parent_content_column() {
 }
 
 #[test]
-
 fn a_title_is_the_top_heading_and_moves_headings_down_one_level() {
     let blocks = vec![
         paragraph(Role::Title, vec![plain("Report")]),
@@ -432,14 +407,12 @@ fn a_title_is_the_top_heading_and_moves_headings_down_one_level() {
 }
 
 #[test]
-
 fn headings_keep_their_level_without_a_title() {
     let blocks = vec![heading(1, "Part"), heading(2, "Section")];
     assert_eq!(render_blocks(blocks), "# Part\n\n## Section\n");
 }
 
 #[test]
-
 fn a_document_without_page_boundaries_has_no_page_markers() {
     let blocks = vec![body("a"), Block::PageBreak];
     assert_eq!(render_blocks(blocks), "a\n");
@@ -450,7 +423,6 @@ fn quote_of(text: &str) -> Block {
 }
 
 #[test]
-
 fn a_quote_prefixes_every_line_and_joins_with_a_bare_marker_line() {
     let text = render_blocks(vec![
         paragraph(Role::Quote, vec![plain("a"), Inline::LineBreak, plain("b")]),
@@ -463,7 +435,6 @@ fn a_quote_prefixes_every_line_and_joins_with_a_bare_marker_line() {
 }
 
 #[test]
-
 fn a_quote_escapes_markers_at_the_start_of_each_line() {
     let text = render_blocks(vec![paragraph(
         Role::Quote,
@@ -474,7 +445,6 @@ fn a_quote_escapes_markers_at_the_start_of_each_line() {
 }
 
 #[test]
-
 fn code_lines_form_a_fence_longer_than_their_backticks() {
     let text = render_blocks(vec![
         code_of("```"),
@@ -488,7 +458,6 @@ fn code_lines_form_a_fence_longer_than_their_backticks() {
 }
 
 #[test]
-
 fn blank_code_lines_alone_show_nothing() {
     assert_eq!(
         render_blocks(vec![body("a"), code_of(""), body("b")]),
@@ -497,7 +466,6 @@ fn blank_code_lines_alone_show_nothing() {
 }
 
 #[test]
-
 fn dollar_signs_are_escaped_but_not_in_code() {
     let text = render_blocks(vec![
         body("$5 and $6"),
@@ -509,7 +477,6 @@ fn dollar_signs_are_escaped_but_not_in_code() {
 }
 
 #[test]
-
 fn a_code_block_in_a_note_is_indented() {
     let document = Document {
         blocks: vec![body_of(vec![plain("a"), Inline::NoteRef(0)])],
@@ -529,7 +496,6 @@ fn a_code_block_in_a_note_is_indented() {
 }
 
 #[test]
-
 fn an_equation_in_a_code_line_is_its_latex() {
     let text = render_blocks(vec![paragraph(
         Role::Code,

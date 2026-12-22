@@ -44,7 +44,6 @@ pub(super) fn read(word: &[u8], table: &[u8], fib: &Fib) -> Option<Text> {
     };
     let mut cp = 0usize;
     for index in 0..count {
-        #[cfg(test)]
         crate::work::Work::Doc.add(1);
         if cp >= wanted {
             break;

@@ -3,6 +3,8 @@ use crate::symbols;
 
 use super::Fib;
 use super::STORIES;
+use super::properties::sheet_styles;
+use super::properties::upxs;
 use super::u16_at;
 use super::u32_at;
 use pictures::Pictures;
@@ -145,7 +147,7 @@ pub(super) fn upgrade(word: &[u8]) -> Option<Upgraded> {
         page_of(u16_at(word, LANGUAGE).unwrap_or(0))
     };
     let fonts = old_fonts(part(FONTS), page);
-    let sheet = old_sheet(part(STYLES));
+    let sheet = sheet_styles(part(STYLES), old_style);
     let characters = old_runs(word, pair(CHARACTER_BINS), false);
     let paragraphs = old_runs(word, pair(PARAGRAPH_BINS), true);
     let mut out = word.to_vec();
@@ -268,7 +270,6 @@ fn old_runs(word: &[u8], plc: (u32, u32), paragraphs: bool) -> Vec<OldRun<'_>> {
     let count = bins.len().saturating_sub(4) / (4 + OLD_BIN);
     let mut seen = std::collections::HashSet::new();
     for index in 0..count {
-        #[cfg(test)]
         crate::work::Work::Doc.add(1);
         let Some(number) = u16_at(bins, (count + 1) * 4 + index * OLD_BIN) else {
             break;
@@ -287,7 +288,6 @@ fn old_runs(word: &[u8], plc: (u32, u32), paragraphs: bool) -> Vec<OldRun<'_>> {
             CHPX_ENTRY
         };
         for run in 0..crun {
-            #[cfg(test)]
             crate::work::Work::Doc.add(1);
             let (Some(start), Some(end)) = (u32_at(page, run * 4), u32_at(page, (run + 1) * 4))
             else {
@@ -341,7 +341,6 @@ fn old_pieces(clx: &[u8]) -> Option<(Vec<&[u8]>, Vec<Piece>)> {
     let mut at = 0;
     let mut groups = Vec::new();
     while clx.get(at) == Some(&1) {
-        #[cfg(test)]
         crate::work::Work::Doc.add(1);
         let size = usize::from(u16_at(clx, at + 1)?);
         groups.push(clx.get(at + 3..at.checked_add(3)?.checked_add(size)?)?);
@@ -356,7 +355,6 @@ fn old_pieces(clx: &[u8]) -> Option<(Vec<&[u8]>, Vec<Piece>)> {
     let mut pieces = Vec::with_capacity(count);
     let mut reached = 0;
     for index in 0..count {
-        #[cfg(test)]
         crate::work::Work::Doc.add(1);
         let first = u32_at(plc, index * 4)?.max(reached);
         let last = u32_at(plc, (index + 1) * 4)?.max(first);
@@ -392,7 +390,6 @@ fn clx(
     let modifiers: Vec<u16> = pieces
         .iter()
         .map(|piece| {
-            #[cfg(test)]
             crate::work::Work::Doc.add(1);
             let [low, value] = piece.modifier.to_le_bytes();
             let group = if low & 1 != 0 {
@@ -437,49 +434,12 @@ struct OldStyle<'s> {
     upxs: Vec<&'s [u8]>,
 }
 
-fn old_sheet(sheet: &[u8]) -> Vec<Option<OldStyle<'_>>> {
-    let mut styles = Vec::new();
-    let (Some(header), Some(count), Some(base_size)) =
-        (u16_at(sheet, 0), u16_at(sheet, 2), u16_at(sheet, 4))
-    else {
-        return styles;
-    };
-    let base_size = usize::from(base_size);
-    let mut at = 2 + usize::from(header);
-    for _ in 0..count {
-        #[cfg(test)]
-        crate::work::Work::Doc.add(1);
-        let Some(size) = u16_at(sheet, at).map(usize::from) else {
-            break;
-        };
-        let body = sheet.get(at + 2..(at + 2).saturating_add(size));
-        at = at.saturating_add(2 + size);
-        styles.push(
-            body.filter(|body| !body.is_empty())
-                .and_then(|body| old_style(body, base_size)),
-        );
-    }
-    styles
-}
-
 fn old_style(body: &[u8], base_size: usize) -> Option<OldStyle<'_>> {
     let second = u16_at(body, 2)?;
     let count = usize::from(u16_at(body, 4)? & 0x000F);
     let length = usize::from(*body.get(base_size)?);
     let name = body.get(base_size + 1..base_size + 1 + length)?;
-    let mut at = base_size + 1 + length + 1;
-    let mut upxs = Vec::with_capacity(count);
-    for _ in 0..count {
-        at += at % 2;
-        let Some(size) = u16_at(body, at).map(usize::from) else {
-            break;
-        };
-        let Some(upx) = body.get(at + 2..(at + 2).saturating_add(size)) else {
-            break;
-        };
-        upxs.push(upx);
-        at += 2 + size;
-    }
+    let upxs = upxs(body, base_size + 1 + length + 1, count);
     Some(OldStyle {
         fixed: body.get(..base_size.min(STYLE_BASE))?,
         kind: second & 0x000F,
@@ -504,7 +464,6 @@ fn style_fonts(sheet: &[Option<OldStyle<'_>>]) -> Vec<Option<u16>> {
         .map(|index| {
             let mut current = index;
             for _ in 0..MAX_STYLE_CHAIN {
-                #[cfg(test)]
                 crate::work::Work::Doc.add(1);
                 let Some(Some(style)) = sheet.get(current) else {
                     return None;
@@ -525,7 +484,6 @@ fn style_sheet(sheet: &[Option<OldStyle<'_>>], page: u32) -> Vec<u8> {
     out.extend_from_slice(&u16::try_from(sheet.len()).unwrap_or(0).to_le_bytes());
     out.extend_from_slice(&u16::try_from(STYLE_BASE).unwrap_or(0).to_le_bytes());
     for style in sheet {
-        #[cfg(test)]
         crate::work::Work::Doc.add(1);
         let Some(style) = style else {
             out.extend_from_slice(&[0, 0]);
@@ -567,7 +525,6 @@ fn old_fonts(sttb: &[u8], page: u32) -> Vec<Font> {
     let mut fonts = Vec::new();
     let mut entries = sttb.get(2..).unwrap_or_default();
     while let Some((size, rest)) = entries.split_first() {
-        #[cfg(test)]
         crate::work::Work::Doc.add(1);
         let Some(entry) = rest.get(..usize::from(*size)) else {
             break;
@@ -618,7 +575,6 @@ fn bookmark_names(sttb: &[u8], page: u32) -> Vec<u8> {
     let end = usize::from(u16_at(sttb, 0).unwrap_or(0)).min(sttb.len());
     let mut at = 2;
     while at < end {
-        #[cfg(test)]
         crate::work::Work::Doc.add(1);
         let length = usize::from(sttb[at]);
         let Some(name) = sttb.get(at + 1..at + 1 + length) else {
@@ -665,7 +621,6 @@ fn headers(plc: &[u8], properties: &[u8], sections: &[u8], word: &[u8]) -> Vec<u
     let mut at = 0;
     for flags in flags {
         for slot in 0..SLOTS {
-            #[cfg(test)]
             crate::work::Work::Doc.add(1);
             if flags & (1 << slot) != 0 && at + 1 < bounds.len() {
                 at += 1;
@@ -685,7 +640,6 @@ fn text_boxes(plc: &[u8]) -> Vec<u8> {
         out.extend_from_slice(bound);
     }
     for index in 0..count {
-        #[cfg(test)]
         crate::work::Work::Doc.add(1);
         let mut entry = [0u8; TEXT_BOX_ENTRY];
         let shape = u32::try_from(index + 1).unwrap_or(u32::MAX);
@@ -715,7 +669,6 @@ fn sections(plc: &[u8], word: &[u8], out: &mut Vec<u8>) -> Vec<u8> {
     let mut plc = plc.to_vec();
     let mut written = std::collections::HashMap::new();
     for at in sepx_slots(&plc) {
-        #[cfg(test)]
         crate::work::Work::Doc.add(1);
         let Some(sepx) = u32_at(&plc, at) else {
             break;
@@ -756,7 +709,6 @@ fn pack(out: &mut Vec<u8>, runs: &[(u32, u32, Vec<u8>)], paragraphs: bool) -> Ve
         let mut offsets: Vec<u8> = Vec::new();
         let mut top = LAST;
         while let Some((start, end, item)) = runs.peek() {
-            #[cfg(test)]
             crate::work::Work::Doc.add(1);
             let filler = bounds.last().is_some_and(|last| last < start);
             let count = offsets.len() + 1 + usize::from(filler);
@@ -852,7 +804,6 @@ impl Decoding<'_, '_> {
         let end = low.saturating_add(u32::try_from(bytes.len()).unwrap_or(u32::MAX));
         let mut fc = low;
         while fc < end {
-            #[cfg(test)]
             crate::work::Work::Doc.add(1);
             let (font, until) = self.font_at(fc, end);
             let until = until.clamp(fc + 1, end);

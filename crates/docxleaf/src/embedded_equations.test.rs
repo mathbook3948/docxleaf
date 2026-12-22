@@ -1,8 +1,7 @@
+use crate::fixture::R;
 use crate::fixture::compound::compound;
 use crate::fixture::docx_with_media;
 use crate::fixture::read;
-
-const RELATIONSHIPS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
 fn equation_native(records: &[u8]) -> Vec<u8> {
     let mut body = vec![5, 1, 0, 6, 9];
@@ -34,7 +33,7 @@ fn object(program: &str, ole: &str) -> String {
 
 fn markdown(body: &str, embedding: &[u8]) -> String {
     let relationships = format!(
-        r#"<Relationship Id="picture" Type="{RELATIONSHIPS}/image" Target="media/image1.wmf"/><Relationship Id="ole1" Type="{RELATIONSHIPS}/oleObject" Target="embeddings/oleObject1.bin"/><Relationship Id="ole2" Type="{RELATIONSHIPS}/oleObject" Target="embeddings/oleObject1.bin"/>"#
+        r#"<Relationship Id="picture" Type="{R}/image" Target="media/image1.wmf"/><Relationship Id="ole1" Type="{R}/oleObject" Target="embeddings/oleObject1.bin"/><Relationship Id="ole2" Type="{R}/oleObject" Target="embeddings/oleObject1.bin"/>"#
     );
     let bytes = docx_with_media(
         body,
@@ -147,7 +146,7 @@ fn long_equation(length: usize) -> Vec<u8> {
 #[test]
 fn a_picture_of_two_different_equations_stays_a_picture() {
     let relationships = format!(
-        r#"<Relationship Id="picture" Type="{RELATIONSHIPS}/image" Target="media/image1.wmf"/><Relationship Id="ole1" Type="{RELATIONSHIPS}/oleObject" Target="embeddings/oleObject1.bin"/><Relationship Id="ole2" Type="{RELATIONSHIPS}/oleObject" Target="embeddings/oleObject2.bin"/>"#
+        r#"<Relationship Id="picture" Type="{R}/image" Target="media/image1.wmf"/><Relationship Id="ole1" Type="{R}/oleObject" Target="embeddings/oleObject1.bin"/><Relationship Id="ole2" Type="{R}/oleObject" Target="embeddings/oleObject2.bin"/>"#
     );
     let runs =
         object("Equation.3", "ole1") + &object("Equation.3", "ole2") + &text(" and ") + &picture();
@@ -172,7 +171,7 @@ fn repeated_pictures_of_an_equation_stay_within_the_size_of_the_input() {
         "<d:item/>".repeat(1 << 14)
     );
     let relationships = format!(
-        r#"<Relationship Id="picture" Type="{RELATIONSHIPS}/image" Target="media/image1.wmf"/><Relationship Id="ole1" Type="{RELATIONSHIPS}/oleObject" Target="embeddings/oleObject1.bin"/><Relationship Id="store" Type="{RELATIONSHIPS}/customXml" Target="../customXml/item1.xml"/>"#
+        r#"<Relationship Id="picture" Type="{R}/image" Target="media/image1.wmf"/><Relationship Id="ole1" Type="{R}/oleObject" Target="embeddings/oleObject1.bin"/><Relationship Id="store" Type="{R}/customXml" Target="../customXml/item1.xml"/>"#
     );
     let section = format!(
         r#"<w:sdt xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml"><w:sdtPr><w15:dataBinding w:prefixMappings="xmlns:d='urn:data'" w:xpath="/d:data[1]/d:items[1]/d:item"/><w15:repeatingSection/></w:sdtPr><w:sdtContent><w:sdt><w:sdtPr><w15:repeatingSectionItem/></w:sdtPr><w:sdtContent><w:p>{}</w:p></w:sdtContent></w:sdt></w:sdtContent></w:sdt>"#,

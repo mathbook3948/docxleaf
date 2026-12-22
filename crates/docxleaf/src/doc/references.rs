@@ -98,7 +98,6 @@ fn entries(
     let count = plc.len().saturating_sub(4) / (4 + size);
     let data = (count + 1) * 4;
     (0..count).filter_map(move |index| {
-        #[cfg(test)]
         crate::work::Work::Doc.add(1);
         let cp = u32_at(plc, index * 4)?;
         let entry = plc.get(data + index * size..data + (index + 1) * size)?;
@@ -116,7 +115,6 @@ fn starts(table: &[u8], plcs: Plcs) -> Vec<u32> {
 fn authors(mut owners: &[u8]) -> Vec<String> {
     let mut authors = Vec::new();
     while let Some(length) = u16_at(owners, 0) {
-        #[cfg(test)]
         crate::work::Work::Doc.add(1);
         let end = 2 + usize::from(length) * 2;
         let Some(units) = owners.get(2..end) else {

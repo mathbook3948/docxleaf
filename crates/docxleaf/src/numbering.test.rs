@@ -1,8 +1,7 @@
 use super::*;
+use crate::fixture::W;
 use crate::limits::Limits;
 use crate::xml::Tree;
-
-const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
 fn root(body: &str) -> Tree {
     let xml = format!(r#"<w:numbering xmlns:w="{W}">{body}</w:numbering>"#);

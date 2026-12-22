@@ -108,13 +108,11 @@ fn numbered(num_id: u32, level: u8, text: &str) -> String {
 }
 
 #[test]
-
 fn reads_plain_paragraphs() {
     assert_eq!(markdown(&(p("one") + &p("two"))), "one\n\ntwo\n");
 }
 
 #[test]
-
 fn headings_come_from_styles() {
     let body = r#"<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Top</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr><w:r><w:t>Next</w:t></w:r></w:p>"#;
 
@@ -125,7 +123,6 @@ fn headings_come_from_styles() {
 }
 
 #[test]
-
 fn a_direct_outline_level_makes_a_heading() {
     let body = r#"<w:p><w:pPr><w:outlineLvl w:val="2"/></w:pPr><w:r><w:t>Deep</w:t></w:r></w:p>"#;
 
@@ -133,7 +130,6 @@ fn a_direct_outline_level_makes_a_heading() {
 }
 
 #[test]
-
 fn lists_come_from_direct_and_style_numbering() {
     let body = [
         numbered(2, 0, "first"),
@@ -151,7 +147,6 @@ fn lists_come_from_direct_and_style_numbering() {
 }
 
 #[test]
-
 fn num_id_zero_removes_style_numbering() {
     let body = r#"<w:p><w:pPr><w:pStyle w:val="ListBullet"/><w:numPr><w:numId w:val="0"/></w:numPr></w:pPr><w:r><w:t>plain</w:t></w:r></w:p>"#;
 
@@ -162,7 +157,6 @@ fn num_id_zero_removes_style_numbering() {
 }
 
 #[test]
-
 fn run_emphasis_comes_from_direct_properties_and_character_styles() {
     let body = r#"<w:p><w:r><w:rPr><w:i/></w:rPr><w:t>it</w:t></w:r><w:r><w:t xml:space="preserve"> and </w:t></w:r><w:r><w:rPr><w:rStyle w:val="Strong"/></w:rPr><w:t>bold</w:t></w:r><w:r><w:rPr><w:rStyle w:val="Strong"/><w:b w:val="0"/></w:rPr><w:t> off</w:t></w:r></w:p>"#;
 
@@ -173,7 +167,6 @@ fn run_emphasis_comes_from_direct_properties_and_character_styles() {
 }
 
 #[test]
-
 fn skips_deleted_hidden_and_field_code_text() {
     let body = r#"<w:p><w:del><w:r><w:delText>gone</w:delText></w:r></w:del><w:ins><w:r><w:t>kept</w:t></w:r></w:ins><w:r><w:rPr><w:vanish/></w:rPr><w:t>hidden</w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> AUTHOR </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>7</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#;
 
@@ -181,7 +174,6 @@ fn skips_deleted_hidden_and_field_code_text() {
 }
 
 #[test]
-
 fn breaks_tabs_and_symbols() {
     let body = r#"<w:p><w:r><w:t>a</w:t><w:tab/><w:t>b</w:t><w:br/><w:t>c</w:t><w:noBreakHyphen/><w:sym w:font="Symbol" w:char="F0B7"/><w:sym w:char="2192"/></w:r></w:p>"#;
 
@@ -189,7 +181,6 @@ fn breaks_tabs_and_symbols() {
 }
 
 #[test]
-
 fn page_breaks_become_page_markers() {
     let body = [
         p("one"),
@@ -209,7 +200,6 @@ fn page_breaks_become_page_markers() {
 }
 
 #[test]
-
 fn a_page_break_before_any_text_keeps_the_heading() {
     let body = r#"<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:lastRenderedPageBreak/><w:t>Chapter</w:t></w:r></w:p>"#;
     let document = read_docx(&docx_with(&(p("intro") + body), &[("styles", STYLES)]));
@@ -221,7 +211,6 @@ fn a_page_break_before_any_text_keeps_the_heading() {
 }
 
 #[test]
-
 fn text_boxes_and_content_controls_are_read() {
     let body = r#"<w:sdt><w:sdtContent><w:p><w:r><w:t>in control</w:t></w:r><w:r><w:drawing><wp:anchor xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><w:txbxContent><w:p><w:r><w:t>boxed</w:t></w:r></w:p></w:txbxContent></wp:anchor></w:drawing></w:r></w:p></w:sdtContent></w:sdt>"#;
 
@@ -229,7 +218,6 @@ fn text_boxes_and_content_controls_are_read() {
 }
 
 #[test]
-
 fn a_document_without_a_body_is_a_missing_part() {
     let bytes = crate::fixture::zip(&[
         (
@@ -249,7 +237,6 @@ fn a_document_without_a_body_is_a_missing_part() {
 }
 
 #[test]
-
 fn list_depth_follows_indentation_when_single_level_lists_nest() {
     let numbering = r#"<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:lvlText w:val="o"/><w:pPr><w:ind w:left="360"/></w:pPr></w:lvl></w:abstractNum><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:lvlText w:val="o"/><w:pPr><w:ind w:left="720"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num>"#;
     let body = [
@@ -267,7 +254,6 @@ fn list_depth_follows_indentation_when_single_level_lists_nest() {
 }
 
 #[test]
-
 fn a_title_sits_above_heading_one() {
     let styles = format!(
         r#"{STYLES}<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/></w:style>"#
@@ -281,7 +267,6 @@ fn a_title_sits_above_heading_one() {
 }
 
 #[test]
-
 fn a_repeated_property_takes_its_last_occurrence() {
     let run = |properties: &str| {
         format!("<w:p><w:r><w:rPr>{properties}</w:rPr><w:t>word</w:t></w:r></w:p>")
@@ -297,7 +282,6 @@ fn a_repeated_property_takes_its_last_occurrence() {
 }
 
 #[test]
-
 fn repeated_properties_elements_apply_in_order() {
     let body = r#"<w:p><w:r><w:rPr><w:b/></w:rPr><w:rPr><w:i/></w:rPr><w:t>both</w:t></w:r></w:p>"#;
     assert_eq!(markdown(body), "***both***\n");
@@ -313,7 +297,6 @@ fn repeated_properties_elements_apply_in_order() {
 }
 
 #[test]
-
 fn every_content_of_a_control_reads_in_order() {
     let block = "<w:sdt><w:sdtContent><w:p><w:r><w:t>one</w:t></w:r></w:p></w:sdtContent><w:sdtContent><w:p><w:r><w:t>two</w:t></w:r></w:p></w:sdtContent></w:sdt>";
     assert_eq!(markdown(block), "one\n\ntwo\n");
@@ -323,7 +306,6 @@ fn every_content_of_a_control_reads_in_order() {
 }
 
 #[test]
-
 fn a_symbol_for_a_control_character_shows_nothing() {
     let body = r#"<w:p><w:r><w:t>a</w:t><w:sym w:char="000E"/><w:sym w:char="0013"/><w:sym w:char="001F"/><w:sym w:char="0009"/><w:t>b</w:t></w:r></w:p>"#;
 
@@ -345,7 +327,6 @@ fn styled_paragraph(style: &str, content: &str) -> String {
 }
 
 #[test]
-
 fn superscript_and_subscript_wrap_the_text() {
     let body = format!(
         "<w:p>{}{}{}{}</w:p>",
@@ -359,7 +340,6 @@ fn superscript_and_subscript_wrap_the_text() {
 }
 
 #[test]
-
 fn superscript_nests_inside_bold_italic_and_strike() {
     let body = format!(
         "<w:p>{}</w:p>",
@@ -376,7 +356,6 @@ fn superscript_nests_inside_bold_italic_and_strike() {
 }
 
 #[test]
-
 fn vertical_alignment_follows_the_character_style_chain() {
     let body = format!(
         "<w:p>{}{}{}{}</w:p>",
@@ -393,7 +372,6 @@ fn vertical_alignment_follows_the_character_style_chain() {
 }
 
 #[test]
-
 fn baseline_and_unknown_alignment_turn_it_off() {
     let body = format!(
         "<w:p>{}{}{}</w:p>",
@@ -409,7 +387,6 @@ fn baseline_and_unknown_alignment_turn_it_off() {
 }
 
 #[test]
-
 fn alignment_shows_in_headings_cells_and_links() {
     let heading = format!(
         r#"<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr>{}</w:p>"#,
@@ -432,7 +409,6 @@ fn alignment_shows_in_headings_cells_and_links() {
 }
 
 #[test]
-
 fn caps_show_upper_case_text() {
     let body = format!(
         "<w:p>{}{}{}</w:p>",
@@ -445,7 +421,6 @@ fn caps_show_upper_case_text() {
 }
 
 #[test]
-
 fn small_caps_wrap_the_text_in_a_span() {
     let body = format!(
         "<w:p>{}{}</w:p>",
@@ -460,7 +435,6 @@ fn small_caps_wrap_the_text_in_a_span() {
 }
 
 #[test]
-
 fn a_character_style_sets_small_caps_and_val_zero_turns_it_off() {
     let body = format!(
         "<w:p>{}{}{}{}</w:p>",
@@ -480,7 +454,6 @@ fn a_character_style_sets_small_caps_and_val_zero_turns_it_off() {
 }
 
 #[test]
-
 fn caps_win_over_small_caps() {
     let body = format!(
         "<w:p>{}{}{}</w:p>",
@@ -493,7 +466,6 @@ fn caps_win_over_small_caps() {
 }
 
 #[test]
-
 fn small_caps_sit_inside_mark_and_outside_raised_text() {
     let body = format!(
         "<w:p>{}</w:p>",
@@ -510,7 +482,6 @@ fn small_caps_sit_inside_mark_and_outside_raised_text() {
 }
 
 #[test]
-
 fn adjacent_small_caps_runs_share_one_span() {
     let body = format!(
         "<w:p>{}{}{}</w:p>",
@@ -526,7 +497,6 @@ fn adjacent_small_caps_runs_share_one_span() {
 }
 
 #[test]
-
 fn small_caps_in_a_table_cell_and_a_link_stay_inline() {
     let cell = format!(
         "<w:tbl><w:tr><w:tc><w:p>{}</w:p></w:tc></w:tr></w:tbl>",
@@ -548,7 +518,6 @@ fn small_caps_in_a_table_cell_and_a_link_stay_inline() {
 }
 
 #[test]
-
 fn caps_inside_a_link_are_upper_case() {
     let body = format!(
         r##"<w:p><w:bookmarkStart w:id="0" w:name="here"/><w:hyperlink w:anchor="here">{}</w:hyperlink></w:p>"##,
@@ -559,7 +528,6 @@ fn caps_inside_a_link_are_upper_case() {
 }
 
 #[test]
-
 fn quote_paragraphs_become_one_block_quote() {
     let body = styled_paragraph("Quote", &run("", "first"))
         + &styled_paragraph("Sharp", &run("", "second"))
@@ -569,7 +537,6 @@ fn quote_paragraphs_become_one_block_quote() {
 }
 
 #[test]
-
 fn a_quote_keeps_its_line_breaks() {
     let body = styled_paragraph(
         "Quote",
@@ -580,7 +547,6 @@ fn a_quote_keeps_its_line_breaks() {
 }
 
 #[test]
-
 fn a_quote_style_does_not_make_a_heading_or_list_item_a_quote() {
     let body = styled_paragraph("QuoteHead", &run("", "head"))
         + r#"<w:p><w:pPr><w:pStyle w:val="Quote"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>item</w:t></w:r></w:p>"#;
@@ -594,7 +560,6 @@ fn a_quote_style_does_not_make_a_heading_or_list_item_a_quote() {
 }
 
 #[test]
-
 fn a_code_character_style_makes_a_code_span() {
     let body = format!(
         "<w:p>{}{}{}{}</w:p>",
@@ -608,7 +573,6 @@ fn a_code_character_style_makes_a_code_span() {
 }
 
 #[test]
-
 fn a_code_span_uses_a_longer_backtick_run_than_its_text() {
     let body = format!(
         "<w:p>{}{}</w:p>",
@@ -620,7 +584,6 @@ fn a_code_span_uses_a_longer_backtick_run_than_its_text() {
 }
 
 #[test]
-
 fn consecutive_code_paragraphs_form_one_fenced_block() {
     let body = p("before")
         + &styled_paragraph("Code", &run("<w:b/>", "let a = 1;"))
@@ -636,7 +599,6 @@ fn consecutive_code_paragraphs_form_one_fenced_block() {
 }
 
 #[test]
-
 fn a_code_block_holding_three_backticks_gets_a_longer_fence() {
     let body = styled_paragraph("Code", &run("", "```rust"))
         + &styled_paragraph("Code", &run("", "x"))
@@ -646,7 +608,6 @@ fn a_code_block_holding_three_backticks_gets_a_longer_fence() {
 }
 
 #[test]
-
 fn a_code_line_break_stays_inside_the_block() {
     let body = styled_paragraph(
         "Code",
@@ -657,7 +618,6 @@ fn a_code_line_break_stays_inside_the_block() {
 }
 
 #[test]
-
 fn a_run_font_set_directly_decides_code_over_its_style() {
     let body = format!(
         "<w:p>{}{}{}{}</w:p>",
@@ -677,7 +637,6 @@ fn a_run_font_set_directly_decides_code_over_its_style() {
 }
 
 #[test]
-
 fn a_style_without_the_word_code_is_not_code() {
     let body = styled_paragraph("Encoder", &run("", "plain"));
 
@@ -685,7 +644,6 @@ fn a_style_without_the_word_code_is_not_code() {
 }
 
 #[test]
-
 fn dollar_signs_are_escaped_in_text() {
     assert_eq!(markdown(&p("$5 and $6")), "\\$5 and \\$6\n");
 }
@@ -697,7 +655,6 @@ fn math_run(text: &str) -> String {
 }
 
 #[test]
-
 fn inline_math_is_dollar_delimited_latex() {
     let body = format!(
         r#"<w:p><w:r><w:t>Let </w:t></w:r><m:oMath {MATH_NS}><m:sSup><m:e>{}</m:e><m:sup>{}</m:sup></m:sSup></m:oMath><w:r><w:t> be</w:t></w:r></w:p>"#,
@@ -709,7 +666,6 @@ fn inline_math_is_dollar_delimited_latex() {
 }
 
 #[test]
-
 fn display_math_in_a_paragraph_splits_the_text_around_it() {
     let body = format!(
         r#"<w:p><w:r><w:t>before</w:t></w:r><m:oMathPara {MATH_NS}><m:oMath>{}</m:oMath></m:oMathPara><w:r><w:t>after</w:t></w:r></w:p>"#,
@@ -720,7 +676,6 @@ fn display_math_in_a_paragraph_splits_the_text_around_it() {
 }
 
 #[test]
-
 fn a_paragraph_of_only_display_math_is_just_the_block() {
     let body = format!(
         r#"<w:p><m:oMathPara {MATH_NS}><m:oMath>{}</m:oMath><m:oMath>{}</m:oMath></m:oMathPara></w:p>"#,
@@ -732,7 +687,6 @@ fn a_paragraph_of_only_display_math_is_just_the_block() {
 }
 
 #[test]
-
 fn display_math_directly_in_the_body_is_kept() {
     let body = format!(
         r#"<m:oMathPara {MATH_NS}><m:oMath>{}</m:oMath></m:oMathPara>{}"#,
@@ -744,7 +698,6 @@ fn display_math_directly_in_the_body_is_kept() {
 }
 
 #[test]
-
 fn display_math_in_a_table_cell_is_inline_with_escaped_bars() {
     let body = format!(
         r#"<w:tbl><w:tr><w:tc><m:oMathPara {MATH_NS}><m:oMath>{}</m:oMath></m:oMathPara></w:tc><w:tc>{}</w:tc></w:tr></w:tbl>"#,
@@ -756,7 +709,6 @@ fn display_math_in_a_table_cell_is_inline_with_escaped_bars() {
 }
 
 #[test]
-
 fn display_math_in_a_list_item_stays_in_the_item() {
     let item = |content: &str| {
         format!(
@@ -786,7 +738,6 @@ fn display_math_in_a_list_item_stays_in_the_item() {
 }
 
 #[test]
-
 fn list_depth_follows_the_level_when_indentation_is_the_same() {
     let numbering = r#"<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:pPr><w:ind w:start="0" w:hanging="0"/></w:pPr></w:lvl><w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/><w:lvlText w:val="%2)"/><w:pPr><w:ind w:start="0" w:hanging="0"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>"#;
     let body = [
@@ -803,7 +754,6 @@ fn list_depth_follows_the_level_when_indentation_is_the_same() {
 }
 
 #[test]
-
 fn levels_compare_only_within_one_list_definition() {
     let numbering = r#"<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:pPr><w:ind w:left="360"/></w:pPr></w:lvl><w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="o"/><w:pPr><w:ind w:left="720"/></w:pPr></w:lvl></w:abstractNum><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:lvlText w:val="o"/><w:pPr><w:ind w:left="720"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num>"#;
     let body = [
@@ -822,7 +772,6 @@ fn levels_compare_only_within_one_list_definition() {
 }
 
 #[test]
-
 fn a_drop_cap_joins_the_paragraph_it_starts() {
     let frame = |kind: &str| {
         format!(r#"<w:pPr><w:framePr w:dropCap="{kind}" w:lines="3" w:wrap="around"/></w:pPr>"#)
@@ -841,7 +790,6 @@ fn a_drop_cap_joins_the_paragraph_it_starts() {
 }
 
 #[test]
-
 fn a_drop_cap_keeps_its_page_break_and_section_end() {
     let cap = |text: &str, before: &str, after: &str| {
         format!(
@@ -868,7 +816,6 @@ fn a_drop_cap_keeps_its_page_break_and_section_end() {
 }
 
 #[test]
-
 fn a_symbol_in_a_symbol_font_shows_its_unicode_glyph() {
     let body = r#"<w:p><w:r><w:sym w:font="Wingdings" w:char="F0FE"/><w:sym w:font="Symbol" w:char="F061"/><w:sym w:font="wingdings" w:char="F0A8"/><w:sym w:font="Symbol" w:char="F060"/><w:sym w:font="Arial" w:char="F061"/></w:r></w:p>"#;
 
@@ -876,7 +823,6 @@ fn a_symbol_in_a_symbol_font_shows_its_unicode_glyph() {
 }
 
 #[test]
-
 fn text_in_a_symbol_font_is_mapped_to_unicode() {
     let wingdings = r#"<w:rFonts w:ascii="Wingdings" w:hAnsi="Wingdings"/>"#;
     let symbol = r#"<w:rFonts w:ascii="Symbol"/>"#;
@@ -892,7 +838,6 @@ fn text_in_a_symbol_font_is_mapped_to_unicode() {
 }
 
 #[test]
-
 fn text_takes_a_symbol_font_from_its_styles_unless_the_run_sets_a_font() {
     let styles = r#"<w:style w:type="paragraph" w:styleId="Greek"><w:name w:val="Greek"/><w:rPr><w:rFonts w:ascii="Symbol" w:hAnsi="Symbol"/></w:rPr></w:style><w:style w:type="character" w:styleId="Marks"><w:name w:val="Marks"/><w:rPr><w:rFonts w:ascii="Wingdings"/></w:rPr></w:style><w:style w:type="character" w:styleId="Plain"><w:name w:val="Plain"/><w:rPr><w:rFonts w:ascii="Calibri"/></w:rPr></w:style><w:style w:type="character" w:styleId="Themed"><w:name w:val="Themed"/><w:rPr><w:rFonts w:asciiTheme="minorHAnsi"/></w:rPr></w:style>"#;
     let styled = |id: &str, text: &str| {
@@ -915,7 +860,6 @@ fn text_takes_a_symbol_font_from_its_styles_unless_the_run_sets_a_font() {
 }
 
 #[test]
-
 fn ruby_text_shows_its_reading_guide() {
     let ruby = |base: &str, reading: &str| {
         format!(
@@ -937,7 +881,6 @@ fn ruby_text_shows_its_reading_guide() {
 }
 
 #[test]
-
 fn ruby_base_reads_symbols_and_tabs_like_any_run() {
     let body = r#"<w:p><w:r><w:ruby><w:rt><w:r><w:t>r</w:t></w:r></w:rt><w:rubyBase><w:r><w:rPr><w:rFonts w:ascii="Wingdings"/></w:rPr><w:t>&#xF0FC;</w:t></w:r><w:r><w:sym w:font="Symbol" w:char="F061"/><w:tab/><w:t>&#xE000;b</w:t></w:r></w:rubyBase></w:ruby></w:r></w:p>"#;
 
@@ -948,7 +891,6 @@ fn ruby_base_reads_symbols_and_tabs_like_any_run() {
 }
 
 #[test]
-
 fn run_content_outside_a_run_is_read_as_if_in_one() {
     let body = r#"<w:p><w:hyperlink w:anchor="top"><w:r><w:t>before</w:t></w:r><w:br/><w:r><w:t>after</w:t></w:r></w:hyperlink><w:tab/><w:t>loose</w:t></w:p>"#;
 
@@ -967,7 +909,6 @@ fn underlined(body: &str) -> String {
 }
 
 #[test]
-
 fn underlined_text_is_wrapped_in_u() {
     let body = format!(
         "<w:p>{}{}</w:p>",
@@ -979,7 +920,6 @@ fn underlined_text_is_wrapped_in_u() {
 }
 
 #[test]
-
 fn every_underline_value_but_none_underlines_and_a_bare_one_is_ignored() {
     let body = format!(
         "<w:p>{}{}{}{}</w:p>",
@@ -993,7 +933,6 @@ fn every_underline_value_but_none_underlines_and_a_bare_one_is_ignored() {
 }
 
 #[test]
-
 fn underline_nests_inside_emphasis_and_around_raised_text() {
     let body = format!(
         "<w:p>{}</w:p>",
@@ -1010,7 +949,6 @@ fn underline_nests_inside_emphasis_and_around_raised_text() {
 }
 
 #[test]
-
 fn underlined_text_is_escaped_like_other_text() {
     let body = format!("<w:p>{}</w:p>", run(r#"<w:u w:val="single"/>"#, "a*b&lt;c"));
 
@@ -1018,7 +956,6 @@ fn underlined_text_is_escaped_like_other_text() {
 }
 
 #[test]
-
 fn a_character_style_underlines_and_none_turns_it_off() {
     let body = format!(
         "<w:p>{}{}{}</w:p>",
@@ -1031,7 +968,6 @@ fn a_character_style_underlines_and_none_turns_it_off() {
 }
 
 #[test]
-
 fn a_run_in_a_hyperlink_gets_no_underline() {
     let body = format!(
         r#"<w:p><w:hyperlink r:id="rIdL">{}</w:hyperlink>{}{}</w:p>"#,
@@ -1044,7 +980,6 @@ fn a_run_in_a_hyperlink_gets_no_underline() {
 }
 
 #[test]
-
 fn the_hyperlink_character_style_gets_no_underline() {
     let body = format!(
         "<w:p>{}{}</w:p>",
@@ -1059,7 +994,6 @@ fn the_hyperlink_character_style_gets_no_underline() {
 }
 
 #[test]
-
 fn a_hyperlink_field_gets_no_underline() {
     let body = format!(
         r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>HYPERLINK "http://y.test/"</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>{}<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#,
@@ -1070,7 +1004,6 @@ fn a_hyperlink_field_gets_no_underline() {
 }
 
 #[test]
-
 fn underlined_text_inside_a_table_cell_keeps_its_pipes_escaped() {
     let body = format!(
         "<w:tbl><w:tr><w:tc><w:p>{}</w:p></w:tc></w:tr></w:tbl>",
@@ -1091,7 +1024,6 @@ fn highlighted(body: &str) -> String {
 }
 
 #[test]
-
 fn highlighted_text_is_wrapped_in_mark() {
     let body = format!(
         "<w:p>{}{}</w:p>",
@@ -1103,7 +1035,6 @@ fn highlighted_text_is_wrapped_in_mark() {
 }
 
 #[test]
-
 fn every_highlight_value_but_none_marks_and_a_bare_one_is_ignored() {
     let body = format!(
         "<w:p>{}{}{}</w:p>",
@@ -1116,7 +1047,6 @@ fn every_highlight_value_but_none_marks_and_a_bare_one_is_ignored() {
 }
 
 #[test]
-
 fn shading_is_not_highlight() {
     let body = format!(
         "<w:p>{}</w:p>",
@@ -1130,7 +1060,6 @@ fn shading_is_not_highlight() {
 }
 
 #[test]
-
 fn highlight_nests_with_the_other_emphasis() {
     let body = format!(
         "<w:p>{}</w:p>",
@@ -1144,7 +1073,6 @@ fn highlight_nests_with_the_other_emphasis() {
 }
 
 #[test]
-
 fn a_character_style_highlight_is_not_read() {
     let body = format!(
         "<w:p>{}{}{}</w:p>",
@@ -1160,7 +1088,6 @@ fn a_character_style_highlight_is_not_read() {
 }
 
 #[test]
-
 fn highlight_in_a_table_cell_and_a_link_stays_inline() {
     let body = format!(
         "<w:tbl><w:tr><w:tc><w:p>{}</w:p></w:tc></w:tr></w:tbl>",
@@ -1176,7 +1103,6 @@ fn in_paragraph_style(properties: &str, content: &str) -> String {
 }
 
 #[test]
-
 fn a_paragraph_style_gives_its_runs_bold_italic_and_strike() {
     assert_eq!(in_paragraph_style("<w:b/>", &run("", "x")), "**x**\n");
     assert_eq!(in_paragraph_style("<w:i/>", &run("", "x")), "*x*\n");
@@ -1185,7 +1111,6 @@ fn a_paragraph_style_gives_its_runs_bold_italic_and_strike() {
 }
 
 #[test]
-
 fn a_paragraph_style_gives_its_runs_caps_and_small_caps() {
     assert_eq!(in_paragraph_style("<w:caps/>", &run("", "up")), "UP\n");
     assert_eq!(
@@ -1195,7 +1120,6 @@ fn a_paragraph_style_gives_its_runs_caps_and_small_caps() {
 }
 
 #[test]
-
 fn a_paragraph_style_gives_its_runs_underline_highlight_and_vertical_alignment() {
     assert_eq!(
         in_paragraph_style(r#"<w:u w:val="single"/>"#, &run("", "x")),
@@ -1212,7 +1136,6 @@ fn a_paragraph_style_gives_its_runs_underline_highlight_and_vertical_alignment()
 }
 
 #[test]
-
 fn a_paragraph_style_gives_runs_in_a_link_and_a_field_its_formatting_too() {
     let styles = paragraph_style_rpr("Custom", "Custom", "", "<w:b/>");
     let body = styled_paragraph(
@@ -1232,7 +1155,6 @@ fn a_paragraph_style_gives_runs_in_a_link_and_a_field_its_formatting_too() {
 }
 
 #[test]
-
 fn a_paragraph_style_reaches_its_runs_through_based_on() {
     let styles = format!(
         "{}{}",
@@ -1247,7 +1169,6 @@ fn a_paragraph_style_reaches_its_runs_through_based_on() {
 }
 
 #[test]
-
 fn the_default_paragraph_style_formats_a_paragraph_without_a_style() {
     let styles = r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:b/></w:rPr></w:style>"#;
 
@@ -1258,7 +1179,6 @@ fn the_default_paragraph_style_formats_a_paragraph_without_a_style() {
 }
 
 #[test]
-
 fn document_defaults_format_every_run() {
     let styles =
         r#"<w:docDefaults><w:rPrDefault><w:rPr><w:b/></w:rPr></w:rPrDefault></w:docDefaults>"#;
@@ -1270,7 +1190,6 @@ fn document_defaults_format_every_run() {
 }
 
 #[test]
-
 fn a_character_style_toggles_off_what_the_paragraph_style_turned_on() {
     let styles = format!(
         "{}{}",
@@ -1291,7 +1210,6 @@ fn a_character_style_toggles_off_what_the_paragraph_style_turned_on() {
 }
 
 #[test]
-
 fn a_character_style_with_bold_in_a_plain_paragraph_is_bold() {
     let styles = r#"<w:style w:type="character" w:styleId="Strong"><w:name w:val="Strong"/><w:rPr><w:b/></w:rPr></w:style>"#;
 
@@ -1305,7 +1223,6 @@ fn a_character_style_with_bold_in_a_plain_paragraph_is_bold() {
 }
 
 #[test]
-
 fn the_default_character_style_is_the_character_base() {
     let styles = r#"<w:style w:type="character" w:default="1" w:styleId="Plain"><w:name w:val="Default Paragraph Font"/><w:rPr><w:i/></w:rPr></w:style>"#;
 
@@ -1316,7 +1233,6 @@ fn the_default_character_style_is_the_character_base() {
 }
 
 #[test]
-
 fn a_character_style_overrides_a_non_toggle_of_the_paragraph_style() {
     let styles = format!(
         "{}{}",
@@ -1341,7 +1257,6 @@ fn a_character_style_overrides_a_non_toggle_of_the_paragraph_style() {
 }
 
 #[test]
-
 fn direct_properties_override_the_paragraph_style_absolutely() {
     let styles = paragraph_style_rpr("Custom", "Custom", "", "<w:b/><w:i/>");
     let body = styled_paragraph(
@@ -1357,7 +1272,6 @@ fn direct_properties_override_the_paragraph_style_absolutely() {
 }
 
 #[test]
-
 fn a_hyperlink_character_style_removes_the_paragraph_underline() {
     let styles = format!(
         "{}{}",
@@ -1376,7 +1290,6 @@ fn a_hyperlink_character_style_removes_the_paragraph_underline() {
 }
 
 #[test]
-
 fn a_heading_style_does_not_make_the_heading_bold() {
     let styles = r#"<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:rPr><w:b/><w:i/><w:u w:val="single"/></w:rPr></w:style>"#;
 
@@ -1387,7 +1300,6 @@ fn a_heading_style_does_not_make_the_heading_bold() {
 }
 
 #[test]
-
 fn a_heading_in_a_table_cell_keeps_its_style_emphasis() {
     let styles = r#"<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:rPr><w:b/><w:i/><w:u w:val="single"/></w:rPr></w:style>"#;
     let table = format!(
@@ -1402,7 +1314,6 @@ fn a_heading_in_a_table_cell_keeps_its_style_emphasis() {
 }
 
 #[test]
-
 fn a_heading_style_still_upper_cases_and_raises_its_text() {
     let styles = r#"<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:rPr><w:b/><w:caps/><w:vertAlign w:val="superscript"/></w:rPr></w:style>"#;
 
@@ -1413,7 +1324,6 @@ fn a_heading_style_still_upper_cases_and_raises_its_text() {
 }
 
 #[test]
-
 fn a_quote_style_does_not_italicize_the_quote() {
     let styles = r#"<w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:rPr><w:i/></w:rPr></w:style>"#;
 
@@ -1424,7 +1334,6 @@ fn a_quote_style_does_not_italicize_the_quote() {
 }
 
 #[test]
-
 fn a_run_keeps_its_own_emphasis_inside_a_heading() {
     let styles = r#"<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:rPr><w:b/></w:rPr></w:style><w:style w:type="character" w:styleId="Strong"><w:name w:val="Strong"/><w:rPr><w:b/></w:rPr></w:style>"#;
     let body = styled_paragraph(
@@ -1441,7 +1350,6 @@ fn a_run_keeps_its_own_emphasis_inside_a_heading() {
 }
 
 #[test]
-
 fn a_body_break_keeps_its_place_before_the_next_block() {
     let cell = |text: &str| format!("<w:tbl><w:tr><w:tc>{}</w:tc></w:tr></w:tbl>", p(text));
     let page = r#"<w:br w:type="page"/>"#;
@@ -1487,7 +1395,6 @@ fn a_body_break_keeps_its_place_before_the_next_block() {
 }
 
 #[test]
-
 fn a_numbered_heading_shows_its_list_label_as_word_does() {
     let sub_heading = r#"<w:p><w:pPr><w:pStyle w:val="Heading2"/><w:numPr><w:ilvl w:val="1"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>Scope</w:t></w:r></w:p>"#;
     let bulleted = r#"<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>Dot</w:t></w:r></w:p>"#;
@@ -1504,7 +1411,6 @@ fn a_numbered_heading_shows_its_list_label_as_word_does() {
 }
 
 #[test]
-
 fn a_long_level_text_gives_a_bounded_label_on_every_item() {
     let label = "L".repeat(200_000);
     let numbering = format!(
@@ -1531,7 +1437,6 @@ fn listed(body: &[String]) -> String {
 }
 
 #[test]
-
 fn a_paragraph_indented_to_an_item_continues_it() {
     let body = [
         numbered(1, 0, "first"),
@@ -1543,7 +1448,6 @@ fn a_paragraph_indented_to_an_item_continues_it() {
 }
 
 #[test]
-
 fn a_paragraph_indented_past_an_item_continues_the_deepest_item_it_reaches() {
     let body = [
         numbered(1, 0, "outer"),
@@ -1560,7 +1464,6 @@ fn a_paragraph_indented_past_an_item_continues_the_deepest_item_it_reaches() {
 }
 
 #[test]
-
 fn a_style_indent_continues_an_item() {
     let styles = format!(
         r#"{STYLES}<w:style w:type="paragraph" w:styleId="Note"><w:name w:val="Note"/><w:pPr><w:ind w:left="720"/></w:pPr></w:style>"#
@@ -1579,7 +1482,6 @@ fn a_style_indent_continues_an_item() {
 }
 
 #[test]
-
 fn a_paragraph_short_of_the_item_text_ends_the_list() {
     let body = [
         numbered(1, 0, "first"),
@@ -1591,7 +1493,6 @@ fn a_paragraph_short_of_the_item_text_ends_the_list() {
 }
 
 #[test]
-
 fn an_empty_paragraph_leaves_the_list_as_it_is() {
     let body = [
         numbered(3, 0, "part"),
@@ -1607,7 +1508,6 @@ fn an_empty_paragraph_leaves_the_list_as_it_is() {
 }
 
 #[test]
-
 fn a_labelled_item_nests_at_its_content_column() {
     let body = [
         numbered(3, 0, "part"),
@@ -1619,7 +1519,6 @@ fn a_labelled_item_nests_at_its_content_column() {
 }
 
 #[test]
-
 fn a_nested_numbered_list_not_starting_at_one_opens_after_a_blank_line() {
     let body = [numbered(2, 0, "first"), numbered(2, 1, "third")];
 
@@ -1627,7 +1526,6 @@ fn a_nested_numbered_list_not_starting_at_one_opens_after_a_blank_line() {
 }
 
 #[test]
-
 fn a_paragraph_indented_only_as_far_as_the_body_before_the_list_ends_it() {
     let body = [
         indented(720, "intro"),
@@ -1640,7 +1538,6 @@ fn a_paragraph_indented_only_as_far_as_the_body_before_the_list_ends_it() {
 }
 
 #[test]
-
 fn a_different_list_after_an_empty_paragraph_starts_on_its_own() {
     let body = [numbered(1, 0, "bullet"), p(""), numbered(2, 1, "third")];
 
@@ -1648,7 +1545,6 @@ fn a_different_list_after_an_empty_paragraph_starts_on_its_own() {
 }
 
 #[test]
-
 fn a_heading_clears_the_body_indent_before_the_next_list() {
     let body = [
         indented(720, "intro"),

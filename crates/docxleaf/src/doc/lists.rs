@@ -39,7 +39,6 @@ fn read_lists(table: &[u8], at: usize, numbering: &mut Numbering) {
     };
     let mut cursor = at + 2 + count * LSTF;
     for index in 0..count {
-        #[cfg(test)]
         crate::work::Work::Doc.add(1);
         let header = at + 2 + index * LSTF;
         let (Some(id), Some(flags)) = (u32_at(table, header), table.get(header + 26)) else {
@@ -65,7 +64,6 @@ fn read_instances(table: &[u8], at: usize, numbering: &mut Numbering) {
     let count = count.min(table.len() / LFO);
     let mut cursor = at + 4 + count * LFO;
     for index in 0..count {
-        #[cfg(test)]
         crate::work::Work::Doc.add(1);
         let header = at + 4 + index * LFO;
         let (Some(list), Some(overridden)) = (u32_at(table, header), table.get(header + 12)) else {
@@ -74,7 +72,6 @@ fn read_instances(table: &[u8], at: usize, numbering: &mut Numbering) {
         cursor += 4;
         let mut overrides = Vec::new();
         for _ in 0..*overridden {
-            #[cfg(test)]
             crate::work::Work::Doc.add(1);
             let (Some(start), Some(flags)) = (u32_at(table, cursor), u32_at(table, cursor + 4))
             else {

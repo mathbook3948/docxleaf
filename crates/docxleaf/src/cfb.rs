@@ -123,7 +123,6 @@ impl<'b> Compound<'b> {
             if !seen.insert(current) {
                 return None;
             }
-            #[cfg(test)]
             crate::work::Work::Compound.add(1);
             let at = usize::try_from(current)
                 .ok()?
@@ -267,7 +266,6 @@ fn walk(table: &[u32], start: u32, max_steps: usize) -> Option<Vec<u32>> {
 }
 
 fn sector_bytes(bytes: &[u8], sector: usize, index: u32) -> Option<&[u8]> {
-    #[cfg(test)]
     crate::work::Work::Compound.add(1);
     let start = usize::try_from(index)
         .ok()?

@@ -1,12 +1,12 @@
+use crate::fixture::PACKAGE_RELS;
+use crate::fixture::R;
+use crate::fixture::W;
+use crate::fixture::W14;
+use crate::fixture::W15;
 use crate::fixture::read;
 use crate::fixture::zip;
 use crate::work::Work;
 
-const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-const W14: &str = "http://schemas.microsoft.com/office/word/2010/wordml";
-const W15: &str = "http://schemas.microsoft.com/office/word/2012/wordml";
-const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-const PACKAGE_RELS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
 const STORE: &str = "{11111111-2222-3333-4444-555555555555}";
 const CORE: &str = "{6C3C8BC8-F283-45AE-878A-BAB7291924A1}";
 
@@ -16,17 +16,17 @@ fn docx(body: &str, item: &str) -> String {
 
 fn package(body: &str, item: &str, item_properties: bool) -> Vec<u8> {
     let document = format!(
-        r#"<w:document xmlns:w="{W}" xmlns:r="{REL}" xmlns:w14="{W14}" xmlns:w15="{W15}"><w:body>{body}</w:body></w:document>"#
+        r#"<w:document xmlns:w="{W}" xmlns:r="{R}" xmlns:w14="{W14}" xmlns:w15="{W15}"><w:body>{body}</w:body></w:document>"#
     );
     let core = r#"<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Core Title</dc:title></cp:coreProperties>"#;
     let root_rels = format!(
-        r#"<Relationships xmlns="{PACKAGE_RELS}"><Relationship Id="rId1" Type="{REL}/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>"#
+        r#"<Relationships xmlns="{PACKAGE_RELS}"><Relationship Id="rId1" Type="{R}/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>"#
     );
     let document_rels = format!(
-        r#"<Relationships xmlns="{PACKAGE_RELS}"><Relationship Id="rId9" Type="{REL}/customXml" Target="../customXml/item1.xml"/></Relationships>"#
+        r#"<Relationships xmlns="{PACKAGE_RELS}"><Relationship Id="rId9" Type="{R}/customXml" Target="../customXml/item1.xml"/></Relationships>"#
     );
     let item_rels = format!(
-        r#"<Relationships xmlns="{PACKAGE_RELS}"><Relationship Id="rId1" Type="{REL}/customXmlProps" Target="itemProps1.xml"/></Relationships>"#
+        r#"<Relationships xmlns="{PACKAGE_RELS}"><Relationship Id="rId1" Type="{R}/customXmlProps" Target="itemProps1.xml"/></Relationships>"#
     );
     let properties = format!(
         r#"<ds:datastoreItem xmlns:ds="http://schemas.openxmlformats.org/officeDocument/2006/customXml" ds:itemID="{STORE}"/>"#

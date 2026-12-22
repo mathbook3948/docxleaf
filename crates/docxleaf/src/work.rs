@@ -1,7 +1,10 @@
+#[cfg(test)]
 use std::cell::Cell;
 
+#[cfg(test)]
 const KINDS: usize = Work::ZipEntryRead as usize + 1;
 
+#[cfg(test)]
 thread_local! {
     static COUNTS: [Cell<usize>; KINDS] = const { [const { Cell::new(0) }; KINDS] };
 }
@@ -30,15 +33,19 @@ pub(crate) enum Work {
 }
 
 impl Work {
-    /// Counts `steps` more of this work on the current thread.
+    /// Counts `steps` more of this work on the current thread, which only a test build does.
     pub(crate) fn add(self, steps: usize) {
+        #[cfg(test)]
         COUNTS.with(|counts| {
             let count = &counts[self as usize];
             count.set(count.get().saturating_add(steps));
         });
+        #[cfg(not(test))]
+        let _ = steps;
     }
 
     /// The steps of this work counted on the current thread so far.
+    #[cfg(test)]
     pub(crate) fn count(self) -> usize {
         COUNTS.with(|counts| counts[self as usize].get())
     }

@@ -1,7 +1,6 @@
 use super::*;
+use crate::fixture::W;
 use crate::fixture::parse_xml as parse;
-
-const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
 fn parse_str(text: &str) -> Result<Tree, Error> {
     parse(text.as_bytes(), &Limits::default())

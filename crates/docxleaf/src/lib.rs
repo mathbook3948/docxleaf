@@ -43,7 +43,6 @@ mod pictures;
 mod rtf;
 mod styles;
 mod symbols;
-#[cfg(test)]
 mod work;
 mod xml;
 mod zip;

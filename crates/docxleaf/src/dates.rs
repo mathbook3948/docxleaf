@@ -185,7 +185,6 @@ fn is_pattern(character: char) -> bool {
 
 fn run_length(rest: &[char], character: char) -> usize {
     let run = rest.iter().take_while(|&&next| next == character).count();
-    #[cfg(test)]
     crate::work::Work::DateScan.add(run);
     run
 }

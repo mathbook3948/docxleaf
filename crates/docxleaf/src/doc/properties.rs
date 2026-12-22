@@ -89,7 +89,6 @@ pub(super) fn is_paragraph_fact(code: u16) -> bool {
 impl Facts {
     pub(super) fn apply(&mut self, sprms: &[u8], mut shape: Option<&mut RowShape>) {
         for (code, operand) in Sprms::new(sprms) {
-            #[cfg(test)]
             crate::work::Work::Doc.add(1);
             let flag = operand.first().is_some_and(|value| *value != 0);
             match code {
@@ -236,7 +235,6 @@ pub(super) fn pages<'w>(word: &'w [u8], table: &[u8], plc: (u32, u32)) -> Vec<&'
     let count = bins.len().saturating_sub(4) / 8;
     let mut seen = HashSet::new();
     for index in 0..count {
-        #[cfg(test)]
         crate::work::Work::Doc.add(1);
         let Some(page) = u32_at(bins, (count + 1) * 4 + index * 4).map(|pn| pn & PAGE_MASK) else {
             break;
@@ -296,7 +294,6 @@ impl Huge<'_> {
 fn read_fkp(fkp: &[u8], huge: &mut Huge<'_>, runs: &mut Vec<Run>) {
     let crun = usize::from(fkp[FKP - 1]);
     for index in 0..crun {
-        #[cfg(test)]
         crate::work::Work::Doc.add(1);
         let (Some(start), Some(end)) = (u32_at(fkp, index * 4), u32_at(fkp, (index + 1) * 4))
         else {
@@ -426,7 +423,7 @@ pub(super) struct Styles {
 
 impl Styles {
     pub(super) fn read(table: &[u8], range: (u32, u32), fonts: &[String]) -> Self {
-        let styles = read_styles(table, range);
+        let styles = slice(table, range).map_or_else(Vec::new, |sheet| sheet_styles(sheet, style));
         let mut roles: Vec<StyleRole> = (0..styles.len())
             .map(|index| resolve(&styles, index))
             .collect();
@@ -499,7 +496,6 @@ fn standard_font(table: &[u8], range: (u32, u32)) -> Option<u16> {
 fn chain_has_name(styles: &[Option<Style>], index: usize, test: fn(&str) -> bool) -> bool {
     let mut current = index;
     for _ in 0..MAX_STYLE_CHAIN {
-        #[cfg(test)]
         crate::work::Work::Doc.add(1);
         let Some(Some(style)) = styles.get(current) else {
             return false;
@@ -521,7 +517,6 @@ fn resolve(styles: &[Option<Style>], index: usize) -> StyleRole {
     let mut page_break = None;
     let mut current = index;
     for _ in 0..MAX_STYLE_CHAIN {
-        #[cfg(test)]
         crate::work::Work::Doc.add(1);
         let Some(Some(style)) = styles.get(current) else {
             break;
@@ -569,11 +564,11 @@ fn listing_level(style: &Style) -> Option<Listing> {
         .or_else(|| listing_of_name(&style.name))
 }
 
-fn read_styles(table: &[u8], range: (u32, u32)) -> Vec<Option<Style>> {
+pub(super) fn sheet_styles<'s, S>(
+    sheet: &'s [u8],
+    style: impl Fn(&'s [u8], usize) -> Option<S>,
+) -> Vec<Option<S>> {
     let mut styles = Vec::new();
-    let Some(sheet) = slice(table, range) else {
-        return styles;
-    };
     let (Some(header), Some(count), Some(base_size)) =
         (u16_at(sheet, 0), u16_at(sheet, 2), u16_at(sheet, 4))
     else {
@@ -582,7 +577,6 @@ fn read_styles(table: &[u8], range: (u32, u32)) -> Vec<Option<Style>> {
     let base_size = usize::from(base_size);
     let mut at = 2 + usize::from(header);
     for _ in 0..count {
-        #[cfg(test)]
         crate::work::Work::Doc.add(1);
         let Some(size) = u16_at(sheet, at).map(usize::from) else {
             break;
@@ -595,6 +589,22 @@ fn read_styles(table: &[u8], range: (u32, u32)) -> Vec<Option<Style>> {
         );
     }
     styles
+}
+
+pub(super) fn upxs(body: &[u8], mut at: usize, count: usize) -> Vec<&[u8]> {
+    let mut upxs = Vec::with_capacity(count);
+    for _ in 0..count {
+        at += at % 2;
+        let Some(size) = u16_at(body, at).map(usize::from) else {
+            break;
+        };
+        let Some(upx) = body.get(at + 2..(at + 2).saturating_add(size)) else {
+            break;
+        };
+        upxs.push(upx);
+        at += 2 + size;
+    }
+    upxs
 }
 
 fn style(body: &[u8], base_size: usize) -> Option<Style> {
@@ -611,19 +621,7 @@ fn style(body: &[u8], base_size: usize) -> Option<Style> {
         .collect();
     let kind = second & 0x000F;
     let count = u16_at(body, 4).map_or(0, |third| usize::from(third & 0x000F));
-    let mut upxs = Vec::with_capacity(count);
-    let mut at = name_end + 2;
-    for _ in 0..count {
-        at += at % 2;
-        let Some(size) = u16_at(body, at).map(usize::from) else {
-            break;
-        };
-        let Some(upx) = body.get(at + 2..(at + 2).saturating_add(size)) else {
-            break;
-        };
-        upxs.push(upx);
-        at += 2 + size;
-    }
+    let upxs = upxs(body, name_end + 2, count);
     let mut facts = Facts::default();
     let character = match kind {
         PARAGRAPH_STYLE => {
@@ -650,7 +648,6 @@ fn changes(styles: &[Option<Style>]) -> Vec<Change> {
         let mut chain = Vec::new();
         let mut current = index;
         while changes.get(current).is_some_and(Option::is_none) && chain.len() < MAX_STYLE_CHAIN {
-            #[cfg(test)]
             crate::work::Work::Doc.add(1);
             if chain.contains(&current) {
                 break;

@@ -1,7 +1,6 @@
 use super::*;
+use crate::fixture::W;
 use crate::limits::Limits;
-
-const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
 fn styles(body: &str) -> Styles {
     let xml = format!(r#"<w:styles xmlns:w="{W}">{body}</w:styles>"#);
