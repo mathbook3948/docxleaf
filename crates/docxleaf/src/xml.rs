@@ -1559,6 +1559,7 @@ impl<'t> Properties<'t> {
             .map(|entry| entry.element)
     }
 
+    #[inline]
     pub(crate) fn child(&self, name: &str) -> Option<Element<'t>> {
         self.entries
             .as_slice()

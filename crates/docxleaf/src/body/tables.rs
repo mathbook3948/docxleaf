@@ -144,17 +144,30 @@ impl<'e> Reader<'_, 'e> {
     }
 
     fn cell(&mut self, cell: Element<'e>) -> Option<(Cell, bool)> {
-        let properties = cell.child(Ns::W, "tcPr");
-        let property = |name: &str| properties.and_then(|properties| properties.child(Ns::W, name));
-        if property("hMerge").is_some_and(continues_merge) {
+        let (mut across, mut span, mut down) = (None, None, None);
+        for property in cell
+            .child(Ns::W, "tcPr")
+            .into_iter()
+            .flat_map(Element::elements)
+            .filter(|property| property.ns() == Ns::W)
+        {
+            let found = match property.name() {
+                "hMerge" => &mut across,
+                "gridSpan" => &mut span,
+                "vMerge" => &mut down,
+                _ => continue,
+            };
+            found.get_or_insert(property);
+        }
+        if across.is_some_and(continues_merge) {
             return None;
         }
-        let columns = property("gridSpan")
+        let columns = span
             .and_then(|span| span.attribute(Ns::W, "val"))
             .and_then(|value| value.trim().parse::<u32>().ok())
             .filter(|columns| *columns > 0)
             .unwrap_or(1);
-        let continues = property("vMerge").is_some_and(continues_merge);
+        let continues = down.is_some_and(continues_merge);
         let blocks = if continues {
             Vec::new()
         } else {
