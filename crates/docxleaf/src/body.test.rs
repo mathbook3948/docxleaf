@@ -263,34 +263,22 @@ cases! {
         => "- first\n\n  styled\n";
 }
 
-#[test]
-fn a_page_break_before_any_text_keeps_the_heading() {
-    let body = r#"<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:lastRenderedPageBreak/><w:t>Chapter</w:t></w:r></w:p>"#;
-    let document = read_docx(&docx_with(&(p("intro") + body), &[("styles", STYLES)]));
-
-    assert_eq!(
-        document.to_markdown().text,
-        "<!-- page 1 -->\n\nintro\n\n<!-- page 2 -->\n\n# Chapter\n"
-    );
-}
-
-#[test]
-fn a_document_without_a_body_is_a_missing_part() {
-    let bytes = crate::fixture::zip(&[
-        (
-            "_rels/.rels",
-            br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#,
-        ),
-        (
-            "word/document.xml",
-            br#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>"#,
-        ),
-    ]);
-
-    assert_eq!(
-        crate::fixture::read(&bytes).unwrap_err().kind(),
-        ErrorKind::MissingPart
-    );
+cases! {
+    a_page_break_before_any_text_keeps_the_heading:
+        read_docx(&docx_with(&(p("intro") + r#"<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:lastRenderedPageBreak/><w:t>Chapter</w:t></w:r></w:p>"#), &[("styles", STYLES)])).to_markdown().text
+        => "<!-- page 1 -->\n\nintro\n\n<!-- page 2 -->\n\n# Chapter\n";
+    a_document_without_a_body_is_a_missing_part:
+        crate::fixture::read(&crate::fixture::zip(&[
+            (
+                "_rels/.rels",
+                br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#,
+            ),
+            (
+                "word/document.xml",
+                br#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>"#,
+            ),
+        ])).unwrap_err().kind()
+        => ErrorKind::MissingPart;
 }
 
 #[test]

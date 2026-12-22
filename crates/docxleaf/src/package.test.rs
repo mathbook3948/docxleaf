@@ -113,41 +113,23 @@ fn odd_targets_never_panic() {
     }
 }
 
-#[test]
-fn a_missing_root_relationships_part_is_a_missing_part() {
-    let bytes = fixture::zip(&[("word/document.xml", b"<a/>")]);
-
-    assert_eq!(
-        Package::open(&bytes, &Limits::default())
-            .unwrap_err()
-            .kind(),
-        ErrorKind::MissingPart
-    );
-}
-
-#[test]
-fn no_office_document_relationship_is_a_missing_part() {
-    let rels = format!(
-        r#"{RELS_OPEN}<Relationship Id="rId1" Type="{R}/image" Target="a.png"/></Relationships>"#
-    );
-    let bytes = fixture::zip(&[("_rels/.rels", rels.as_bytes())]);
-
-    assert_eq!(
-        Package::open(&bytes, &Limits::default())
-            .unwrap_err()
-            .kind(),
-        ErrorKind::MissingPart
-    );
-}
-
-#[test]
-fn a_missing_main_part_is_a_missing_part() {
-    let bytes = package_with("word/document.xml", &[]);
-
-    assert_eq!(
-        open(&bytes).main_document().unwrap_err().kind(),
-        ErrorKind::MissingPart
-    );
+cases! {
+    a_missing_root_relationships_part_is_a_missing_part:
+        Package::open(&fixture::zip(&[("word/document.xml", b"<a/>")]), &Limits::default()) .unwrap_err() .kind()
+        => ErrorKind::MissingPart;
+    no_office_document_relationship_is_a_missing_part:
+        Package::open(&fixture::zip(&[("_rels/.rels", format!(
+            r#"{RELS_OPEN}<Relationship Id="rId1" Type="{R}/image" Target="a.png"/></Relationships>"#
+        ).as_bytes())]), &Limits::default())
+                .unwrap_err()
+                .kind()
+        => ErrorKind::MissingPart;
+    a_missing_main_part_is_a_missing_part:
+        open(&package_with("word/document.xml", &[])).main_document().unwrap_err().kind()
+        => ErrorKind::MissingPart;
+    the_image_type_match_is_anchored_at_a_slash:
+        open(&fixture::docx_with("<w:p/>", &[("rels", r#"<Relationship Id="rId1" Type="http://example.com/notimage" Target="media/a.png"/>"#)])).main_document().unwrap().image("rId1")
+        => None;
 }
 
 #[test]
@@ -283,15 +265,6 @@ fn looks_up_internal_and_external_images_by_id() {
         Some(ImageTarget::Part("media/up.png".to_string()))
     );
     assert_eq!(part.image("rId9"), None);
-}
-
-#[test]
-fn the_image_type_match_is_anchored_at_a_slash() {
-    let rels =
-        r#"<Relationship Id="rId1" Type="http://example.com/notimage" Target="media/a.png"/>"#;
-    let bytes = fixture::docx_with("<w:p/>", &[("rels", rels)]);
-
-    assert_eq!(open(&bytes).main_document().unwrap().image("rId1"), None);
 }
 
 #[test]

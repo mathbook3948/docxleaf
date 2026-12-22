@@ -3,6 +3,7 @@ use crate::fixture::PACKAGE_RELS;
 use crate::fixture::R;
 use crate::fixture::W;
 use crate::fixture::W15;
+use crate::fixture::cases;
 use crate::fixture::zip_deflated;
 use crate::to_markdown;
 use crate::work::Work;
@@ -63,64 +64,124 @@ const HEADING: &str =
     r#"<w:style w:type="paragraph" w:styleId="H1"><w:name w:val="heading 1"/></w:style>"#;
 const BOLD: &str = r#"<w:style w:type="character" w:styleId="B"><w:rPr><w:b/></w:rPr></w:style>"#;
 
-#[test]
-fn a_styles_part_cut_early_reads_as_absent() {
-    let styles = format!("{}<w:st", start("w:styles"));
-    let bytes = package(
-        &styled_paragraph("H1", "Head"),
-        &rels(&relationship("rId2", "styles", "styles.xml")),
-        &[("word/styles.xml", &styles)],
-    );
-
-    assert_eq!(to_markdown(&bytes).unwrap(), "Head\n");
-}
-
-#[test]
-fn a_styles_part_cut_late_keeps_the_styles_before_the_cut() {
-    let styles = format!("{}{HEADING}{BOLD}<w:style w:type=\"para", start("w:styles"));
-    let body = format!(
-        r#"{}<w:p><w:r><w:rPr><w:rStyle w:val="B"/></w:rPr><w:t>bold</w:t></w:r></w:p>{}"#,
-        styled_paragraph("H1", "Head"),
-        styled_paragraph("Lost", "plain")
-    );
-    let bytes = package(
-        &body,
-        &rels(&relationship("rId2", "styles", "styles.xml")),
-        &[("word/styles.xml", &styles)],
-    );
-
-    assert_eq!(
-        to_markdown(&bytes).unwrap(),
-        "# Head\n\n**bold**\n\nplain\n"
-    );
-}
-
-#[test]
-fn a_styles_part_cut_inside_a_style_loses_that_style() {
-    let styles = format!("{}{BOLD}{HEADING_OPEN}", start("w:styles"));
-    let bytes = package(
-        &styled_paragraph("H1", "Head"),
-        &rels(&relationship("rId2", "styles", "styles.xml")),
-        &[("word/styles.xml", &styles)],
-    );
-
-    assert_eq!(to_markdown(&bytes).unwrap(), "Head\n");
+cases! {
+    a_styles_part_cut_early_reads_as_absent:
+        to_markdown(&package(
+            &styled_paragraph("H1", "Head"),
+            &rels(&relationship("rId2", "styles", "styles.xml")),
+            &[("word/styles.xml", &format!("{}<w:st", start("w:styles")))],
+        )).unwrap()
+        => "Head\n";
+    a_styles_part_cut_late_keeps_the_styles_before_the_cut:
+        to_markdown(&package(
+            &format!(
+            r#"{}<w:p><w:r><w:rPr><w:rStyle w:val="B"/></w:rPr><w:t>bold</w:t></w:r></w:p>{}"#,
+            styled_paragraph("H1", "Head"),
+            styled_paragraph("Lost", "plain")
+        ),
+            &rels(&relationship("rId2", "styles", "styles.xml")),
+            &[("word/styles.xml", &format!("{}{HEADING}{BOLD}<w:style w:type=\"para", start("w:styles")))],
+        )).unwrap()
+        => "# Head\n\n**bold**\n\nplain\n";
+    a_styles_part_cut_inside_a_style_loses_that_style:
+        to_markdown(&package(
+            &styled_paragraph("H1", "Head"),
+            &rels(&relationship("rId2", "styles", "styles.xml")),
+            &[("word/styles.xml", &format!("{}{BOLD}{HEADING_OPEN}", start("w:styles")))],
+        )).unwrap()
+        => "Head\n";
+    a_styles_part_in_a_foreign_namespace_reads_as_absent:
+        to_markdown(&package(
+            &styled_paragraph("H1", "Head"),
+            &rels(&relationship("rId2", "styles", "styles.xml")),
+            &[("word/styles.xml", &format!(r#"<w:styles xmlns:w="urn:other">{HEADING}</w:styles>"#))],
+        )).unwrap()
+        => "Head\n";
+    a_settings_part_cut_reads_as_absent:
+        to_markdown(&package(
+            &styled_paragraph("Normal", "text"),
+            &rels(&relationship("rId2", "settings", "settings.xml")),
+            &[("word/settings.xml", &format!("{}<w:evenAndOdd", start("w:settings")))],
+        )).unwrap()
+        => "text\n";
+    comment_parts_cut_early_leave_the_comment_out:
+        to_markdown(&package(
+            r#"<w:p><w:commentRangeStart w:id="0"/><w:r><w:t>text</w:t></w:r><w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r></w:p>"#,
+            &rels(&format!(
+                "{}{}",
+                relationship("rId2", "comments", "comments.xml"),
+                relationship("rId3", "commentsExtended", "commentsExtended.xml")
+            )),
+            &[
+                ("word/comments.xml", &format!("{}<w:comment w:id=\"0\" w:auth", start("w:comments"))),
+                ("word/commentsExtended.xml", &format!("{}<w15:commentEx w15:para", start("w15:commentsEx"))),
+            ],
+        )).unwrap()
+        => "text\n";
+    a_header_part_cut_leaves_the_body_readable:
+        to_markdown(&package(
+            r#"<w:p><w:r><w:t>body</w:t></w:r></w:p><w:sectPr><w:headerReference w:type="default" r:id="rId2"/></w:sectPr>"#,
+            &rels(&relationship("rId2", "header", "header1.xml")),
+            &[("word/header1.xml", &format!("{}<w:p><w:r><w:t>hea", start("w:hdr")))],
+        )).unwrap()
+        => "body\n";
+    a_footnotes_part_cut_early_leaves_the_body_readable:
+        to_markdown(&package(
+            r#"<w:p><w:r><w:t>body</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p>"#,
+            &rels(&relationship("rId2", "footnotes", "footnotes.xml")),
+            &[("word/footnotes.xml", &format!("{}<w:footnote w:id=\"1\"><w:p>", start("w:footnotes")))],
+        )).unwrap()
+        => "body\n";
+    a_relationship_without_an_id_type_or_target_is_not_read:
+        to_markdown(&package(two_links(), &format!(
+            r#"<Relationships xmlns="{PACKAGE_RELS}"><Relationship Type="{R}/hyperlink" Target="https://a.example/" TargetMode="External"/><Relationship Id="rId3" Type="{R}/hyperlink" TargetMode="External"/>{}</Relationships>"#,
+            link("rId2", "https://b.example/")
+        ), &[])).unwrap()
+        => "[first](https://b.example/)second\n";
+    a_package_relationships_part_cut_after_the_main_relationship_still_reads:
+        to_markdown(&package_with(&format!(
+            r#"<w:document xmlns:w="{W}"><w:body><w:p><w:r><w:t>body</w:t></w:r></w:p></w:body></w:document>"#
+        ), &format!(r#"<Relationships xmlns="{PACKAGE_RELS}">{MAIN_REL}<Relationship Id="rId2" Ty"#), &rels(""), &[])).unwrap()
+        => "body\n";
+    a_package_relationships_part_in_another_namespace_still_reads:
+        to_markdown(&package_with(&format!(
+            r#"<w:document xmlns:w="{W}"><w:body><w:p><w:r><w:t>body</w:t></w:r></w:p></w:body></w:document>"#
+        ), &format!(r#"<Relationships xmlns="urn:other">{MAIN_REL}</Relationships>"#), &rels(""), &[])).unwrap()
+        => "body\n";
+    a_package_relationships_part_cut_before_the_main_relationship_is_a_missing_part:
+        to_markdown(&package_with(&format!(r#"<w:document xmlns:w="{W}"><w:body/></w:document>"#), &format!(r#"<Relationships xmlns="{PACKAGE_RELS}"><Relationship Id="rId1" Ty"#), &rels(""), &[])).unwrap_err().kind()
+        => ErrorKind::MissingPart;
+    a_main_part_cut_is_still_an_error:
+        to_markdown(&package_with(
+            &format!(r#"<w:document xmlns:w="{W}"><w:body><w:p><w:r><w:t>cut"#),
+            &format!(r#"<Relationships xmlns="{PACKAGE_RELS}">{MAIN_REL}</Relationships>"#),
+            &rels(""),
+            &[],
+        )).unwrap_err().kind()
+        => ErrorKind::BadXml;
+    a_main_part_with_a_declared_entity_is_still_an_error:
+        to_markdown(&package_with(
+            &format!(
+            r#"<!DOCTYPE d [<!ENTITY e "x">]><w:document xmlns:w="{W}"><w:body><w:p><w:r><w:t>&e;</w:t></w:r></w:p></w:body></w:document>"#
+        ),
+            &format!(r#"<Relationships xmlns="{PACKAGE_RELS}">{MAIN_REL}</Relationships>"#),
+            &rels(""),
+            &[],
+        )).unwrap_err().kind()
+        => ErrorKind::BadXml;
+    a_damaged_content_types_part_reads_as_absent:
+        to_markdown(&zip_deflated(&[
+            ("[Content_Types].xml", b"<Types><Defa"),
+            ("_rels/.rels", format!(r#"<Relationships xmlns="{PACKAGE_RELS}">{MAIN_REL}</Relationships>"#).as_bytes()),
+            ("word/document.xml", format!(
+            r#"<w:document xmlns:w="{W}"><w:body><w:p><w:r><w:t>body</w:t></w:r></w:p></w:body></w:document>"#
+        ).as_bytes()),
+        ])).unwrap()
+        => "body\n";
 }
 
 const HEADING_OPEN: &str =
     r#"<w:style w:type="paragraph" w:styleId="H1"><w:name w:val="heading 1"/>"#;
-
-#[test]
-fn a_styles_part_in_a_foreign_namespace_reads_as_absent() {
-    let styles = format!(r#"<w:styles xmlns:w="urn:other">{HEADING}</w:styles>"#);
-    let bytes = package(
-        &styled_paragraph("H1", "Head"),
-        &rels(&relationship("rId2", "styles", "styles.xml")),
-        &[("word/styles.xml", &styles)],
-    );
-
-    assert_eq!(to_markdown(&bytes).unwrap(), "Head\n");
-}
 
 #[test]
 fn a_numbering_part_cut_or_absent_numbers_with_words_default_list() {
@@ -157,65 +218,6 @@ fn a_numbering_part_cut_or_absent_numbers_with_words_default_list() {
 
     assert_eq!(to_markdown(&cut).unwrap(), expected);
     assert_eq!(to_markdown(&absent).unwrap(), expected);
-}
-
-#[test]
-fn a_settings_part_cut_reads_as_absent() {
-    let settings = format!("{}<w:evenAndOdd", start("w:settings"));
-    let bytes = package(
-        &styled_paragraph("Normal", "text"),
-        &rels(&relationship("rId2", "settings", "settings.xml")),
-        &[("word/settings.xml", &settings)],
-    );
-
-    assert_eq!(to_markdown(&bytes).unwrap(), "text\n");
-}
-
-#[test]
-fn comment_parts_cut_early_leave_the_comment_out() {
-    let comments = format!("{}<w:comment w:id=\"0\" w:auth", start("w:comments"));
-    let extended = format!("{}<w15:commentEx w15:para", start("w15:commentsEx"));
-    let body = r#"<w:p><w:commentRangeStart w:id="0"/><w:r><w:t>text</w:t></w:r><w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r></w:p>"#;
-    let bytes = package(
-        body,
-        &rels(&format!(
-            "{}{}",
-            relationship("rId2", "comments", "comments.xml"),
-            relationship("rId3", "commentsExtended", "commentsExtended.xml")
-        )),
-        &[
-            ("word/comments.xml", &comments),
-            ("word/commentsExtended.xml", &extended),
-        ],
-    );
-
-    assert_eq!(to_markdown(&bytes).unwrap(), "text\n");
-}
-
-#[test]
-fn a_header_part_cut_leaves_the_body_readable() {
-    let header = format!("{}<w:p><w:r><w:t>hea", start("w:hdr"));
-    let body = r#"<w:p><w:r><w:t>body</w:t></w:r></w:p><w:sectPr><w:headerReference w:type="default" r:id="rId2"/></w:sectPr>"#;
-    let bytes = package(
-        body,
-        &rels(&relationship("rId2", "header", "header1.xml")),
-        &[("word/header1.xml", &header)],
-    );
-
-    assert_eq!(to_markdown(&bytes).unwrap(), "body\n");
-}
-
-#[test]
-fn a_footnotes_part_cut_early_leaves_the_body_readable() {
-    let notes = format!("{}<w:footnote w:id=\"1\"><w:p>", start("w:footnotes"));
-    let body = r#"<w:p><w:r><w:t>body</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p>"#;
-    let bytes = package(
-        body,
-        &rels(&relationship("rId2", "footnotes", "footnotes.xml")),
-        &[("word/footnotes.xml", &notes)],
-    );
-
-    assert_eq!(to_markdown(&bytes).unwrap(), "body\n");
 }
 
 fn two_links() -> &'static str {
@@ -269,99 +271,6 @@ fn relationships_in_another_namespace_or_none_still_read() {
             "[first](https://a.example/)[second](https://b.example/)\n"
         );
     }
-}
-
-#[test]
-fn a_relationship_without_an_id_type_or_target_is_not_read() {
-    let document_rels = format!(
-        r#"<Relationships xmlns="{PACKAGE_RELS}"><Relationship Type="{R}/hyperlink" Target="https://a.example/" TargetMode="External"/><Relationship Id="rId3" Type="{R}/hyperlink" TargetMode="External"/>{}</Relationships>"#,
-        link("rId2", "https://b.example/")
-    );
-    let bytes = package(two_links(), &document_rels, &[]);
-
-    assert_eq!(
-        to_markdown(&bytes).unwrap(),
-        "[first](https://b.example/)second\n"
-    );
-}
-
-#[test]
-fn a_package_relationships_part_cut_after_the_main_relationship_still_reads() {
-    let cut =
-        format!(r#"<Relationships xmlns="{PACKAGE_RELS}">{MAIN_REL}<Relationship Id="rId2" Ty"#);
-    let document = format!(
-        r#"<w:document xmlns:w="{W}"><w:body><w:p><w:r><w:t>body</w:t></w:r></w:p></w:body></w:document>"#
-    );
-    let bytes = package_with(&document, &cut, &rels(""), &[]);
-
-    assert_eq!(to_markdown(&bytes).unwrap(), "body\n");
-}
-
-#[test]
-fn a_package_relationships_part_in_another_namespace_still_reads() {
-    let wrong = format!(r#"<Relationships xmlns="urn:other">{MAIN_REL}</Relationships>"#);
-    let document = format!(
-        r#"<w:document xmlns:w="{W}"><w:body><w:p><w:r><w:t>body</w:t></w:r></w:p></w:body></w:document>"#
-    );
-    let bytes = package_with(&document, &wrong, &rels(""), &[]);
-
-    assert_eq!(to_markdown(&bytes).unwrap(), "body\n");
-}
-
-#[test]
-fn a_package_relationships_part_cut_before_the_main_relationship_is_a_missing_part() {
-    let cut = format!(r#"<Relationships xmlns="{PACKAGE_RELS}"><Relationship Id="rId1" Ty"#);
-    let document = format!(r#"<w:document xmlns:w="{W}"><w:body/></w:document>"#);
-    let bytes = package_with(&document, &cut, &rels(""), &[]);
-
-    assert_eq!(
-        to_markdown(&bytes).unwrap_err().kind(),
-        ErrorKind::MissingPart
-    );
-}
-
-#[test]
-fn a_main_part_cut_is_still_an_error() {
-    let document = format!(r#"<w:document xmlns:w="{W}"><w:body><w:p><w:r><w:t>cut"#);
-    let bytes = package_with(
-        &document,
-        &format!(r#"<Relationships xmlns="{PACKAGE_RELS}">{MAIN_REL}</Relationships>"#),
-        &rels(""),
-        &[],
-    );
-
-    assert_eq!(to_markdown(&bytes).unwrap_err().kind(), ErrorKind::BadXml);
-}
-
-#[test]
-fn a_main_part_with_a_declared_entity_is_still_an_error() {
-    let document = format!(
-        r#"<!DOCTYPE d [<!ENTITY e "x">]><w:document xmlns:w="{W}"><w:body><w:p><w:r><w:t>&e;</w:t></w:r></w:p></w:body></w:document>"#
-    );
-    let bytes = package_with(
-        &document,
-        &format!(r#"<Relationships xmlns="{PACKAGE_RELS}">{MAIN_REL}</Relationships>"#),
-        &rels(""),
-        &[],
-    );
-
-    assert_eq!(to_markdown(&bytes).unwrap_err().kind(), ErrorKind::BadXml);
-}
-
-#[test]
-fn a_damaged_content_types_part_reads_as_absent() {
-    let document = format!(
-        r#"<w:document xmlns:w="{W}"><w:body><w:p><w:r><w:t>body</w:t></w:r></w:p></w:body></w:document>"#
-    );
-    let package_rels =
-        format!(r#"<Relationships xmlns="{PACKAGE_RELS}">{MAIN_REL}</Relationships>"#);
-    let bytes = zip_deflated(&[
-        ("[Content_Types].xml", b"<Types><Defa"),
-        ("_rels/.rels", package_rels.as_bytes()),
-        ("word/document.xml", document.as_bytes()),
-    ]);
-
-    assert_eq!(to_markdown(&bytes).unwrap(), "body\n");
 }
 
 #[test]

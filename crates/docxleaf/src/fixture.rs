@@ -195,10 +195,13 @@ pub(crate) fn p(text: &str) -> String {
 
 macro_rules! cases {
     ($read:path; $($name:ident: $($($input:expr),* => $expected:expr),+;)*) => {
+        cases! { $($name: $($read($($input),*) => $expected),+;)* }
+    };
+    ($($name:ident: $($actual:expr => $expected:expr),+;)*) => {
         $(
             #[test]
             fn $name() {
-                $(assert_eq!($read($($input),*), $expected);)+
+                $(assert_eq!($actual, $expected, "{}", stringify!($actual));)+
             }
         )*
     };

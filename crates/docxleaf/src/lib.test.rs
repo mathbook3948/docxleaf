@@ -1,4 +1,5 @@
 use super::*;
+use crate::fixture::cases;
 use crate::fixture::docx_with;
 
 const STYLES: &str = r#"<w:style w:type="paragraph" w:styleId="H1"><w:name w:val="heading 1"/><w:basedOn w:val="H1"/></w:style><w:style w:type="paragraph" w:styleId="L"><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr></w:style><w:style w:type="character" w:styleId="S"><w:rPr><w:b/></w:rPr></w:style>"#;
@@ -32,14 +33,10 @@ fn damaged(text: &str, at: usize) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
-#[test]
-fn the_sample_reads() {
-    let markdown = to_markdown(&docx_with(BODY, &parts(STYLES, NUMBERING, FOOTNOTES))).unwrap();
-
-    assert_eq!(
-        markdown,
-        "# <a id=\"a\"></a>Head\n\n- iii) **item**[^1]\n\n| [x\\|y](#a) |\n| --- |\n\n[f](u)\n\n[^1]: note\n"
-    );
+cases! {
+    the_sample_reads:
+        to_markdown(&docx_with(BODY, &parts(STYLES, NUMBERING, FOOTNOTES))).unwrap()
+        => "# <a id=\"a\"></a>Head\n\n- iii) **item**[^1]\n\n| [x\\|y](#a) |\n| --- |\n\n[f](u)\n\n[^1]: note\n";
 }
 
 #[test]

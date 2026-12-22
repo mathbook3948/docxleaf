@@ -310,21 +310,31 @@ fn even_pages_use_the_even_header_when_even_and_odd_headers_are_on() {
     assert_eq!(headers, ["Odd", "Even", "Odd"]);
 }
 
-#[test]
-fn even_pages_without_an_even_header_show_none() {
-    let document = Document {
-        blocks: pages(&["page one body", "page two body"]),
-        running: vec![vec![body("Odd")]],
-        sections: vec![section(
-            false,
-            slots(Some(0), None, None),
-            slots(None, None, None),
-        )],
-        even_and_odd_headers: true,
-        ..Document::default()
-    };
-
-    assert_eq!(render(&document).matches("Odd").count(), 1);
+cases! {
+    even_pages_without_an_even_header_show_none:
+        render(&(Document {
+            blocks: pages(&["page one body", "page two body"]),
+            running: vec![vec![body("Odd")]],
+            sections: vec![section(
+                false,
+                slots(Some(0), None, None),
+                slots(None, None, None),
+            )],
+            even_and_odd_headers: true,
+            ..Document::default()
+        })).matches("Odd").count()
+        => 1;
+    a_watermark_in_the_header_shows_on_every_page:
+        render(&with_running(
+            pages(&["body a", "body b", "body c"]),
+            vec![vec![body("DRAFT")]],
+            vec![section(
+                false,
+                slots(Some(0), None, None),
+                slots(None, None, None),
+            )],
+        )).matches("DRAFT").count()
+        => 3;
 }
 
 #[test]
@@ -651,19 +661,4 @@ fn a_note_shows_the_last_pages_values() {
     };
 
     assert!(render(&document).ends_with("[^1]: vii 3 1\n"));
-}
-
-#[test]
-fn a_watermark_in_the_header_shows_on_every_page() {
-    let document = with_running(
-        pages(&["body a", "body b", "body c"]),
-        vec![vec![body("DRAFT")]],
-        vec![section(
-            false,
-            slots(Some(0), None, None),
-            slots(None, None, None),
-        )],
-    );
-
-    assert_eq!(render(&document).matches("DRAFT").count(), 3);
 }

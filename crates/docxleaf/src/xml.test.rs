@@ -105,11 +105,25 @@ fn decodes_utf16_with_a_byte_order_mark() {
     );
 }
 
-#[test]
-fn rejects_a_document_type_declaration() {
-    let error = parse_str(r#"<!DOCTYPE x [<!ENTITY a "b">]><x>&a;</x>"#).unwrap_err();
-
-    assert_eq!(error.kind(), ErrorKind::BadXml);
+cases! {
+    rejects_a_document_type_declaration:
+        parse_str(r#"<!DOCTYPE x [<!ENTITY a "b">]><x>&a;</x>"#).unwrap_err().kind()
+        => ErrorKind::BadXml;
+    text_around_alternate_content_reads_in_order:
+        (parse_str(&format!(
+            r#"<w:t xmlns:w="{W}" xmlns:mc="{MARKUP_COMPATIBILITY}" xmlns:c14="http://schemas.microsoft.com/office/drawing/2010/compatibility">a<mc:AlternateContent><mc:Choice Requires="c14">dropped</mc:Choice></mc:AlternateContent>b<mc:AlternateContent><mc:Fallback>c</mc:Fallback></mc:AlternateContent>d</w:t>"#
+        ))
+        .unwrap()).root().text()
+        => "abcd";
+    many_sibling_alternate_contents_resolve_each_once:
+        parse_str(&format!(
+            r#"<w:r xmlns:w="{W}" xmlns:mc="{MARKUP_COMPATIBILITY}" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">{}</w:r>"#,
+            r#"<mc:AlternateContent><mc:Choice Requires="wps"><w:t>y</w:t></mc:Choice><mc:Fallback><w:t>n</w:t></mc:Fallback></mc:AlternateContent>"#.repeat(20_000)
+        )).unwrap().root().text()
+        => "y".repeat(20_000);
+    binding_the_xml_prefix_to_another_namespace_is_bad_xml:
+        (parse_str(&format!(r#"<w:body xmlns:w="{W}"><w:p xmlns:xml="urn:other"/></w:body>"#)) .unwrap_err()).kind()
+        => ErrorKind::BadXml;
 }
 
 #[test]
@@ -221,16 +235,6 @@ fn a_node_stays_within_24_bytes() {
 }
 
 #[test]
-fn text_around_alternate_content_reads_in_order() {
-    let around = parse_str(&format!(
-        r#"<w:t xmlns:w="{W}" xmlns:mc="{MARKUP_COMPATIBILITY}" xmlns:c14="http://schemas.microsoft.com/office/drawing/2010/compatibility">a<mc:AlternateContent><mc:Choice Requires="c14">dropped</mc:Choice></mc:AlternateContent>b<mc:AlternateContent><mc:Fallback>c</mc:Fallback></mc:AlternateContent>d</w:t>"#
-    ))
-    .unwrap();
-
-    assert_eq!(around.root().text(), "abcd");
-}
-
-#[test]
 fn alternate_content_may_be_the_root_element() {
     let tree = parse_str(&format!(
         r#"<mc:AlternateContent xmlns:mc="{MARKUP_COMPATIBILITY}" xmlns:w="{W}"><mc:Fallback><w:p/></mc:Fallback></mc:AlternateContent>"#
@@ -238,17 +242,6 @@ fn alternate_content_may_be_the_root_element() {
     .unwrap();
 
     assert!(tree.root().is(Ns::W, "p"));
-}
-
-#[test]
-fn many_sibling_alternate_contents_resolve_each_once() {
-    let one = r#"<mc:AlternateContent><mc:Choice Requires="wps"><w:t>y</w:t></mc:Choice><mc:Fallback><w:t>n</w:t></mc:Fallback></mc:AlternateContent>"#;
-    let xml = format!(
-        r#"<w:r xmlns:w="{W}" xmlns:mc="{MARKUP_COMPATIBILITY}" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">{}</w:r>"#,
-        one.repeat(20_000)
-    );
-
-    assert_eq!(parse_str(&xml).unwrap().root().text(), "y".repeat(20_000));
 }
 
 #[test]
@@ -500,16 +493,6 @@ fn a_declaration_on_an_empty_element_ends_with_it() {
 
     assert!(children[0].is(Ns::A, "p"));
     assert!(children[1].is(Ns::Other, "p"));
-}
-
-#[test]
-fn binding_the_xml_prefix_to_another_namespace_is_bad_xml() {
-    let error = parse_str(&format!(
-        r#"<w:body xmlns:w="{W}"><w:p xmlns:xml="urn:other"/></w:body>"#
-    ))
-    .unwrap_err();
-
-    assert_eq!(error.kind(), ErrorKind::BadXml);
 }
 
 #[test]

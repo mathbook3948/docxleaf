@@ -117,16 +117,23 @@ fn the_first_section_inherits_nothing() {
     );
 }
 
-#[test]
-fn a_missing_type_means_default() {
-    let body = p("a") + &final_section(r#"<w:headerReference r:id="rId-header1"/>"#);
-
-    let document = read_docx(&docx_with(&body, &[("header1", &header_part("H"))]));
-
-    assert_eq!(
-        document.sections.first().and_then(|s| s.headers.default),
-        Some(0)
-    );
+cases! {
+    a_missing_type_means_default:
+        read_docx(&docx_with(&(p("a") + &final_section(r#"<w:headerReference r:id="rId-header1"/>"#)), &[("header1", &header_part("H"))])).sections.first().and_then(|s| s.headers.default)
+        => Some(0);
+    even_and_odd_headers_come_from_the_settings_part:
+        [
+                read_docx(&docx_with(
+            &p("a"),
+            &[("settings", "<w:evenAndOddHeaders/>")],
+        )).even_and_odd_headers,
+                read_docx(&docx_with(
+            &p("a"),
+            &[("settings", r#"<w:evenAndOddHeaders w:val="false"/>"#)],
+        )).even_and_odd_headers,
+                read_docx(&docx(&p("a"))).even_and_odd_headers
+            ]
+        => [true, false, false];
 }
 
 #[test]
@@ -142,28 +149,6 @@ fn title_page_is_a_toggle_of_the_section() {
 
     let flags: Vec<bool> = document.sections.iter().map(|s| s.title_page).collect();
     assert_eq!(flags, [true, false, false]);
-}
-
-#[test]
-fn even_and_odd_headers_come_from_the_settings_part() {
-    let on = read_docx(&docx_with(
-        &p("a"),
-        &[("settings", "<w:evenAndOddHeaders/>")],
-    ));
-    let off = read_docx(&docx_with(
-        &p("a"),
-        &[("settings", r#"<w:evenAndOddHeaders w:val="false"/>"#)],
-    ));
-    let absent = read_docx(&docx(&p("a")));
-
-    assert_eq!(
-        [
-            on.even_and_odd_headers,
-            off.even_and_odd_headers,
-            absent.even_and_odd_headers
-        ],
-        [true, false, false]
-    );
 }
 
 #[test]

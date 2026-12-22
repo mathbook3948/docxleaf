@@ -186,25 +186,17 @@ fn a_header_picture_is_numbered_where_it_shows_and_repeats_with_one_definition()
     ));
 }
 
-#[test]
-fn a_declared_content_type_gives_the_type_of_a_part_with_another_extension() {
-    let body = paragraph(&picture("odd", "rId1"));
-    let rels = relationship("rId1", "media/a.dat");
-    let types = r#"<Override PartName="/word/media/a.dat" ContentType="image/webp"/>"#;
-
-    let text = convert(
-        &body,
-        &[("rels", &rels)],
-        &[("word/media/a.dat", b"abc")],
-        types,
-        &embedding(),
-    )
-    .unwrap();
-
-    assert_eq!(
-        text,
-        "![odd][image-1]\n\n[image-1]: data:image/webp;base64,YWJj\n"
-    );
+cases! {
+    a_declared_content_type_gives_the_type_of_a_part_with_another_extension:
+        convert(
+            &paragraph(&picture("odd", "rId1")),
+            &[("rels", &relationship("rId1", "media/a.dat"))],
+            &[("word/media/a.dat", b"abc")],
+            r#"<Override PartName="/word/media/a.dat" ContentType="image/webp"/>"#,
+            &embedding(),
+        )
+        .unwrap()
+        => "![odd][image-1]\n\n[image-1]: data:image/webp;base64,YWJj\n";
 }
 
 #[test]

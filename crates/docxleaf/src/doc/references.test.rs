@@ -2,6 +2,7 @@ use crate::doc::read;
 use crate::doc::tests::Stories;
 use crate::doc::tests::with_stories;
 use crate::doc::tests::work;
+use crate::fixture::cases;
 use crate::limits::Limits;
 
 fn with_notes(main: &str, footnotes: &[&str], endnotes: &[&str]) -> Vec<u8> {
@@ -13,30 +14,24 @@ fn with_notes(main: &str, footnotes: &[&str], endnotes: &[&str]) -> Vec<u8> {
     })
 }
 
-#[test]
-fn notes_follow_their_references() {
-    let file = with_notes(
-        "Text\u{2} more\u{2}.\r",
-        &["\u{2} Foot note\r"],
-        &["\u{2} End note\r"],
-    );
-    assert_eq!(
-        crate::to_markdown(&file).unwrap(),
-        "Text[^1] more[^2].\n\n[^1]: Foot note\n[^2]: End note\n"
-    );
-}
-
-#[test]
-fn a_hidden_reference_leaves_its_note_out() {
-    let file = with_notes(
-        "A\u{13}\u{2}\u{14}B\u{15}\u{2}\r",
-        &["\u{2} First\r", "\u{2} Second\r"],
-        &[],
-    );
-    assert_eq!(
-        crate::to_markdown(&file).unwrap(),
-        "AB[^1]\n\n[^1]: Second\n"
-    );
+cases! {
+    notes_follow_their_references:
+        crate::to_markdown(&with_notes("Text\u{2} more\u{2}.\r", &["\u{2} Foot note\r"], &["\u{2} End note\r"])).unwrap()
+        => "Text[^1] more[^2].\n\n[^1]: Foot note\n[^2]: End note\n";
+    a_hidden_reference_leaves_its_note_out:
+        crate::to_markdown(&with_notes("A\u{13}\u{2}\u{14}B\u{15}\u{2}\r", &["\u{2} First\r", "\u{2} Second\r"], &[])).unwrap()
+        => "AB[^1]\n\n[^1]: Second\n";
+    comments_show_beside_their_text_with_their_authors:
+        crate::to_markdown(&with_stories(&Stories {
+            main: "One\u{5} two\u{2} three\u{5}\r",
+            footnotes: &["\u{2} Note\r"],
+            comments: &[(1, "\u{5} Second\r"), (7, "\u{5}Unknown\r")],
+            ..Stories::default()
+        })).unwrap()
+        => "One[^c1] two[^1] three[^c2]\n\n[^1]: Note\n[^c1]: **Bo**: Second\n[^c2]: Unknown\n";
+    control_characters_in_an_author_are_dropped:
+        crate::to_markdown(&with_stories(&Stories { main: "One\u{5}\r", comments: &[(3, "\u{5} Text\r")], ..Stories::default() })).unwrap()
+        => "One[^c1]\n\n[^c1]: **Bo**: Text\n";
 }
 
 #[test]
@@ -86,20 +81,6 @@ fn note_ranges_that_go_back_build_no_text_twice() {
 }
 
 #[test]
-fn comments_show_beside_their_text_with_their_authors() {
-    let file = with_stories(&Stories {
-        main: "One\u{5} two\u{2} three\u{5}\r",
-        footnotes: &["\u{2} Note\r"],
-        comments: &[(1, "\u{5} Second\r"), (7, "\u{5}Unknown\r")],
-        ..Stories::default()
-    });
-    assert_eq!(
-        crate::to_markdown(&file).unwrap(),
-        "One[^c1] two[^1] three[^c2]\n\n[^1]: Note\n[^c1]: **Bo**: Second\n[^c2]: Unknown\n"
-    );
-}
-
-#[test]
 fn one_long_author_is_not_repeated_past_the_file() {
     let main = "x\u{5}".repeat(2000) + "\r";
     let comments = vec![(2, "\u{5}c\r"); 2000];
@@ -114,18 +95,5 @@ fn one_long_author_is_not_repeated_past_the_file() {
         "{} {}",
         text.len(),
         file.len()
-    );
-}
-
-#[test]
-fn control_characters_in_an_author_are_dropped() {
-    let file = with_stories(&Stories {
-        main: "One\u{5}\r",
-        comments: &[(3, "\u{5} Text\r")],
-        ..Stories::default()
-    });
-    assert_eq!(
-        crate::to_markdown(&file).unwrap(),
-        "One[^c1]\n\n[^c1]: **Bo**: Text\n"
     );
 }
