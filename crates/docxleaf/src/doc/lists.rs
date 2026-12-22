@@ -1,3 +1,4 @@
+use crate::cfb::utf16_units;
 use crate::numbering::LEVELS;
 use crate::numbering::Level;
 use crate::numbering::MAX_LABEL_CHARS;
@@ -104,12 +105,7 @@ fn level(table: &[u8], at: usize) -> Option<(Level, usize)> {
     let text_at = papx_at + papx.len() + usize::from(fixed[24]);
     let length = usize::from(u16_at(table, text_at)?);
     let next = text_at + 2 + length * 2;
-    let units = table.get(text_at + 2..next)?;
-    let text = units
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| u16::from_le_bytes(*pair))
+    let text = utf16_units(table.get(text_at + 2..next)?)
         .take(MAX_LABEL_CHARS)
         .map(|unit| match unit {
             0..=8 => format!("%{}", unit + 1),

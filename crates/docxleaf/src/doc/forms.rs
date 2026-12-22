@@ -1,3 +1,4 @@
+use crate::cfb::utf16_units;
 use crate::xml::is_document_char;
 
 use super::u16_at;
@@ -43,13 +44,8 @@ pub(super) fn value(data: &[u8], offset: u32) -> Option<String> {
                 at = at.checked_add(2 + 2 * usize::from(u16_at(data, at)?))?;
             }
             let length = usize::from(u16_at(data, at)?);
-            let units: Vec<u16> = data
-                .get(at + 2..at.checked_add(2 + 2 * length)?)?
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|pair| u16::from_le_bytes(*pair))
-                .collect();
+            let units: Vec<u16> =
+                utf16_units(data.get(at + 2..at.checked_add(2 + 2 * length)?)?).collect();
             Some(
                 char::decode_utf16(units)
                     .filter_map(Result::ok)

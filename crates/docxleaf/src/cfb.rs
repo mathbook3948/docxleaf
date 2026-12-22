@@ -160,13 +160,7 @@ fn entry_name(entry: &[u8]) -> String {
             usize::from(u16::from_le_bytes([bytes[0], bytes[1]]))
         })
         .min(64);
-    let units: Vec<u16> = entry
-        .get(..length)
-        .unwrap_or_default()
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| u16::from_le_bytes(*pair))
+    let units: Vec<u16> = utf16_units(entry.get(..length).unwrap_or_default())
         .take_while(|unit| *unit != 0)
         .collect();
     String::from_utf16_lossy(&units)
@@ -274,7 +268,15 @@ fn sector_bytes(bytes: &[u8], sector: usize, index: u32) -> Option<&[u8]> {
     bytes.get(start..start.checked_add(sector)?)
 }
 
-fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
+pub(crate) fn utf16_units(bytes: &[u8]) -> impl Iterator<Item = u16> + '_ {
+    bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| u16::from_le_bytes(*pair))
+}
+
+pub(crate) fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
     let word = bytes.get(at..at.checked_add(4)?)?;
     Some(u32::from_le_bytes([word[0], word[1], word[2], word[3]]))
 }
