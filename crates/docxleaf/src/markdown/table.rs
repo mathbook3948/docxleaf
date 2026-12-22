@@ -165,20 +165,47 @@ pub(super) fn render_table(table: &Table) -> String {
     if grid.columns == 0 {
         return String::new();
     }
-    let mut lines = Vec::new();
+    let text: usize = grid.rows.iter().flatten().map(String::len).sum();
+    let framing = grid.rows.len().saturating_add(1).saturating_mul(
+        grid.columns
+            .saturating_mul(CELL_GAP.len())
+            .saturating_add(ROW_START.len()),
+    );
+    let mut out = String::with_capacity(text.saturating_add(framing));
     for (index, row) in grid.rows.iter().enumerate() {
-        let mut cells: Vec<&str> = row.iter().map(String::as_str).collect();
-        if index == 0 {
-            cells.resize(grid.columns, "");
-        } else if cells.is_empty() {
-            cells.push("");
+        if index > 0 {
+            out.push('\n');
         }
-        lines.push(format!("| {} |", cells.join(" | ")));
+        let shown = if index == 0 {
+            grid.columns
+        } else {
+            row.len().max(1)
+        };
+        push_row(
+            &mut out,
+            (0..shown).map(|column| row.get(column).map_or("", String::as_str)),
+        );
         if index == 0 {
-            lines.push(format!("| {} |", vec!["---"; grid.columns].join(" | ")));
+            out.push('\n');
+            push_row(&mut out, (0..grid.columns).map(|_| "---"));
         }
     }
-    lines.join("\n")
+    out
+}
+
+const ROW_START: &str = "| ";
+const CELL_GAP: &str = " | ";
+const ROW_END: &str = " |";
+
+fn push_row<'c>(out: &mut String, cells: impl Iterator<Item = &'c str>) {
+    out.push_str(ROW_START);
+    for (column, cell) in cells.enumerate() {
+        if column > 0 {
+            out.push_str(CELL_GAP);
+        }
+        out.push_str(cell);
+    }
+    out.push_str(ROW_END);
 }
 
 fn span(cell: &Cell) -> usize {
