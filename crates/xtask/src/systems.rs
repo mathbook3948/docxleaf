@@ -36,7 +36,7 @@ const SAME_ON_EVERY_SYSTEM: [&str; 7] = [
     "guard-tests/",
     "guards/",
 ];
-const BUILD_FILES: [&str; 3] = ["Cargo.toml", "Cargo.lock", "build.rs"];
+const MANIFESTS: [&str; 2] = ["Cargo.toml", "Cargo.lock"];
 const TOO_MANY_TO_LIST: usize = 3000;
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -82,7 +82,8 @@ fn needs_every_system(changed: &[&str], sources: &BTreeMap<String, String>) -> b
     let platform = Platform::of(sources);
     changed.iter().any(|path| {
         let file = path.rsplit('/').next().unwrap_or_default();
-        if DECIDES_THE_SYSTEMS.contains(path) || BUILD_FILES.contains(&file) {
+        if DECIDES_THE_SYSTEMS.contains(path) || MANIFESTS.contains(&file) || is_build_script(path)
+        {
             true
         } else if path.ends_with(".rs") {
             !sources.contains_key(*path) || platform.holds(path)
@@ -93,6 +94,10 @@ fn needs_every_system(changed: &[&str], sources: &BTreeMap<String, String>) -> b
                     .any(|folder| path.starts_with(folder))
         }
     })
+}
+
+fn is_build_script(path: &str) -> bool {
+    path.ends_with("/build.rs") && !path.contains("/src/")
 }
 
 fn names_a_platform(text: &str) -> bool {

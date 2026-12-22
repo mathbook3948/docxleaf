@@ -160,3 +160,14 @@ fn an_empty_or_cut_off_list_runs_on_every_system() {
     assert!(needs_every_system(&[], &plain()));
     assert!(needs_every_system(&many, &plain()));
 }
+
+#[test]
+fn a_module_named_like_a_build_script_stays_on_linux() {
+    let module = "crates/reader/src/page/build.rs";
+    let sources = tree(&[(module, "pub fn build() {}\n")]);
+    assert!(!needs_every_system(&[module], &sources));
+    assert!(needs_every_system(
+        &["crates/reader/build.rs"],
+        &tree(&[("crates/reader/build.rs", "fn main() {}\n")])
+    ));
+}
