@@ -1,5 +1,6 @@
 use crate::body::tests::drawing;
 use crate::body::tests::run_of;
+use crate::fixture::cases;
 use crate::fixture::docx_with;
 use crate::fixture::markdown;
 use crate::fixture::markdown_with;
@@ -236,18 +237,11 @@ fn axis_titles_head_the_category_column_and_follow_the_table() {
     );
 }
 
-#[test]
-fn a_chart_without_series_still_names_its_category_axis() {
-    let part = chart_part(&format!(
-        "<c:plotArea><c:barChart/>{}{}</c:plotArea>",
-        axis("catAx", "", "Region"),
-        axis("valAx", "", "Units"),
-    ));
-
-    assert_eq!(
-        chart_markdown(&part),
-        "*Category axis:* Region\n\n*Value axis:* Units\n"
-    );
+cases! {
+    chart_markdown;
+    a_chart_without_series_still_names_its_category_axis:
+        &chart_part(&format!("<c:plotArea><c:barChart/>{}{}</c:plotArea>", axis("catAx", "", "Region"), axis("valAx", "", "Units")))
+        => "*Category axis:* Region\n\n*Value axis:* Units\n";
 }
 
 #[test]
@@ -301,51 +295,36 @@ fn a_multi_level_category_names_its_outer_group_on_the_first_leaf() {
     );
 }
 
-#[test]
-fn a_chart_title_can_come_from_a_string_cache() {
-    let part = chart_part(
-        r#"<c:title><c:tx><c:strRef><c:strCache><c:pt idx="0"><c:v>Cached</c:v></c:pt></c:strCache></c:strRef></c:tx></c:title>"#,
-    );
-
-    assert_eq!(
-        markdown_with_graphic(
-            &chart_drawing("rIdChart"),
-            CHART_RELATIONSHIP,
-            "word/charts/chart1.xml",
-            &part
-        ),
-        "**Cached**\n"
-    );
-}
-
-#[test]
-fn a_hostile_chart_index_allocates_one_row() {
-    let part = chart_part(&format!(
-        "<c:plotArea><c:lineChart>{}</c:lineChart></c:plotArea>",
-        series(
-            "S",
-            &point("4000000000", "late"),
-            &(point("4000000000", "9") + &point("99999999999999999999999", "skipped")),
+cases! {
+    markdown_with_graphic;
+    a_chart_title_can_come_from_a_string_cache:
+        &chart_drawing("rIdChart"),
+                CHART_RELATIONSHIP,
+                "word/charts/chart1.xml",
+                &chart_part(
+            r#"<c:title><c:tx><c:strRef><c:strCache><c:pt idx="0"><c:v>Cached</c:v></c:pt></c:strCache></c:strRef></c:tx></c:title>"#,
         )
-    ));
-
-    assert_eq!(
-        markdown_with_graphic(
-            &chart_drawing("rIdChart"),
-            CHART_RELATIONSHIP,
-            "word/charts/chart1.xml",
-            &part
-        ),
-        "|  | S |\n| --- | --- |\n| late | 9 |\n"
-    );
+        => "**Cached**\n";
+    a_hostile_chart_index_allocates_one_row:
+        &chart_drawing("rIdChart"),
+                CHART_RELATIONSHIP,
+                "word/charts/chart1.xml",
+                &chart_part(&format!(
+            "<c:plotArea><c:lineChart>{}</c:lineChart></c:plotArea>",
+            series(
+                "S",
+                &point("4000000000", "late"),
+                &(point("4000000000", "9") + &point("99999999999999999999999", "skipped")),
+            )
+        ))
+        => "|  | S |\n| --- | --- |\n| late | 9 |\n";
 }
 
-#[test]
-fn a_missing_chart_part_leaves_only_the_image() {
-    assert_eq!(
-        markdown_with(&chart_drawing("rIdChart"), &[("rels", CHART_RELATIONSHIP)]),
-        markdown(&chart_drawing("rIdNone"))
-    );
+cases! {
+    markdown_with;
+    a_missing_chart_part_leaves_only_the_image:
+        &chart_drawing("rIdChart"), &[("rels", CHART_RELATIONSHIP)]
+        => markdown(&chart_drawing("rIdNone"));
 }
 
 #[test]

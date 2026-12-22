@@ -15,9 +15,9 @@ use crate::zip::crc32;
 pub(crate) const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 pub(crate) const W14: &str = "http://schemas.microsoft.com/office/word/2010/wordml";
 pub(crate) const W15: &str = "http://schemas.microsoft.com/office/word/2012/wordml";
-const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-const RELATIONSHIP_TYPE: &str =
-    "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+pub(crate) const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+pub(crate) const PACKAGE_RELS: &str =
+    "http://schemas.openxmlformats.org/package/2006/relationships";
 
 pub(crate) fn zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
     build(entries, false)
@@ -72,14 +72,12 @@ pub(crate) fn docx_with_media(
                 ),
             ));
             relationships.push_str(&format!(
-                r#"<Relationship Id="rId-{short}" Type="{RELATIONSHIP_TYPE}/{kind}" Target="{short}.xml"/>"#
+                r#"<Relationship Id="rId-{short}" Type="{R}/{kind}" Target="{short}.xml"/>"#
             ));
             if let Some(inner) = part(&format!("{short}-rels")) {
                 files.push((
                     format!("word/_rels/{short}.xml.rels"),
-                    format!(
-                        r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{inner}</Relationships>"#
-                    ),
+                    format!(r#"<Relationships xmlns="{PACKAGE_RELS}">{inner}</Relationships>"#),
                 ));
             }
         }
@@ -92,14 +90,13 @@ pub(crate) fn docx_with_media(
         r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>{content_types}</Types>"#
     );
     let package_rels = format!(
-        r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{RELATIONSHIP_TYPE}/officeDocument" Target="word/document.xml"/></Relationships>"#
+        r#"<Relationships xmlns="{PACKAGE_RELS}"><Relationship Id="rId1" Type="{R}/officeDocument" Target="word/document.xml"/></Relationships>"#
     );
     let document = format!(
         r#"<w:document xmlns:w="{W}" xmlns:r="{R}"><w:body>{document_body}</w:body></w:document>"#
     );
-    let document_rels = format!(
-        r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{relationships}</Relationships>"#
-    );
+    let document_rels =
+        format!(r#"<Relationships xmlns="{PACKAGE_RELS}">{relationships}</Relationships>"#);
     let mut entries: Vec<(&str, &[u8])> = vec![
         ("[Content_Types].xml", content_types.as_bytes()),
         ("_rels/.rels", package_rels.as_bytes()),
@@ -195,3 +192,15 @@ pub(crate) fn markdown_with(body: &str, parts: &[(&str, &str)]) -> String {
 pub(crate) fn p(text: &str) -> String {
     format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>")
 }
+
+macro_rules! cases {
+    ($read:path; $($name:ident: $($($input:expr),* => $expected:expr),+;)*) => {
+        $(
+            #[test]
+            fn $name() {
+                $(assert_eq!($read($($input),*), $expected);)+
+            }
+        )*
+    };
+}
+pub(crate) use cases;

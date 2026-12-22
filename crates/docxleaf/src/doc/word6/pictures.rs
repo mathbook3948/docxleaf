@@ -78,7 +78,6 @@ impl<'w> Pictures<'w> {
             return None;
         }
         self.budget -= total;
-        #[cfg(test)]
         crate::work::Work::Doc.add(total);
         let size = |value: usize| u32::try_from(value).ok();
         let start = size(self.data.len())?;

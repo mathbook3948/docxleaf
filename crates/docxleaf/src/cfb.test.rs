@@ -1,4 +1,5 @@
 use super::*;
+use crate::fixture::cases;
 use crate::fixture::compound::compound;
 use crate::fixture::compound::compound_streams;
 use crate::work::Work;
@@ -18,10 +19,9 @@ fn a_large_stream_is_read_from_regular_sectors() {
     assert_eq!(stream(&file, "Contents", 1 << 20), Some(data));
 }
 
-#[test]
-fn names_match_without_case() {
-    let file = compound("Equation Native", b"abc");
-    assert_eq!(stream(&file, "equation native", 16), Some(b"abc".to_vec()));
+cases! {
+    stream;
+    names_match_without_case: &compound("Equation Native", b"abc"), "equation native", 16 => Some(b"abc".to_vec());
 }
 
 #[test]

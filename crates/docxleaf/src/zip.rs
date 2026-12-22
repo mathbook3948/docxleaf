@@ -134,7 +134,6 @@ impl<'a> Archive<'a> {
                 let Some(entry) = index.get(&wanted).and_then(|at| entries.get(*at)) else {
                     return Ok(None);
                 };
-                #[cfg(test)]
                 crate::work::Work::ZipEntryRead.add(1);
                 self.extract(bytes, entry)?
             }

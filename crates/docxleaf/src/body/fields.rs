@@ -82,7 +82,6 @@ impl Fields {
 
     fn flush(&mut self, out: &mut Vec<Piece>) {
         for field in self.open.iter_mut().skip(self.unflushed) {
-            #[cfg(test)]
             crate::work::Work::Binding.add(1);
             out.append(&mut field.pieces);
         }

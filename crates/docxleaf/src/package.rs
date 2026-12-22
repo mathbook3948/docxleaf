@@ -278,7 +278,6 @@ impl Part {
     }
 
     fn relationship(&self, id: &str, suffix: &str) -> Option<&Relationship> {
-        #[cfg(test)]
         crate::work::Work::RelationshipLookup.add(1);
         self.by_id
             .get(id)

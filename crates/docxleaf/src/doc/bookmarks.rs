@@ -33,7 +33,6 @@ fn read_names(sttb: &[u8]) -> Vec<String> {
     let mut at = 6;
     let mut names = Vec::new();
     for _ in 0..count {
-        #[cfg(test)]
         crate::work::Work::Doc.add(1);
         let Some(length) = u16_at(sttb, at) else {
             break;

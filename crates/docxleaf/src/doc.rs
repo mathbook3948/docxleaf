@@ -399,7 +399,6 @@ fn fonts(table: &[u8], pair: (u32, u32)) -> Vec<String> {
         .unwrap_or_default();
     let mut names = Vec::new();
     while let Some((size, rest)) = entries.split_first() {
-        #[cfg(test)]
         crate::work::Work::Doc.add(1);
         let Some(entry) = rest.get(..usize::from(*size)) else {
             break;

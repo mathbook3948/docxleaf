@@ -1,4 +1,5 @@
 use super::*;
+use crate::fixture::cases;
 use crate::markdown::tests::body;
 use crate::markdown::tests::body_of;
 use crate::markdown::tests::item;
@@ -131,60 +132,101 @@ fn pages(texts: &[&str]) -> Vec<Block> {
     blocks
 }
 
-#[test]
-fn header_and_footer_surround_a_one_page_document() {
-    let document = with_running(
-        vec![body("text")],
-        vec![vec![body("Head")], vec![body("Foot")]],
-        vec![section(
-            false,
-            slots(Some(0), None, None),
-            slots(Some(1), None, None),
-        )],
-    );
-
-    assert_eq!(
-        render(&document),
-        "<!-- header -->\n\nHead\n\n<!-- /header -->\n\ntext\n\n<!-- footer -->\n\nFoot\n\n<!-- /footer -->\n"
-    );
-}
-
-#[test]
-fn header_follows_the_page_marker_and_footer_precedes_the_next_one() {
-    let document = with_running(
-        pages(&["first page body", "second page body"]),
-        vec![vec![body("H")], vec![body("F")]],
-        vec![section(
-            false,
-            slots(Some(0), None, None),
-            slots(Some(1), None, None),
-        )],
-    );
-
-    assert_eq!(
-        render(&document),
-        "<!-- page 1 -->\n\n<!-- header -->\n\nH\n\n<!-- /header -->\n\nfirst page body\n\n<!-- footer -->\n\nF\n\n<!-- /footer -->\n\n<!-- page 2 -->\n\n<!-- header -->\n\nH\n\n<!-- /header -->\n\nsecond page body\n\n<!-- footer -->\n\nF\n\n<!-- /footer -->\n"
-    );
-}
-
-#[test]
-fn the_footer_comes_before_the_notes() {
-    let document = Document {
-        blocks: vec![body_of(vec![plain("x"), Inline::NoteRef(0)])],
-        notes: vec![note(vec![body("n")])],
-        running: vec![vec![body("F")]],
-        sections: vec![section(
-            false,
-            slots(None, None, None),
-            slots(Some(0), None, None),
-        )],
-        ..Document::default()
-    };
-
-    assert_eq!(
-        render(&document),
-        "x[^1]\n\n<!-- footer -->\n\nF\n\n<!-- /footer -->\n\n[^1]: n\n"
-    );
+cases! {
+    render;
+    header_and_footer_surround_a_one_page_document:
+        &with_running(
+            vec![body("text")],
+            vec![vec![body("Head")], vec![body("Foot")]],
+            vec![section(
+                false,
+                slots(Some(0), None, None),
+                slots(Some(1), None, None),
+            )],
+        )
+        => "<!-- header -->\n\nHead\n\n<!-- /header -->\n\ntext\n\n<!-- footer -->\n\nFoot\n\n<!-- /footer -->\n";
+    header_follows_the_page_marker_and_footer_precedes_the_next_one:
+        &with_running(
+            pages(&["first page body", "second page body"]),
+            vec![vec![body("H")], vec![body("F")]],
+            vec![section(
+                false,
+                slots(Some(0), None, None),
+                slots(Some(1), None, None),
+            )],
+        )
+        => "<!-- page 1 -->\n\n<!-- header -->\n\nH\n\n<!-- /header -->\n\nfirst page body\n\n<!-- footer -->\n\nF\n\n<!-- /footer -->\n\n<!-- page 2 -->\n\n<!-- header -->\n\nH\n\n<!-- /header -->\n\nsecond page body\n\n<!-- footer -->\n\nF\n\n<!-- /footer -->\n";
+    the_footer_comes_before_the_notes:
+        &(Document {
+            blocks: vec![body_of(vec![plain("x"), Inline::NoteRef(0)])],
+            notes: vec![note(vec![body("n")])],
+            running: vec![vec![body("F")]],
+            sections: vec![section(
+                false,
+                slots(None, None, None),
+                slots(Some(0), None, None),
+            )],
+            ..Document::default()
+        })
+        => "x[^1]\n\n<!-- footer -->\n\nF\n\n<!-- /footer -->\n\n[^1]: n\n";
+    a_title_page_section_without_a_first_header_shows_none_on_its_first_page:
+        &with_running(
+            pages(&["page one body", "page two body"]),
+            vec![vec![body("Default")]],
+            vec![section(
+                true,
+                slots(Some(0), None, None),
+                slots(None, None, None),
+            )],
+        )
+        => "<!-- page 1 -->\n\npage one body\n\n<!-- page 2 -->\n\n<!-- header -->\n\nDefault\n\n<!-- /header -->\n\npage two body\n";
+    page_fields_in_the_body_are_filled_in_too:
+        &(Document {
+            blocks: vec![
+                body_of(vec![
+                    page(PageValue::Page),
+                    plain("/"),
+                    page(PageValue::Count),
+                ]),
+                Block::PageBreak,
+                body_of(vec![
+                    page(PageValue::Page),
+                    plain("/"),
+                    page(PageValue::Count),
+                ]),
+            ],
+            ..Document::default()
+        })
+        => "<!-- page 1 -->\n\n1/2\n\n<!-- page 2 -->\n\n2/2\n";
+    a_header_that_renders_to_no_text_is_left_out_with_its_markers:
+        &with_running(
+            vec![body("text")],
+            vec![vec![body("  ")], vec![]],
+            vec![section(
+                false,
+                slots(Some(0), None, None),
+                slots(Some(1), None, None),
+            )],
+        )
+        => "text\n";
+    a_header_with_a_list_and_a_table_renders_like_the_body:
+        &with_running(
+            vec![body("text")],
+            vec![vec![
+                item(0, Marker::Bullet, "a"),
+                item(0, Marker::Bullet, "b"),
+                body("tail"),
+            ]],
+            vec![section(
+                false,
+                slots(Some(0), None, None),
+                slots(None, None, None),
+            )],
+        )
+        => "<!-- header -->\n\n- a\n- b\n\ntail\n\n<!-- /header -->\n\ntext\n";
+    a_document_with_only_a_header_still_shows_it:
+        &with_running(Vec::new(), vec![vec![body("Head")]], vec![section(false, slots(Some(0), None, None), slots(None, None, None))])
+        => "<!-- header -->\n\nHead\n\n<!-- /header -->\n";
 }
 
 #[test]
@@ -204,24 +246,6 @@ fn the_first_page_of_a_title_page_section_uses_the_first_header() {
     assert_eq!(text.matches("First").count(), 1);
     assert_eq!(text.matches("Default").count(), 1);
     assert!(text.find("First") < text.find("Default"));
-}
-
-#[test]
-fn a_title_page_section_without_a_first_header_shows_none_on_its_first_page() {
-    let document = with_running(
-        pages(&["page one body", "page two body"]),
-        vec![vec![body("Default")]],
-        vec![section(
-            true,
-            slots(Some(0), None, None),
-            slots(None, None, None),
-        )],
-    );
-
-    assert_eq!(
-        render(&document),
-        "<!-- page 1 -->\n\npage one body\n\n<!-- page 2 -->\n\n<!-- header -->\n\nDefault\n\n<!-- /header -->\n\npage two body\n"
-    );
 }
 
 #[test]
@@ -333,31 +357,6 @@ fn page_numbers_and_the_page_count_are_filled_in() {
 }
 
 #[test]
-fn page_fields_in_the_body_are_filled_in_too() {
-    let document = Document {
-        blocks: vec![
-            body_of(vec![
-                page(PageValue::Page),
-                plain("/"),
-                page(PageValue::Count),
-            ]),
-            Block::PageBreak,
-            body_of(vec![
-                page(PageValue::Page),
-                plain("/"),
-                page(PageValue::Count),
-            ]),
-        ],
-        ..Document::default()
-    };
-
-    assert_eq!(
-        render(&document),
-        "<!-- page 1 -->\n\n1/2\n\n<!-- page 2 -->\n\n2/2\n"
-    );
-}
-
-#[test]
 fn manual_page_breaks_count_blank_pages_that_are_not_shown() {
     let numbered = || {
         body_of(vec![
@@ -409,61 +408,6 @@ fn a_section_that_ends_on_a_blank_page_after_a_manual_break_keeps_that_page() {
     assert_eq!(
         render(&document),
         "<!-- page 1 -->\n\n1/3\n\n<!-- page 3 -->\n\n3/3\n"
-    );
-}
-
-#[test]
-fn a_header_that_renders_to_no_text_is_left_out_with_its_markers() {
-    let document = with_running(
-        vec![body("text")],
-        vec![vec![body("  ")], vec![]],
-        vec![section(
-            false,
-            slots(Some(0), None, None),
-            slots(Some(1), None, None),
-        )],
-    );
-
-    assert_eq!(render(&document), "text\n");
-}
-
-#[test]
-fn a_header_with_a_list_and_a_table_renders_like_the_body() {
-    let document = with_running(
-        vec![body("text")],
-        vec![vec![
-            item(0, Marker::Bullet, "a"),
-            item(0, Marker::Bullet, "b"),
-            body("tail"),
-        ]],
-        vec![section(
-            false,
-            slots(Some(0), None, None),
-            slots(None, None, None),
-        )],
-    );
-
-    assert_eq!(
-        render(&document),
-        "<!-- header -->\n\n- a\n- b\n\ntail\n\n<!-- /header -->\n\ntext\n"
-    );
-}
-
-#[test]
-fn a_document_with_only_a_header_still_shows_it() {
-    let document = with_running(
-        Vec::new(),
-        vec![vec![body("Head")]],
-        vec![section(
-            false,
-            slots(Some(0), None, None),
-            slots(None, None, None),
-        )],
-    );
-
-    assert_eq!(
-        render(&document),
-        "<!-- header -->\n\nHead\n\n<!-- /header -->\n"
     );
 }
 

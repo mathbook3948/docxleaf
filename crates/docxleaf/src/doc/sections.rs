@@ -34,7 +34,6 @@ impl Sections {
         let mut ends = Vec::with_capacity(count);
         let mut shapes = HashMap::new();
         for index in 0..count {
-            #[cfg(test)]
             crate::work::Work::Doc.add(1);
             let (Some(end), Some(sepx)) = (
                 u32_at(plc, (index + 1) * 4),
@@ -102,7 +101,6 @@ fn shape_of(word: &[u8], sepx: u32) -> Shape {
         title_page: false,
     };
     for (code, operand) in Sprms::new(grpprl) {
-        #[cfg(test)]
         crate::work::Work::Doc.add(1);
         match code {
             BREAK_KIND => {

@@ -47,7 +47,6 @@ impl TableBuild {
         }
         let shape = shape.map_or_else(RowShape::default, |shape| {
             let used = shape.cells.len().min(cells.len());
-            #[cfg(test)]
             crate::work::Work::Grid.add(used);
             RowShape {
                 left: shape.left,
@@ -63,7 +62,6 @@ impl TableBuild {
         }
         let mut edges: Vec<i32> = Vec::new();
         for row in &self.rows {
-            #[cfg(test)]
             crate::work::Work::Grid.add(row.shape.cells.len() + 1);
             edges.push(row.shape.left);
             edges.extend(row.shape.cells.iter().filter_map(|cell| cell.right));
@@ -78,7 +76,6 @@ impl TableBuild {
             let mut left = raw.shape.left;
             let mut column = column_of(left);
             for (index, blocks) in raw.cells.into_iter().enumerate() {
-                #[cfg(test)]
                 crate::work::Work::Grid.add(1);
                 let shape = raw.shape.cells.get(index).copied().unwrap_or_default();
                 let span = match shape.right {

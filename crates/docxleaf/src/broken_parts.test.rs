@@ -1,16 +1,16 @@
 use crate::ErrorKind;
+use crate::fixture::PACKAGE_RELS;
+use crate::fixture::R;
 use crate::fixture::W;
 use crate::fixture::W15;
 use crate::fixture::zip_deflated;
 use crate::to_markdown;
 use crate::work::Work;
 
-const RELS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
-const KIND: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const MAIN_REL: &str = r#"<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>"#;
 
 fn relationship(id: &str, kind: &str, target: &str) -> String {
-    format!(r#"<Relationship Id="{id}" Type="{KIND}/{kind}" Target="{target}"/>"#)
+    format!(r#"<Relationship Id="{id}" Type="{R}/{kind}" Target="{target}"/>"#)
 }
 
 fn link(id: &str, target: &str) -> String {
@@ -22,12 +22,11 @@ fn start(root: &str) -> String {
 }
 
 fn package(body: &str, document_rels: &str, parts: &[(&str, &str)]) -> Vec<u8> {
-    let document = format!(
-        r#"<w:document xmlns:w="{W}" xmlns:r="{KIND}"><w:body>{body}</w:body></w:document>"#
-    );
+    let document =
+        format!(r#"<w:document xmlns:w="{W}" xmlns:r="{R}"><w:body>{body}</w:body></w:document>"#);
     package_with(
         &document,
-        &format!(r#"<Relationships xmlns="{RELS}">{MAIN_REL}</Relationships>"#),
+        &format!(r#"<Relationships xmlns="{PACKAGE_RELS}">{MAIN_REL}</Relationships>"#),
         document_rels,
         parts,
     )
@@ -53,7 +52,7 @@ fn package_with(
 }
 
 fn rels(inner: &str) -> String {
-    format!(r#"<Relationships xmlns="{RELS}">{inner}</Relationships>"#)
+    format!(r#"<Relationships xmlns="{PACKAGE_RELS}">{inner}</Relationships>"#)
 }
 
 fn styled_paragraph(style: &str, text: &str) -> String {
@@ -226,7 +225,7 @@ fn two_links() -> &'static str {
 #[test]
 fn a_document_relationships_part_cut_midway_keeps_the_relationships_before_the_cut() {
     let cut = format!(
-        r#"<Relationships xmlns="{RELS}">{}{}<Relationship Id="rId4" Ty"#,
+        r#"<Relationships xmlns="{PACKAGE_RELS}">{}{}<Relationship Id="rId4" Ty"#,
         link("rId2", "https://a.example/"),
         link("rId3", "https://b.example/")
     );
@@ -238,7 +237,7 @@ fn a_document_relationships_part_cut_midway_keeps_the_relationships_before_the_c
     );
 
     let cut = format!(
-        r#"<Relationships xmlns="{RELS}">{}<Relationship Id="rId3" Type="{KIND}/hyper"#,
+        r#"<Relationships xmlns="{PACKAGE_RELS}">{}<Relationship Id="rId3" Type="{R}/hyper"#,
         link("rId2", "https://a.example/"),
     );
     let bytes = package(two_links(), &cut, &[]);
@@ -256,10 +255,10 @@ fn relationships_in_another_namespace_or_none_still_read() {
     let wrong = format!(r#"<Relationships xmlns="urn:other">{one}{three}</Relationships>"#);
     let none = format!("<Relationships>{one}{three}</Relationships>");
     let root_wrong = format!(
-        r#"<r:Relationships xmlns:r="urn:other" xmlns="{RELS}">{one}{three}</r:Relationships>"#
+        r#"<r:Relationships xmlns:r="urn:other" xmlns="{PACKAGE_RELS}">{one}{three}</r:Relationships>"#
     );
     let one_wrong = format!(
-        r#"<Relationships xmlns="{RELS}">{one}{}</Relationships>"#,
+        r#"<Relationships xmlns="{PACKAGE_RELS}">{one}{}</Relationships>"#,
         three.replace("<Relationship ", r#"<x:Relationship xmlns:x="urn:other" "#)
     );
     for document_rels in [wrong, none, root_wrong, one_wrong] {
@@ -275,7 +274,7 @@ fn relationships_in_another_namespace_or_none_still_read() {
 #[test]
 fn a_relationship_without_an_id_type_or_target_is_not_read() {
     let document_rels = format!(
-        r#"<Relationships xmlns="{RELS}"><Relationship Type="{KIND}/hyperlink" Target="https://a.example/" TargetMode="External"/><Relationship Id="rId3" Type="{KIND}/hyperlink" TargetMode="External"/>{}</Relationships>"#,
+        r#"<Relationships xmlns="{PACKAGE_RELS}"><Relationship Type="{R}/hyperlink" Target="https://a.example/" TargetMode="External"/><Relationship Id="rId3" Type="{R}/hyperlink" TargetMode="External"/>{}</Relationships>"#,
         link("rId2", "https://b.example/")
     );
     let bytes = package(two_links(), &document_rels, &[]);
@@ -288,7 +287,8 @@ fn a_relationship_without_an_id_type_or_target_is_not_read() {
 
 #[test]
 fn a_package_relationships_part_cut_after_the_main_relationship_still_reads() {
-    let cut = format!(r#"<Relationships xmlns="{RELS}">{MAIN_REL}<Relationship Id="rId2" Ty"#);
+    let cut =
+        format!(r#"<Relationships xmlns="{PACKAGE_RELS}">{MAIN_REL}<Relationship Id="rId2" Ty"#);
     let document = format!(
         r#"<w:document xmlns:w="{W}"><w:body><w:p><w:r><w:t>body</w:t></w:r></w:p></w:body></w:document>"#
     );
@@ -310,7 +310,7 @@ fn a_package_relationships_part_in_another_namespace_still_reads() {
 
 #[test]
 fn a_package_relationships_part_cut_before_the_main_relationship_is_a_missing_part() {
-    let cut = format!(r#"<Relationships xmlns="{RELS}"><Relationship Id="rId1" Ty"#);
+    let cut = format!(r#"<Relationships xmlns="{PACKAGE_RELS}"><Relationship Id="rId1" Ty"#);
     let document = format!(r#"<w:document xmlns:w="{W}"><w:body/></w:document>"#);
     let bytes = package_with(&document, &cut, &rels(""), &[]);
 
@@ -325,7 +325,7 @@ fn a_main_part_cut_is_still_an_error() {
     let document = format!(r#"<w:document xmlns:w="{W}"><w:body><w:p><w:r><w:t>cut"#);
     let bytes = package_with(
         &document,
-        &format!(r#"<Relationships xmlns="{RELS}">{MAIN_REL}</Relationships>"#),
+        &format!(r#"<Relationships xmlns="{PACKAGE_RELS}">{MAIN_REL}</Relationships>"#),
         &rels(""),
         &[],
     );
@@ -340,7 +340,7 @@ fn a_main_part_with_a_declared_entity_is_still_an_error() {
     );
     let bytes = package_with(
         &document,
-        &format!(r#"<Relationships xmlns="{RELS}">{MAIN_REL}</Relationships>"#),
+        &format!(r#"<Relationships xmlns="{PACKAGE_RELS}">{MAIN_REL}</Relationships>"#),
         &rels(""),
         &[],
     );
@@ -353,7 +353,8 @@ fn a_damaged_content_types_part_reads_as_absent() {
     let document = format!(
         r#"<w:document xmlns:w="{W}"><w:body><w:p><w:r><w:t>body</w:t></w:r></w:p></w:body></w:document>"#
     );
-    let package_rels = format!(r#"<Relationships xmlns="{RELS}">{MAIN_REL}</Relationships>"#);
+    let package_rels =
+        format!(r#"<Relationships xmlns="{PACKAGE_RELS}">{MAIN_REL}</Relationships>"#);
     let bytes = zip_deflated(&[
         ("[Content_Types].xml", b"<Types><Defa"),
         ("_rels/.rels", package_rels.as_bytes()),

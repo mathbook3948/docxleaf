@@ -7,40 +7,24 @@ use crate::doc::tests::point_at;
 use crate::doc::tests::story_streams;
 use crate::doc::tests::styled;
 use crate::doc::tests::styles;
+use crate::fixture::cases;
 use crate::fixture::word::WordStyle;
 use crate::fixture::word::word_97;
 use crate::fixture::word::word_file;
 use crate::fixture::word::word_streams;
 
-#[test]
-fn a_field_shows_its_result() {
-    let text = markdown(&[body(
-        "See \u{13} REF x \u{14}there\u{15}, \u{13} AUTHOR \u{15}.\r",
-    )]);
-    assert_eq!(text, "See there, .\n");
-}
-
-#[test]
-fn page_fields_count_pages() {
-    let text = markdown(&[body(
-        "Page \u{13} PAGE \u{14}7\u{15} of \u{13} NUMPAGES \\* ROMAN \u{15}\u{13} PAGE \u{14}x\u{14}y\u{15}.\r",
-    )]);
-    assert_eq!(text, "Page 1 of I1.\n");
-}
-
-#[test]
-fn control_characters_are_dropped() {
-    let text = markdown(&[body("a\u{1}b\u{81}c\u{9f}d\te\r")]);
-    assert_eq!(text, "abcd\te\n");
-}
-
-#[test]
-fn an_unclosed_field_hides_nothing() {
-    let text = markdown(&[
-        body("Before \u{13} REF x \u{14}shown\r"),
-        body("\u{13} AUTHOR \u{14}Ann\u{15} after\r"),
-    ]);
-    assert_eq!(text, "Before  REF x shown\n\nAnn after\n");
+cases! {
+    markdown;
+    a_field_shows_its_result:
+        &[body("See \u{13} REF x \u{14}there\u{15}, \u{13} AUTHOR \u{15}.\r")]
+        => "See there, .\n";
+    page_fields_count_pages:
+        &[body("Page \u{13} PAGE \u{14}7\u{15} of \u{13} NUMPAGES \\* ROMAN \u{15}\u{13} PAGE \u{14}x\u{14}y\u{15}.\r")]
+        => "Page 1 of I1.\n";
+    control_characters_are_dropped: &[body("a\u{1}b\u{81}c\u{9f}d\te\r")] => "abcd\te\n";
+    an_unclosed_field_hides_nothing:
+        &[body("Before \u{13} REF x \u{14}shown\r"), body("\u{13} AUTHOR \u{14}Ann\u{15} after\r")]
+        => "Before  REF x shown\n\nAnn after\n";
 }
 
 #[test]

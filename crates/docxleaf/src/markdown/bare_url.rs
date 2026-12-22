@@ -41,7 +41,6 @@ impl Host {
             }
             host.end = at.saturating_add(character.len_utf8());
         }
-        #[cfg(test)]
         crate::work::Work::BareUrl.add(host.end.saturating_sub(start));
         host
     }
@@ -65,7 +64,6 @@ pub(super) fn github_links(markdown: &str) -> Vec<BareUrl> {
     let mut stop = 0;
     let mut index = 0;
     while index < bytes.len() {
-        #[cfg(test)]
         crate::work::Work::BareUrl.add(1);
         let Some((host_start, needs_scheme)) = link_start(bytes, index) else {
             index = index.saturating_add(1);
@@ -86,7 +84,6 @@ pub(super) fn github_links(markdown: &str) -> Vec<BareUrl> {
                 .get(index..)
                 .and_then(|tail| tail.find(|c: char| c.is_whitespace() || c == '<'))
                 .map_or(markdown.len(), |at| index.saturating_add(at));
-            #[cfg(test)]
             crate::work::Work::BareUrl.add(stop.saturating_sub(index));
         }
         let end = trim_trailing(markdown, host_start, stop);
@@ -127,7 +124,6 @@ fn starts_with_ignoring_case(bytes: &[u8], prefix: &str) -> bool {
 
 fn trim_trailing(text: &str, start: usize, mut end: usize) -> usize {
     let url = text.get(start..end).unwrap_or_default();
-    #[cfg(test)]
     crate::work::Work::BareUrl.add(url.len());
     let opening = url.matches('(').count();
     let mut closing = url.matches(')').count();
