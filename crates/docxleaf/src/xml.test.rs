@@ -469,6 +469,38 @@ fn more_prefixes_than_the_cache_holds_still_resolve() {
 }
 
 #[test]
+fn more_names_than_are_recalled_each_keep_their_namespace_and_spelling() {
+    let long = "n".repeat(30);
+    let children: String = (0..600)
+        .map(|index| {
+            let scope = if index % 7 == 0 {
+                r#" xmlns:x="urn:schemas-microsoft-com:vml""#.to_string()
+            } else {
+                String::new()
+            };
+            format!(
+                r#"<x:e{index}{scope} x:e{index}="{index}" e{index}="plain"/><x:{long}{index} {long}="{index}"/><x:e{index}/>"#
+            )
+        })
+        .collect();
+    let tree = parse_str(&format!(r#"<x:body xmlns:x="{A}">{children}</x:body>"#)).unwrap();
+    let elements: Vec<_> = tree.root().elements().collect();
+
+    assert_eq!(elements.len(), 1_800);
+    for (index, trio) in elements.chunks(3).enumerate() {
+        let ns = if index % 7 == 0 { Ns::Vml } else { Ns::A };
+        let name = format!("e{index}");
+        let number = index.to_string();
+        assert!(trio[0].is(ns, &name), "{index}");
+        assert_eq!(trio[0].attribute(ns, &name), Some(number.as_str()));
+        assert_eq!(trio[0].attribute(Ns::None, &name), Some("plain"));
+        assert!(trio[1].is(Ns::A, &format!("{long}{index}")), "{index}");
+        assert_eq!(trio[1].attribute(Ns::None, &long), Some(number.as_str()));
+        assert!(trio[2].is(Ns::A, &name), "{index}");
+    }
+}
+
+#[test]
 fn a_declaration_holds_through_plain_descendants_and_ends_with_its_element() {
     let tree = parse_str(&format!(
         r#"<x:body xmlns:x="{W}"><a:wrap xmlns:a="{A}"><x:p><x:r/></x:p><a:s/></a:wrap><a:t/></x:body>"#

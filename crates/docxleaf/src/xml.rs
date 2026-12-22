@@ -424,15 +424,23 @@ impl Tree {
         Ok((start, len))
     }
 
+    fn named(&mut self, name: Named<'_>, budget: &mut TreeBudget) -> Result<u32, Error> {
+        if name.id == NONE {
+            self.intern(name.local, budget)
+        } else {
+            Ok(name.id)
+        }
+    }
+
     fn add_attribute(
         &mut self,
-        ns: Ns,
-        name: &str,
+        name: Named<'_>,
         value: &str,
         budget: &mut TreeBudget,
-    ) -> Result<(), Error> {
+    ) -> Result<u32, Error> {
         budget.charge(size_of::<AttributeData>().saturating_add(value.len()))?;
-        let name = self.intern(name, budget)?;
+        let ns = name.resolved.ns;
+        let name = self.named(name, budget)?;
         let (start, len) = self.add_value(value)?;
         index_of(self.attributes.len().saturating_add(1))?;
         self.attributes.push(AttributeData {
@@ -441,18 +449,18 @@ impl Tree {
             start,
             len,
         });
-        Ok(())
+        Ok(name)
     }
 
     fn add_element(
         &mut self,
-        ns: Ns,
-        name: &str,
+        name: Named<'_>,
         attributes: (u32, u32),
         budget: &mut TreeBudget,
-    ) -> Result<u32, Error> {
+    ) -> Result<(u32, u32), Error> {
         budget.charge(size_of::<NodeData>())?;
-        let name = self.intern(name, budget)?;
+        let ns = name.resolved.ns;
+        let name = self.named(name, budget)?;
         let index = index_of(self.nodes.len())?;
         self.nodes.push(NodeData::Element(ElementData {
             ns,
@@ -462,7 +470,7 @@ impl Tree {
             first_child: NONE,
             next: NONE,
         }));
-        Ok(index)
+        Ok((index, name))
     }
 
     fn link(&mut self, chain: &mut Chain, node: u32) {
@@ -668,7 +676,8 @@ fn grown(
     let root = match parsing.root {
         Some(root) => root,
         None if mode == Mode::Main && parsing.alternate_at_top => {
-            tree.add_element(Ns::W, "body", (0, 0), budget)? as usize
+            tree.add_element(Named::new(Ns::W, "body"), (0, 0), budget)?
+                .0 as usize
         }
         None => return Err(bad_xml("the part has no root element")),
     };
@@ -699,10 +708,6 @@ impl<'s> Tag<'s> {
             attributes_raw: start.attributes_raw(),
             attributes: Attributes::Read(start),
         }
-    }
-
-    fn local_name(&self) -> &'s str {
-        QName(self.name).local_name().into_inner()
     }
 
     fn with_start<R>(&self, use_it: impl FnOnce(&BytesStart<'_>) -> R) -> R {
@@ -738,8 +743,8 @@ impl<'p> Builder<'p> {
         } = &mut *self.parsing;
         let declares = self.names.enter(tag)?;
         check_depth(open, self.limits)?;
-        let resolved = self.names.element(tag, open, *main);
-        let kind = open_kind(&mut self.names, tree, open, tag, resolved, self.budget)?;
+        let name = self.names.element(tag, open, *main);
+        let kind = open_kind(&mut self.names, tree, open, tag, name, self.budget)?;
         Ok((declares, kind))
     }
 
@@ -831,45 +836,40 @@ fn open_kind(
     tree: &mut Tree,
     open: &[Open],
     tag: &Tag<'_>,
-    Resolved {
-        ns,
-        markup_compatibility,
-    }: Resolved,
+    element: Named<'_>,
     budget: &mut TreeBudget,
 ) -> Result<Kind, Error> {
     let in_alternate =
         matches!(open.last(), Some(parent) if matches!(parent.kind, Kind::Alternate));
-    let name = tag.local_name();
+    let name = element.local;
+    let markup_compatibility = element.resolved.markup_compatibility;
     if markup_compatibility && name == "AlternateContent" {
-        read_attributes(names, tag, |_, _, _| Ok(()))?;
+        read_attributes(names, tag, |_, _| Ok(NONE))?;
         return Ok(Kind::Alternate);
     }
     if markup_compatibility && in_alternate && name == "Choice" {
         let mut requires = None;
-        read_attributes(names, tag, |ns, name, value| {
-            if ns == Ns::None && name == "Requires" && requires.is_none() {
+        read_attributes(names, tag, |name, value| {
+            if name.resolved.ns == Ns::None && name.local == "Requires" && requires.is_none() {
                 requires = Some(value.to_string());
             }
-            Ok(())
+            Ok(NONE)
         })?;
         let understood =
             requires.is_some_and(|requires| requires_understood(&names.resolver, &requires));
         return Ok(Kind::Choice { understood });
     }
     if markup_compatibility && in_alternate && name == "Fallback" {
-        read_attributes(names, tag, |_, _, _| Ok(()))?;
+        read_attributes(names, tag, |_, _| Ok(NONE))?;
         return Ok(Kind::Fallback);
     }
     let first = index_of(tree.attributes.len())?;
-    let count = read_attributes(names, tag, |ns, name, value| {
-        tree.add_attribute(ns, name, value, budget)
+    let count = read_attributes(names, tag, |name, value| {
+        tree.add_attribute(name, value, budget)
     })?;
-    Ok(Kind::Element(tree.add_element(
-        ns,
-        name,
-        (first, count),
-        budget,
-    )?))
+    let (node, id) = tree.add_element(element, (first, count), budget)?;
+    names.elements.learn(element, id);
+    Ok(Kind::Element(node))
 }
 
 fn placed(tree: &Tree, open: &[Open], kind: Kind) -> Open {
@@ -895,13 +895,9 @@ fn placed(tree: &Tree, open: &[Open], kind: Kind) -> Open {
 }
 
 const MAX_CACHED_PREFIXES: usize = 16;
-
-#[derive(Default)]
-struct Names {
-    resolver: NamespaceResolver,
-    entries: Vec<(Box<str>, Resolved)>,
-    scopes: Vec<bool>,
-}
+const RECALLED: usize = 128;
+const RECALL_PROBES: usize = 8;
+const RECALLED_NAME: usize = 23;
 
 #[derive(Clone, Copy)]
 struct Resolved {
@@ -909,11 +905,169 @@ struct Resolved {
     markup_compatibility: bool,
 }
 
+#[derive(Clone, Copy)]
+struct Named<'a> {
+    resolved: Resolved,
+    local: &'a str,
+    id: u32,
+    slot: Option<usize>,
+}
+
+impl<'a> Named<'a> {
+    fn new(ns: Ns, local: &'a str) -> Self {
+        Self {
+            resolved: Resolved {
+                ns,
+                markup_compatibility: false,
+            },
+            local,
+            id: NONE,
+            slot: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Recalled {
+    name: [u8; RECALLED_NAME],
+    len: u8,
+    local: u8,
+    scope: u32,
+    resolved: Resolved,
+    id: u32,
+}
+
+struct Recall {
+    slots: [Recalled; RECALLED],
+}
+
+impl Default for Recall {
+    fn default() -> Self {
+        Self {
+            slots: [Recalled {
+                name: [0; RECALLED_NAME],
+                len: 0,
+                local: 0,
+                scope: 0,
+                resolved: Resolved {
+                    ns: Ns::None,
+                    markup_compatibility: false,
+                },
+                id: NONE,
+            }; RECALLED],
+        }
+    }
+}
+
+impl Recall {
+    fn slot(name: &str) -> Option<usize> {
+        if name.is_empty() || name.len() > RECALLED_NAME {
+            return None;
+        }
+        let hash = name.bytes().fold(0x811C_9DC5_u32, |hash, byte| {
+            (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+        });
+        Some((hash ^ (hash >> 15)) as usize % RECALLED)
+    }
+
+    fn named<'a>(
+        &mut self,
+        name: &'a str,
+        scope: u32,
+        resolve: impl FnOnce(Option<usize>) -> Resolved,
+    ) -> Named<'a> {
+        let mut free = None;
+        if let Some(first) = Self::slot(name) {
+            for probe in 0..RECALL_PROBES {
+                let slot = (first + probe) % RECALLED;
+                let Some(known) = self.slots.get(slot) else {
+                    break;
+                };
+                if known.scope != scope {
+                    free = free.or(Some(slot));
+                    if known.scope == 0 {
+                        break;
+                    }
+                } else if known.name.get(..usize::from(known.len)) == Some(name.as_bytes()) {
+                    return Named {
+                        resolved: known.resolved,
+                        local: name.get(usize::from(known.local)..).unwrap_or_default(),
+                        id: known.id,
+                        slot: Some(slot),
+                    };
+                }
+            }
+        }
+        let colon = name.find(':');
+        let local = colon.map_or(0, |colon| colon + 1);
+        let resolved = resolve(colon);
+        if let Some(known) = free.and_then(|slot| self.slots.get_mut(slot)) {
+            let mut held = [0; RECALLED_NAME];
+            if let Some(head) = held.get_mut(..name.len()) {
+                head.copy_from_slice(name.as_bytes());
+            }
+            *known = Recalled {
+                name: held,
+                len: name.len() as u8,
+                local: local as u8,
+                scope,
+                resolved,
+                id: NONE,
+            };
+        }
+        Named {
+            resolved,
+            local: name.get(local..).unwrap_or_default(),
+            id: NONE,
+            slot: free,
+        }
+    }
+
+    fn learn(&mut self, name: Named<'_>, id: u32) {
+        if name.id == NONE
+            && let Some(known) = name.slot.and_then(|slot| self.slots.get_mut(slot))
+        {
+            known.id = id;
+        }
+    }
+}
+
+struct Names {
+    resolver: NamespaceResolver,
+    entries: Vec<(Box<str>, Resolved)>,
+    scopes: Vec<bool>,
+    scope: u32,
+    elements: Recall,
+    attributes: Recall,
+}
+
+impl Default for Names {
+    fn default() -> Self {
+        Self {
+            resolver: NamespaceResolver::default(),
+            entries: Vec::new(),
+            scopes: Vec::new(),
+            scope: 1,
+            elements: Recall::default(),
+            attributes: Recall::default(),
+        }
+    }
+}
+
 impl Names {
+    fn forget(&mut self) {
+        self.entries.clear();
+        self.scope = self.scope.checked_add(1).unwrap_or_else(|| {
+            self.elements = Recall::default();
+            self.attributes = Recall::default();
+            1
+        });
+    }
+
     fn enter(&mut self, tag: &Tag<'_>) -> Result<bool, Error> {
         let declares = tag.attributes_raw.contains(XMLNS);
         if declares {
-            self.entries.clear();
+            self.forget();
             tag.with_start(|start| self.resolver.push(start))
                 .map_err(bad_xml)?;
         }
@@ -926,68 +1080,93 @@ impl Names {
 
     fn end_empty(&mut self, declares: bool) {
         if declares {
-            self.entries.clear();
+            self.forget();
             self.resolver.pop();
         }
     }
 
     fn close_scope(&mut self) {
         if self.scopes.pop() == Some(true) {
-            self.entries.clear();
+            self.forget();
             self.resolver.pop();
         }
     }
 
-    fn element(&mut self, tag: &Tag<'_>, open: &[Open], main: bool) -> Resolved {
-        let name = QName(tag.name);
-        let key = name.prefix().map_or("", |prefix| prefix.into_inner());
-        let resolved = self.cached(key, |resolver| resolver.resolve_element(name).0);
+    fn element<'a>(&mut self, tag: &Tag<'a>, open: &[Open], main: bool) -> Named<'a> {
+        let Self {
+            resolver,
+            entries,
+            scope,
+            elements,
+            ..
+        } = self;
+        let name = tag.name;
+        let named = elements.named(name, *scope, |colon| {
+            let prefix = colon
+                .and_then(|colon| name.get(..colon))
+                .unwrap_or_default();
+            cached(resolver, entries, prefix, |resolver| {
+                resolver.resolve_element(QName(name)).0
+            })
+        });
         if main
-            && resolved.ns == Ns::Other
-            && tag.with_start(|start| is_ignorable_root(&self.resolver, open, start))
+            && named.resolved.ns == Ns::Other
+            && tag.with_start(|start| is_ignorable_root(resolver, open, start))
         {
-            Resolved {
-                ns: Ns::Ignored,
-                ..resolved
+            Named {
+                resolved: Resolved {
+                    ns: Ns::Ignored,
+                    ..named.resolved
+                },
+                id: NONE,
+                slot: None,
+                ..named
             }
         } else {
-            resolved
+            named
         }
     }
 
-    fn attribute<'a>(&mut self, key: QName<'a>) -> (Ns, &'a str) {
-        let local = key.local_name().into_inner();
-        let Some(prefix) = key.prefix() else {
-            return (Ns::None, local);
-        };
-        let resolved = self.cached(prefix.into_inner(), |resolver| {
-            resolver.resolve_attribute(key).0
-        });
-        (resolved.ns, local)
+    fn attribute<'a>(&mut self, key: &'a str) -> Named<'a> {
+        let Self {
+            resolver,
+            entries,
+            scope,
+            attributes,
+            ..
+        } = self;
+        attributes.named(key, *scope, |colon| {
+            let Some(prefix) = colon.and_then(|colon| key.get(..colon)) else {
+                return Resolved {
+                    ns: Ns::None,
+                    markup_compatibility: false,
+                };
+            };
+            cached(resolver, entries, prefix, |resolver| {
+                resolver.resolve_attribute(QName(key)).0
+            })
+        })
     }
+}
 
-    fn cached(
-        &mut self,
-        key: &str,
-        resolve: impl FnOnce(&NamespaceResolver) -> ResolveResult<'_>,
-    ) -> Resolved {
-        if let Some((_, resolved)) = self
-            .entries
-            .iter()
-            .find(|(prefix, _)| prefix.as_ref() == key)
-        {
-            return *resolved;
-        }
-        let result = resolve(&self.resolver);
-        let found = Resolved {
-            ns: Ns::resolved(&result),
-            markup_compatibility: matches!(&result, ResolveResult::Bound(namespace) if namespace.0 == MARKUP_COMPATIBILITY),
-        };
-        if self.entries.len() < MAX_CACHED_PREFIXES {
-            self.entries.push((key.into(), found));
-        }
-        found
+fn cached(
+    resolver: &NamespaceResolver,
+    entries: &mut Vec<(Box<str>, Resolved)>,
+    key: &str,
+    resolve: impl FnOnce(&NamespaceResolver) -> ResolveResult<'_>,
+) -> Resolved {
+    if let Some((_, resolved)) = entries.iter().find(|(prefix, _)| prefix.as_ref() == key) {
+        return *resolved;
     }
+    let result = resolve(resolver);
+    let found = Resolved {
+        ns: Ns::resolved(&result),
+        markup_compatibility: matches!(&result, ResolveResult::Bound(namespace) if namespace.0 == MARKUP_COMPATIBILITY),
+    };
+    if entries.len() < MAX_CACHED_PREFIXES {
+        entries.push((key.into(), found));
+    }
+    found
 }
 
 fn is_ignorable_root(resolver: &NamespaceResolver, open: &[Open], start: &BytesStart<'_>) -> bool {
@@ -1014,42 +1193,47 @@ fn is_ignorable_root(resolver: &NamespaceResolver, open: &[Open], start: &BytesS
     })
 }
 
-fn is_declaration(key: QName<'_>) -> bool {
-    key.0
-        .strip_prefix(XMLNS)
+fn is_declaration(key: &str) -> bool {
+    key.strip_prefix(XMLNS)
         .is_some_and(|rest| rest.is_empty() || rest.starts_with(':'))
 }
 
 fn read_attributes(
     names: &mut Names,
     tag: &Tag<'_>,
-    mut each: impl FnMut(Ns, &str, &str) -> Result<(), Error>,
+    mut each: impl FnMut(Named<'_>, &str) -> Result<u32, Error>,
 ) -> Result<u32, Error> {
     let mut count: u32 = 0;
-    let mut read = |attribute: Attribute<'_>| {
-        if is_declaration(attribute.key) {
+    let mut read = |key: &str, value: &str| {
+        if is_declaration(key) {
             return Ok(());
         }
-        let (ns, local) = names.attribute(attribute.key);
-        let value = attribute
+        let name = names.attribute(key);
+        let id = if value.bytes().any(|byte| byte < b' ' || byte == b'&') {
+            let value = Attribute {
+                key: QName(key),
+                value: Cow::Borrowed(value),
+            }
             .normalized_value(quick_xml::XmlVersion::Implicit1_0)
             .map_err(bad_xml)?;
-        each(ns, local, &without_control_characters(&value))?;
+            each(name, &without_control_characters(&value))?
+        } else {
+            each(name, value)?
+        };
+        names.attributes.learn(name, id);
         count = count.saturating_add(1);
         Ok(())
     };
     match tag.attributes {
         Attributes::Read(start) => {
             for attribute in start.attributes() {
-                read(attribute.map_err(bad_xml)?)?;
+                let attribute = attribute.map_err(bad_xml)?;
+                read(attribute.key.0, &attribute.value)?;
             }
         }
         Attributes::Strict { list, .. } => {
             for (key, value) in list {
-                read(Attribute {
-                    key: QName(key),
-                    value: Cow::Borrowed(value),
-                })?;
+                read(key, value)?;
             }
         }
     }
@@ -1208,7 +1392,10 @@ pub(crate) fn is_document_char(character: char) -> bool {
 
 fn without_control_characters(text: &str) -> Cow<'_, str> {
     let forbidden = |character: char| !is_document_char(character);
-    if text.contains(forbidden) {
+    if text
+        .bytes()
+        .any(|byte| byte < b' ' && !matches!(byte, b'\t' | b'\n' | b'\r'))
+    {
         Cow::Owned(
             text.chars()
                 .filter(|character| !forbidden(*character))
