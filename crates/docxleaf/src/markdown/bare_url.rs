@@ -65,7 +65,10 @@ pub(super) fn github_links(markdown: &str) -> Vec<BareUrl> {
     let mut index = 0;
     while index < bytes.len() {
         crate::work::Work::BareUrl.add(1);
-        let Some((host_start, needs_scheme)) = link_start(bytes, index) else {
+        let may_start = matches!(bytes.get(index), Some(b'h' | b'H' | b'f' | b'F' | b'w'));
+        let Some((host_start, needs_scheme)) =
+            may_start.then(|| link_start(bytes, index)).flatten()
+        else {
             index = index.saturating_add(1);
             continue;
         };

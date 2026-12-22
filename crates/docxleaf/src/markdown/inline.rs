@@ -15,6 +15,8 @@ use super::emphasis::marks_of;
 use super::longest_backtick_run;
 use super::pages::slot_of;
 
+const FEW_PIECES: usize = 4;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Piece<'t> {
     Text {
@@ -127,7 +129,7 @@ fn push_text<'t>(text: &'t str, style: TextStyle, pieces: &mut Vec<Piece<'t>>) {
         style
     };
     let mut rest = text;
-    while let Some(at) = rest.find(['\r', '\n']) {
+    while let Some(at) = rest.bytes().position(|byte| matches!(byte, b'\r' | b'\n')) {
         push_segment(rest.get(..at).unwrap_or_default(), style, pieces);
         pieces.push(Piece::Break);
         let after = rest.get(at..).unwrap_or_default();
@@ -159,7 +161,7 @@ fn push_segment<'t>(segment: &'t str, style: TextStyle, pieces: &mut Vec<Piece<'
 fn is_blank(piece: &Piece) -> bool {
     match piece {
         Piece::Break => true,
-        Piece::Text { text, .. } => text.trim().is_empty(),
+        Piece::Text { text, .. } => text.chars().all(char::is_whitespace),
         Piece::Atom(_) | Piece::Math(_) | Piece::Display(_) => false,
     }
 }
@@ -190,12 +192,11 @@ fn trim_cow(text: &mut Cow<'_, str>, trim: fn(&str) -> &str) {
     }
 }
 
-fn mark_runs(pieces: &[Piece<'_>]) -> Vec<[u32; MARK_COUNT]> {
-    let mut runs = vec![[0; MARK_COUNT]; pieces.len()];
+fn mark_runs(pieces: &[Piece<'_>], runs: &mut [[u32; MARK_COUNT]]) {
     let mut carry = [0u32; MARK_COUNT];
     for (piece, run) in pieces.iter().zip(runs.iter_mut()).rev() {
         match piece {
-            Piece::Text { text, style } if text.trim().is_empty() => {
+            Piece::Text { text, style } if text.chars().all(char::is_whitespace) => {
                 for (count, marked) in carry.iter_mut().zip(marks_of(*style)) {
                     if !marked {
                         *count = 0;
@@ -217,12 +218,20 @@ fn mark_runs(pieces: &[Piece<'_>]) -> Vec<[u32; MARK_COUNT]> {
         }
         *run = carry;
     }
-    runs
 }
 
 fn render_pieces(pieces: &[Piece<'_>], context: Context, line_start: bool) -> String {
     let in_table = context.mode == Mode::Cell;
-    let runs = mark_runs(pieces);
+    let mut few = [[0; MARK_COUNT]; FEW_PIECES];
+    let mut many = Vec::new();
+    let runs = match few.get_mut(..pieces.len()) {
+        Some(runs) => runs,
+        None => {
+            many.resize(pieces.len(), [0; MARK_COUNT]);
+            many.as_mut_slice()
+        }
+    };
+    mark_runs(pieces, runs);
     let mut emphasis = Emphasis::default();
     let mut out = String::new();
     let mut content_end = 0;
@@ -230,11 +239,11 @@ fn render_pieces(pieces: &[Piece<'_>], context: Context, line_start: bool) -> St
     let mut skip_space = false;
     let mut break_at = None;
     let mut after_display = false;
-    for (piece, run) in pieces.iter().zip(&runs) {
+    for (piece, run) in pieces.iter().zip(runs.iter()) {
         if after_display {
             match piece {
                 Piece::Break => continue,
-                Piece::Text { text, .. } if text.trim().is_empty() => continue,
+                Piece::Text { text, .. } if text.chars().all(char::is_whitespace) => continue,
                 Piece::Text { .. } | Piece::Atom(_) | Piece::Math(_) => {
                     out.push_str("\n\n");
                     out.push_str(&" ".repeat(context.indent));
@@ -335,7 +344,7 @@ fn render_pieces(pieces: &[Piece<'_>], context: Context, line_start: bool) -> St
         }
     }
     emphasis.close_all(content_end);
-    emphasis.finish(&out)
+    emphasis.finish(out)
 }
 
 fn link_atom(target: &str, inlines: &[Inline], context: Context) -> Option<String> {
@@ -417,9 +426,17 @@ fn escape_into(out: &mut String, text: &str, context: Context, line_start: bool)
         escape_plain(out, text, in_table, line_start, None);
         return;
     }
-    let mut escaped = String::with_capacity(text.len());
+    let written = out.len();
     let mut escapes = Vec::new();
-    escape_plain(&mut escaped, text, in_table, line_start, Some(&mut escapes));
+    escape_plain(out, text, in_table, line_start, Some(&mut escapes));
+    let links = github_links(out.get(written..).unwrap_or_default());
+    if links.is_empty() {
+        return;
+    }
+    let escaped = out.split_off(written);
+    for escape in &mut escapes {
+        *escape = escape.saturating_sub(written);
+    }
     let sources: Vec<usize> = escapes
         .iter()
         .enumerate()
@@ -428,7 +445,7 @@ fn escape_into(out: &mut String, text: &str, context: Context, line_start: bool)
     let to_text = |at: usize| at.saturating_sub(escapes.partition_point(|escape| *escape < at));
     let to_escaped = |at: usize| at.saturating_add(sources.partition_point(|source| *source < at));
     let mut copied = 0;
-    for link in github_links(&escaped) {
+    for link in links {
         let start = to_text(link.start);
         let end = to_text(link.end);
         let label_end = to_escaped(end);
@@ -485,32 +502,33 @@ fn escape_plain(
 ) {
     out.reserve(text.len());
     let leading_digits = text.bytes().take_while(u8::is_ascii_digit).count();
-    for (index, character) in text.char_indices() {
-        let rest = text
-            .get(index.saturating_add(character.len_utf8())..)
-            .unwrap_or_default();
-        let needs_escape = match character {
-            '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '~' | '$' => true,
-            '|' => in_table,
-            '!' => rest.starts_with('['),
-            '&' => starts_entity(rest),
-            '#' | '+' | '-' | '=' => line_start && index == 0,
-            '.' | ')' => {
+    let mut copied = 0;
+    for (index, byte) in text.bytes().enumerate() {
+        let rest = || text.get(index.saturating_add(1)..).unwrap_or_default();
+        let needs_escape = match byte {
+            b'\\' | b'`' | b'*' | b'_' | b'[' | b']' | b'<' | b'>' | b'~' | b'$' => true,
+            b'|' => in_table,
+            b'!' => rest().starts_with('['),
+            b'&' => starts_entity(rest()),
+            b'#' | b'+' | b'-' | b'=' => line_start && index == 0,
+            b'.' | b')' => {
                 line_start
                     && leading_digits > 0
                     && index == leading_digits
-                    && rest.chars().next().is_none_or(char::is_whitespace)
+                    && rest().chars().next().is_none_or(char::is_whitespace)
             }
             _ => false,
         };
         if needs_escape {
+            out.push_str(text.get(copied..index).unwrap_or_default());
+            copied = index;
             if let Some(escapes) = escapes.as_deref_mut() {
                 escapes.push(out.len());
             }
             out.push('\\');
         }
-        out.push(character);
     }
+    out.push_str(text.get(copied..).unwrap_or_default());
 }
 
 fn starts_entity(rest: &str) -> bool {
