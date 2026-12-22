@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::slice;
 
 use crate::model::ImageTarget;
 use crate::model::Inline;
@@ -65,7 +66,22 @@ pub(super) fn code_span(text: &str, in_table: bool) -> String {
     format!("{ticks}{pad}{content}{pad}{ticks}")
 }
 
+fn lone_text(inlines: &[Inline]) -> Option<Piece<'_>> {
+    let [Inline::Text { text, style }] = inlines else {
+        return None;
+    };
+    let kept = text.trim();
+    let one_line = !kept.bytes().any(|byte| matches!(byte, b'\r' | b'\n'));
+    (one_line && !kept.is_empty()).then(|| Piece::Text {
+        text: Cow::Borrowed(kept),
+        style: shown_style(*style),
+    })
+}
+
 pub(super) fn inline_text(inlines: &[Inline], context: Context, line_start: bool) -> String {
+    if let Some(piece) = lone_text(inlines) {
+        return render_pieces(slice::from_ref(&piece), context, line_start);
+    }
     let mut pieces = Vec::new();
     flatten(inlines, context, &mut pieces);
     trim_edges(&mut pieces);
@@ -119,15 +135,19 @@ fn flatten<'t>(inlines: &'t [Inline], context: Context, pieces: &mut Vec<Piece<'
     }
 }
 
-fn push_text<'t>(text: &'t str, style: TextStyle, pieces: &mut Vec<Piece<'t>>) {
-    let style = if style.code {
+fn shown_style(style: TextStyle) -> TextStyle {
+    if style.code {
         TextStyle {
             code: true,
             ..TextStyle::default()
         }
     } else {
         style
-    };
+    }
+}
+
+fn push_text<'t>(text: &'t str, style: TextStyle, pieces: &mut Vec<Piece<'t>>) {
+    let style = shown_style(style);
     let mut rest = text;
     while let Some(at) = rest.bytes().position(|byte| matches!(byte, b'\r' | b'\n')) {
         push_segment(rest.get(..at).unwrap_or_default(), style, pieces);

@@ -32,6 +32,7 @@ struct Placement {
 struct Content {
     text: String,
     label: bool,
+    placed: usize,
 }
 
 fn placements(table: &Table) -> (Vec<Placement>, Vec<Content>) {
@@ -44,6 +45,9 @@ fn placements(table: &Table) -> (Vec<Placement>, Vec<Content>) {
         for (column, slot) in below.iter_mut().enumerate() {
             let owner = slot.map(|(owner, _)| owner);
             if let Some(content) = owner.filter(|owner| previous != Some(*owner)) {
+                if let Some(Content { placed, .. }) = contents.get_mut(content) {
+                    *placed += 1;
+                }
                 placements.push(Placement {
                     row,
                     column,
@@ -74,6 +78,7 @@ fn placements(table: &Table) -> (Vec<Placement>, Vec<Content>) {
             contents.push(Content {
                 label: is_label(cell, &text),
                 text,
+                placed: 1,
             });
             placements.push(Placement {
                 row,
@@ -126,6 +131,7 @@ impl Grid {
             let Some(content) = contents.get_mut(placement.content) else {
                 continue;
             };
+            content.placed = content.placed.saturating_sub(1);
             if content.text.is_empty() || !(placement.origin || content.label) {
                 continue;
             }
@@ -140,7 +146,7 @@ impl Grid {
                 if !slot.is_empty() {
                     slot.push_str("<br>");
                     slot.push_str(&content.text);
-                } else if content.label {
+                } else if content.label && content.placed > 0 {
                     slot.push_str(&content.text);
                 } else {
                     *slot = mem::take(&mut content.text);
