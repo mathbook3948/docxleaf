@@ -7,8 +7,10 @@ use std::hash::RandomState;
 
 use quick_xml::Reader;
 use quick_xml::escape::resolve_predefined_entity;
+use quick_xml::events::BytesRef;
 use quick_xml::events::BytesStart;
 use quick_xml::events::Event;
+use quick_xml::events::attributes::Attribute;
 use quick_xml::name::NamespaceResolver;
 use quick_xml::name::QName;
 use quick_xml::name::ResolveResult;
@@ -21,6 +23,7 @@ use self::placement::NameFacts;
 use self::placement::Placement;
 
 mod placement;
+mod scan;
 
 const XMLNS: &str = "xmlns";
 const MARKUP_COMPATIBILITY: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
@@ -570,7 +573,7 @@ pub(crate) fn parse_prefix(
     parse(bytes, limits, budget, Mode::Prefix)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mode {
     Whole,
     Prefix,
@@ -586,6 +589,19 @@ struct Parsing {
     main: bool,
 }
 
+impl Parsing {
+    fn new(mode: Mode) -> Self {
+        Self {
+            tree: Tree::new(),
+            open: Vec::new(),
+            top: Chain::EMPTY,
+            root: None,
+            alternate_at_top: false,
+            main: mode == Mode::Main,
+        }
+    }
+}
+
 fn parse(
     bytes: &[u8],
     limits: &Limits,
@@ -593,15 +609,41 @@ fn parse(
     mode: Mode,
 ) -> Result<Tree, Error> {
     let text = decode(bytes)?;
-    let mut parsing = Parsing {
-        tree: Tree::new(),
-        open: Vec::new(),
-        top: Chain::EMPTY,
-        root: None,
-        alternate_at_top: false,
-        main: mode == Mode::Main,
+    let before = budget.remaining;
+    let (parsing, outcome) = match scanned(&text, limits, budget, mode) {
+        Some(parsing) => (parsing, Ok(())),
+        None => {
+            budget.remaining = before;
+            evented(&text, limits, budget, mode)
+        }
     };
-    let outcome = read_events(&text, &mut parsing, limits, budget);
+    grown(parsing, outcome, budget, mode)
+}
+
+fn scanned(text: &str, limits: &Limits, budget: &mut TreeBudget, mode: Mode) -> Option<Parsing> {
+    let mut parsing = Parsing::new(mode);
+    let mut builder = Builder::new(&mut parsing, limits, budget);
+    let read = scan::read(text, &mut builder).is_ok() && builder.finish().is_ok();
+    read.then_some(parsing)
+}
+
+fn evented(
+    text: &str,
+    limits: &Limits,
+    budget: &mut TreeBudget,
+    mode: Mode,
+) -> (Parsing, Result<(), Error>) {
+    let mut parsing = Parsing::new(mode);
+    let outcome = read_events(text, &mut Builder::new(&mut parsing, limits, budget));
+    (parsing, outcome)
+}
+
+fn grown(
+    mut parsing: Parsing,
+    outcome: Result<(), Error>,
+    budget: &mut TreeBudget,
+    mode: Mode,
+) -> Result<Tree, Error> {
     let mut tree = parsing.tree;
     match outcome {
         Ok(()) => {}
@@ -634,78 +676,161 @@ fn parse(
     Ok(tree)
 }
 
-fn read_events(
-    text: &str,
-    parsing: &mut Parsing,
-    limits: &Limits,
-    budget: &mut TreeBudget,
-) -> Result<(), Error> {
-    let Parsing {
-        tree,
-        open,
-        top,
-        root,
-        alternate_at_top,
-        main,
-    } = parsing;
+#[derive(Clone, Copy)]
+enum Attributes<'s> {
+    Read(&'s BytesStart<'s>),
+    Strict {
+        content: &'s str,
+        list: &'s [(&'s str, &'s str)],
+    },
+}
+
+#[derive(Clone, Copy)]
+struct Tag<'s> {
+    name: &'s str,
+    attributes_raw: &'s str,
+    attributes: Attributes<'s>,
+}
+
+impl<'s> Tag<'s> {
+    fn of(start: &'s BytesStart<'s>) -> Self {
+        Self {
+            name: start.name().0,
+            attributes_raw: start.attributes_raw(),
+            attributes: Attributes::Read(start),
+        }
+    }
+
+    fn local_name(&self) -> &'s str {
+        QName(self.name).local_name().into_inner()
+    }
+
+    fn with_start<R>(&self, use_it: impl FnOnce(&BytesStart<'_>) -> R) -> R {
+        match self.attributes {
+            Attributes::Read(start) => use_it(start),
+            Attributes::Strict { content, .. } => {
+                use_it(&BytesStart::from_content(content, self.name.len()))
+            }
+        }
+    }
+}
+
+struct Builder<'p> {
+    parsing: &'p mut Parsing,
+    names: Names,
+    limits: &'p Limits,
+    budget: &'p mut TreeBudget,
+}
+
+impl<'p> Builder<'p> {
+    fn new(parsing: &'p mut Parsing, limits: &'p Limits, budget: &'p mut TreeBudget) -> Self {
+        Self {
+            parsing,
+            names: Names::default(),
+            limits,
+            budget,
+        }
+    }
+
+    fn opened(&mut self, tag: &Tag<'_>) -> Result<(bool, Kind), Error> {
+        let Parsing {
+            tree, open, main, ..
+        } = &mut *self.parsing;
+        let declares = self.names.enter(tag)?;
+        check_depth(open, self.limits)?;
+        let resolved = self.names.element(tag, open, *main);
+        let kind = open_kind(&mut self.names, tree, open, tag, resolved, self.budget)?;
+        Ok((declares, kind))
+    }
+
+    fn start(&mut self, tag: &Tag<'_>) -> Result<(), Error> {
+        let (declares, kind) = self.opened(tag)?;
+        self.names.open_scope(declares);
+        let Parsing { tree, open, .. } = &mut *self.parsing;
+        open.push(placed(tree, open, kind));
+        Ok(())
+    }
+
+    fn empty(&mut self, tag: &Tag<'_>) -> Result<(), Error> {
+        let (declares, kind) = self.opened(tag)?;
+        self.names.end_empty(declares);
+        let Parsing {
+            tree,
+            open,
+            top,
+            root,
+            alternate_at_top,
+            ..
+        } = &mut *self.parsing;
+        *alternate_at_top |= open.is_empty() && matches!(kind, Kind::Alternate);
+        let closed = placed(tree, open, kind);
+        close(tree, open, top, closed, root)
+    }
+
+    fn end(&mut self) -> Result<(), Error> {
+        let Parsing {
+            tree,
+            open,
+            top,
+            root,
+            alternate_at_top,
+            ..
+        } = &mut *self.parsing;
+        self.names.close_scope();
+        let Some(closed) = open.pop() else {
+            return Err(bad_xml("an end tag closes no element"));
+        };
+        *alternate_at_top |= open.is_empty() && matches!(closed.kind, Kind::Alternate);
+        close(tree, open, top, closed, root)
+    }
+
+    fn text(&mut self, chunk: &str) -> Result<(), Error> {
+        let Parsing { tree, open, .. } = &mut *self.parsing;
+        push_text(tree, open, chunk, self.budget)
+    }
+
+    fn reference(&mut self, reference: &BytesRef<'_>) -> Result<(), Error> {
+        let character = match reference.resolve_char_ref().map_err(bad_xml)? {
+            Some(character) => character.to_string(),
+            None => resolve_predefined_entity(reference)
+                .ok_or_else(|| bad_xml("an entity reference names no predefined entity"))?
+                .to_string(),
+        };
+        self.text(&character)
+    }
+
+    fn finish(&self) -> Result<(), Error> {
+        if !self.parsing.open.is_empty() {
+            return Err(bad_xml("the part ends inside an element"));
+        }
+        Ok(())
+    }
+}
+
+fn read_events(text: &str, builder: &mut Builder<'_>) -> Result<(), Error> {
     let mut reader = Reader::from_str(text);
-    let mut names = Names::default();
     loop {
         let event = reader.read_event().map_err(bad_xml)?;
         match event {
-            Event::Start(start) => {
-                let declares = names.enter(&start)?;
-                check_depth(open, limits)?;
-                let resolved = names.element(&start, open, *main);
-                let kind = open_kind(&mut names, tree, open, &start, resolved, budget)?;
-                names.open_scope(declares);
-                open.push(placed(tree, open, kind));
-            }
-            Event::Empty(start) => {
-                let declares = names.enter(&start)?;
-                check_depth(open, limits)?;
-                let resolved = names.element(&start, open, *main);
-                let kind = open_kind(&mut names, tree, open, &start, resolved, budget)?;
-                names.end_empty(declares);
-                *alternate_at_top |= open.is_empty() && matches!(kind, Kind::Alternate);
-                let closed = placed(tree, open, kind);
-                close(tree, open, top, closed, root)?;
-            }
-            Event::End(_) => {
-                names.close_scope();
-                let Some(closed) = open.pop() else {
-                    return Err(bad_xml("an end tag closes no element"));
-                };
-                *alternate_at_top |= open.is_empty() && matches!(closed.kind, Kind::Alternate);
-                close(tree, open, top, closed, root)?;
-            }
-            Event::Text(chunk) => push_text(tree, open, &chunk.xml10_content(), budget)?,
-            Event::CData(chunk) => push_text(tree, open, &chunk.xml10_content(), budget)?,
-            Event::GeneralRef(reference) => {
-                let character = match reference.resolve_char_ref().map_err(bad_xml)? {
-                    Some(character) => character.to_string(),
-                    None => resolve_predefined_entity(&reference)
-                        .ok_or_else(|| bad_xml("an entity reference names no predefined entity"))?
-                        .to_string(),
-                };
-                push_text(tree, open, &character, budget)?;
-            }
+            Event::Start(start) => builder.start(&Tag::of(&start))?,
+            Event::Empty(start) => builder.empty(&Tag::of(&start))?,
+            Event::End(_) => builder.end()?,
+            Event::Text(chunk) => builder.text(&chunk.xml10_content())?,
+            Event::CData(chunk) => builder.text(&chunk.xml10_content())?,
+            Event::GeneralRef(reference) => builder.reference(&reference)?,
             Event::DocType(_) => return Err(bad_xml("a part declares a document type")),
             Event::Eof => break,
             Event::Comment(_) | Event::Decl(_) | Event::PI(_) => {}
         }
     }
-    if !open.is_empty() {
-        return Err(bad_xml("the part ends inside an element"));
-    }
-    Ok(())
+    builder.finish()
 }
 
 fn open_kind(
     names: &mut Names,
     tree: &mut Tree,
     open: &[Open],
-    start: &BytesStart<'_>,
+    tag: &Tag<'_>,
     Resolved {
         ns,
         markup_compatibility,
@@ -714,15 +839,14 @@ fn open_kind(
 ) -> Result<Kind, Error> {
     let in_alternate =
         matches!(open.last(), Some(parent) if matches!(parent.kind, Kind::Alternate));
-    let local = start.local_name();
-    let name = local.as_ref();
+    let name = tag.local_name();
     if markup_compatibility && name == "AlternateContent" {
-        read_attributes(names, start, |_, _, _| Ok(()))?;
+        read_attributes(names, tag, |_, _, _| Ok(()))?;
         return Ok(Kind::Alternate);
     }
     if markup_compatibility && in_alternate && name == "Choice" {
         let mut requires = None;
-        read_attributes(names, start, |ns, name, value| {
+        read_attributes(names, tag, |ns, name, value| {
             if ns == Ns::None && name == "Requires" && requires.is_none() {
                 requires = Some(value.to_string());
             }
@@ -733,11 +857,11 @@ fn open_kind(
         return Ok(Kind::Choice { understood });
     }
     if markup_compatibility && in_alternate && name == "Fallback" {
-        read_attributes(names, start, |_, _, _| Ok(()))?;
+        read_attributes(names, tag, |_, _, _| Ok(()))?;
         return Ok(Kind::Fallback);
     }
     let first = index_of(tree.attributes.len())?;
-    let count = read_attributes(names, start, |ns, name, value| {
+    let count = read_attributes(names, tag, |ns, name, value| {
         tree.add_attribute(ns, name, value, budget)
     })?;
     Ok(Kind::Element(tree.add_element(
@@ -786,11 +910,12 @@ struct Resolved {
 }
 
 impl Names {
-    fn enter(&mut self, start: &BytesStart<'_>) -> Result<bool, Error> {
-        let declares = start.attributes_raw().contains(XMLNS);
+    fn enter(&mut self, tag: &Tag<'_>) -> Result<bool, Error> {
+        let declares = tag.attributes_raw.contains(XMLNS);
         if declares {
             self.entries.clear();
-            self.resolver.push(start).map_err(bad_xml)?;
+            tag.with_start(|start| self.resolver.push(start))
+                .map_err(bad_xml)?;
         }
         Ok(declares)
     }
@@ -813,11 +938,14 @@ impl Names {
         }
     }
 
-    fn element(&mut self, start: &BytesStart<'_>, open: &[Open], main: bool) -> Resolved {
-        let name = start.name();
+    fn element(&mut self, tag: &Tag<'_>, open: &[Open], main: bool) -> Resolved {
+        let name = QName(tag.name);
         let key = name.prefix().map_or("", |prefix| prefix.into_inner());
         let resolved = self.cached(key, |resolver| resolver.resolve_element(name).0);
-        if main && resolved.ns == Ns::Other && is_ignorable_root(&self.resolver, open, start) {
+        if main
+            && resolved.ns == Ns::Other
+            && tag.with_start(|start| is_ignorable_root(&self.resolver, open, start))
+        {
             Resolved {
                 ns: Ns::Ignored,
                 ..resolved
@@ -886,21 +1014,21 @@ fn is_ignorable_root(resolver: &NamespaceResolver, open: &[Open], start: &BytesS
     })
 }
 
+fn is_declaration(key: QName<'_>) -> bool {
+    key.0
+        .strip_prefix(XMLNS)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(':'))
+}
+
 fn read_attributes(
     names: &mut Names,
-    start: &BytesStart<'_>,
+    tag: &Tag<'_>,
     mut each: impl FnMut(Ns, &str, &str) -> Result<(), Error>,
 ) -> Result<u32, Error> {
     let mut count: u32 = 0;
-    for attribute in start.attributes() {
-        let attribute = attribute.map_err(bad_xml)?;
-        if attribute
-            .key
-            .0
-            .strip_prefix(XMLNS)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with(':'))
-        {
-            continue;
+    let mut read = |attribute: Attribute<'_>| {
+        if is_declaration(attribute.key) {
+            return Ok(());
         }
         let (ns, local) = names.attribute(attribute.key);
         let value = attribute
@@ -908,6 +1036,22 @@ fn read_attributes(
             .map_err(bad_xml)?;
         each(ns, local, &without_control_characters(&value))?;
         count = count.saturating_add(1);
+        Ok(())
+    };
+    match tag.attributes {
+        Attributes::Read(start) => {
+            for attribute in start.attributes() {
+                read(attribute.map_err(bad_xml)?)?;
+            }
+        }
+        Attributes::Strict { list, .. } => {
+            for (key, value) in list {
+                read(Attribute {
+                    key: QName(key),
+                    value: Cow::Borrowed(value),
+                })?;
+            }
+        }
     }
     Ok(count)
 }
