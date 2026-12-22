@@ -1,4 +1,5 @@
 use super::*;
+use crate::fixture::cases;
 use crate::markdown::tests::body;
 use crate::markdown::tests::body_of;
 use crate::markdown::tests::cell;
@@ -49,53 +50,108 @@ fn a_merged_cell_renders_once_however_many_rows_it_covers() {
     );
 }
 
-#[test]
-fn table_body_rows_end_at_their_last_cell() {
-    let blocks = vec![Block::Table(table(vec![
-        row(vec![text_cell("a"), text_cell("b"), text_cell("c")]),
-        row(vec![text_cell("d")]),
-        row(Vec::new()),
-    ]))];
-    assert_eq!(
-        render_blocks(blocks),
-        "| a | b | c |\n| --- | --- | --- |\n| d |\n|  |\n"
-    );
-}
-
-#[test]
-fn a_column_span_shows_once_and_zero_counts_as_one() {
-    let blocks = vec![Block::Table(table(vec![
-        row(vec![cell(vec![body("wide")], 2), text_cell("x")]),
-        row(vec![
-            cell(vec![body("z")], 0),
-            text_cell("y"),
-            text_cell("w"),
-        ]),
-    ]))];
-    assert_eq!(
-        render_blocks(blocks),
-        "| wide |  | x |\n| --- | --- | --- |\n| z | y | w |\n"
-    );
-}
-
-#[test]
-fn table_without_rows_or_columns_renders_nothing() {
-    let blocks = vec![
-        body("a"),
-        Block::Table(Table::default()),
-        Block::Table(table(vec![row(Vec::new())])),
-        body("b"),
-    ];
-    assert_eq!(render_blocks(blocks), "a\n\nb\n");
-}
-
-#[test]
-fn huge_span_is_one_column() {
-    let blocks = vec![Block::Table(table(vec![row(vec![cell(
-        vec![body("a")],
-        u32::MAX,
-    )])]))];
-    assert_eq!(render_blocks(blocks), "| a |\n| --- |\n");
+cases! {
+    render_blocks;
+    table_body_rows_end_at_their_last_cell:
+        vec![Block::Table(table(vec![row(vec![text_cell("a"), text_cell("b"), text_cell("c")]), row(vec![text_cell("d")]), row(Vec::new())]))]
+        => "| a | b | c |\n| --- | --- | --- |\n| d |\n|  |\n";
+    a_column_span_shows_once_and_zero_counts_as_one:
+        vec![Block::Table(table(vec![
+            row(vec![cell(vec![body("wide")], 2), text_cell("x")]),
+            row(vec![
+                cell(vec![body("z")], 0),
+                text_cell("y"),
+                text_cell("w"),
+            ]),
+        ]))]
+        => "| wide |  | x |\n| --- | --- | --- |\n| z | y | w |\n";
+    table_without_rows_or_columns_renders_nothing:
+        vec![body("a"), Block::Table(Table::default()), Block::Table(table(vec![row(Vec::new())])), body("b")]
+        => "a\n\nb\n";
+    huge_span_is_one_column:
+        vec![Block::Table(table(vec![row(vec![cell(vec![body("a")], u32::MAX)])]))]
+        => "| a |\n| --- |\n";
+    table_cell_joins_paragraphs_and_breaks_and_renders_lists_as_html:
+        vec![Block::Table(table(vec![row(vec![cell(vec![
+            body("one"),
+            body(" "),
+            paragraph(
+                Role::ListItem {
+                    depth: 2,
+                    marker: Marker::Bullet,
+                },
+                vec![plain("item")],
+            ),
+            item(0, Marker::Number(2), "second"),
+            body_of(vec![plain("x"), Inline::LineBreak, plain("y")]),
+            Block::PageBreak,
+            heading(2, "head"),
+        ], 1)])]))]
+        => "| one<ul><li>item</li></ul><ol start=\"2\"><li>second</li></ol>x<br>y<br>head |\n| --- |\n";
+    table_cell_does_not_escape_line_start_patterns: vec![Block::Table(table(vec![row(vec![text_cell("- a")])]))] => "| - a |\n| --- |\n";
+    a_nested_table_renders_as_inline_html_in_its_cell:
+        vec![Block::Table(table(vec![row(vec![
+            cell(vec![body("top"), Block::Table(table(vec![
+            row(vec![text_cell("a"), text_cell("b")]),
+            row(vec![text_cell("c"), text_cell("d")]),
+        ]))], 1),
+            text_cell("side"),
+        ])]))]
+        => "| top<br><table><tr><th>a</th><th>b</th></tr><tr><td>c</td><td>d</td></tr></table> | side |\n| --- | --- |\n";
+    row_span_repeats_in_every_covered_row:
+        vec![Block::Table(table(vec![
+            row(vec![text_cell("h1"), text_cell("h2")]),
+            row(vec![spanning("North", 1, 3), text_cell("a")]),
+            row(vec![text_cell("b")]),
+            row(vec![text_cell("c")]),
+        ]))]
+        => "| h1 | h2 |\n| --- | --- |\n| North | a |\n| North | b |\n| North | c |\n";
+    a_row_and_column_span_repeats_once_per_row:
+        vec![Block::Table(table(vec![
+            row(vec![spanning("big", 2, 2), text_cell("r")]),
+            row(vec![text_cell("s")]),
+            row(vec![text_cell("a"), text_cell("b"), text_cell("c")]),
+        ]))]
+        => "| big |  | r |\n| --- | --- | --- |\n| big |  | s |\n| a | b | c |\n";
+    row_covered_from_above_is_filled_without_cells:
+        vec![Block::Table(table(vec![row(vec![spanning("x", 1, 2), spanning("y", 1, 2)]), row(Vec::new()), row(vec![text_cell("z")])]))]
+        => "| x | y |\n| --- | --- |\n| x | y |\n| z |\n";
+    covered_slot_in_the_middle_pushes_cells_right:
+        vec![Block::Table(table(vec![
+            row(vec![text_cell("a"), spanning("m", 1, 2), text_cell("c")]),
+            row(vec![text_cell("d"), text_cell("f")]),
+        ]))]
+        => "| a | m | c |\n| --- | --- | --- |\n| d | m | f |\n";
+    columns_no_cell_starts_in_are_dropped:
+        vec![Block::Table(table(vec![row(vec![spanning("w", 3, 1)]), row(vec![text_cell("a")])]))]
+        => "| w |\n| --- |\n| a |\n";
+    rows_span_beyond_the_table_is_harmless:
+        vec![Block::Table(table(vec![row(vec![spanning("a", 1, u32::MAX)])]))]
+        => "| a |\n| --- |\n";
+    a_nested_table_keeps_its_merges_as_colspan_and_rowspan:
+        vec![Block::Table(table(vec![row(vec![cell(
+            vec![Block::Table(table(vec![
+            row(vec![spanning("w", 2, 1)]),
+            row(vec![spanning("t", 1, 2), text_cell("u")]),
+            row(vec![text_cell("v")]),
+        ]))],
+            1,
+        )])]))]
+        => "| <table><tr><th colspan=\"2\">w</th></tr><tr><td rowspan=\"2\">t</td><td>u</td></tr><tr><td>v</td></tr></table> |\n| --- |\n";
+    a_top_level_table_stays_a_github_table:
+        vec![nested(vec![row(vec![text_cell("h")]), row(vec![text_cell("v")])])]
+        => "| h |\n| --- |\n| v |\n";
+    a_cell_with_a_list_is_not_repeated_as_a_label:
+        vec![nested(vec![
+            row(vec![Cell {
+            blocks: vec![bullet(0, "x")],
+            columns: 1,
+            rows: 2,
+        }, text_cell("a")]),
+            row(vec![text_cell("b")]),
+            row(vec![text_cell("c"), text_cell("d")]),
+        ])]
+        => "| <ul><li>x</li></ul> | a |\n| --- | --- |\n|  | b |\n| c | d |\n";
 }
 
 #[test]
@@ -107,140 +163,6 @@ fn columns_past_the_cap_fold_into_the_last() {
     let header = output.lines().next().unwrap_or_default();
     assert_eq!(header.matches(" | ").count(), MAX_COLUMNS - 1);
     assert!(header.ends_with(" | 63<br>64<br>65 |"));
-}
-
-#[test]
-fn table_cell_joins_paragraphs_and_breaks_and_renders_lists_as_html() {
-    let cell_blocks = vec![
-        body("one"),
-        body(" "),
-        paragraph(
-            Role::ListItem {
-                depth: 2,
-                marker: Marker::Bullet,
-            },
-            vec![plain("item")],
-        ),
-        item(0, Marker::Number(2), "second"),
-        body_of(vec![plain("x"), Inline::LineBreak, plain("y")]),
-        Block::PageBreak,
-        heading(2, "head"),
-    ];
-    let blocks = vec![Block::Table(table(vec![row(vec![cell(cell_blocks, 1)])]))];
-    assert_eq!(
-        render_blocks(blocks),
-        "| one<ul><li>item</li></ul><ol start=\"2\"><li>second</li></ol>x<br>y<br>head |\n| --- |\n"
-    );
-}
-
-#[test]
-fn table_cell_does_not_escape_line_start_patterns() {
-    let blocks = vec![Block::Table(table(vec![row(vec![text_cell("- a")])]))];
-    assert_eq!(render_blocks(blocks), "| - a |\n| --- |\n");
-}
-
-#[test]
-fn a_nested_table_renders_as_inline_html_in_its_cell() {
-    let inner = table(vec![
-        row(vec![text_cell("a"), text_cell("b")]),
-        row(vec![text_cell("c"), text_cell("d")]),
-    ]);
-    let blocks = vec![Block::Table(table(vec![row(vec![
-        cell(vec![body("top"), Block::Table(inner)], 1),
-        text_cell("side"),
-    ])]))];
-    assert_eq!(
-        render_blocks(blocks),
-        "| top<br><table><tr><th>a</th><th>b</th></tr><tr><td>c</td><td>d</td></tr></table> | side |\n| --- | --- |\n"
-    );
-}
-
-#[test]
-fn row_span_repeats_in_every_covered_row() {
-    let blocks = vec![Block::Table(table(vec![
-        row(vec![text_cell("h1"), text_cell("h2")]),
-        row(vec![spanning("North", 1, 3), text_cell("a")]),
-        row(vec![text_cell("b")]),
-        row(vec![text_cell("c")]),
-    ]))];
-    assert_eq!(
-        render_blocks(blocks),
-        "| h1 | h2 |\n| --- | --- |\n| North | a |\n| North | b |\n| North | c |\n"
-    );
-}
-
-#[test]
-fn a_row_and_column_span_repeats_once_per_row() {
-    let blocks = vec![Block::Table(table(vec![
-        row(vec![spanning("big", 2, 2), text_cell("r")]),
-        row(vec![text_cell("s")]),
-        row(vec![text_cell("a"), text_cell("b"), text_cell("c")]),
-    ]))];
-    assert_eq!(
-        render_blocks(blocks),
-        "| big |  | r |\n| --- | --- | --- |\n| big |  | s |\n| a | b | c |\n"
-    );
-}
-
-#[test]
-fn row_covered_from_above_is_filled_without_cells() {
-    let blocks = vec![Block::Table(table(vec![
-        row(vec![spanning("x", 1, 2), spanning("y", 1, 2)]),
-        row(Vec::new()),
-        row(vec![text_cell("z")]),
-    ]))];
-    assert_eq!(
-        render_blocks(blocks),
-        "| x | y |\n| --- | --- |\n| x | y |\n| z |\n"
-    );
-}
-
-#[test]
-fn covered_slot_in_the_middle_pushes_cells_right() {
-    let blocks = vec![Block::Table(table(vec![
-        row(vec![text_cell("a"), spanning("m", 1, 2), text_cell("c")]),
-        row(vec![text_cell("d"), text_cell("f")]),
-    ]))];
-    assert_eq!(
-        render_blocks(blocks),
-        "| a | m | c |\n| --- | --- | --- |\n| d | m | f |\n"
-    );
-}
-
-#[test]
-fn columns_no_cell_starts_in_are_dropped() {
-    let blocks = vec![Block::Table(table(vec![
-        row(vec![spanning("w", 3, 1)]),
-        row(vec![text_cell("a")]),
-    ]))];
-    assert_eq!(render_blocks(blocks), "| w |\n| --- |\n| a |\n");
-}
-
-#[test]
-fn rows_span_beyond_the_table_is_harmless() {
-    let blocks = vec![Block::Table(table(vec![row(vec![spanning(
-        "a",
-        1,
-        u32::MAX,
-    )])]))];
-    assert_eq!(render_blocks(blocks), "| a |\n| --- |\n");
-}
-
-#[test]
-fn a_nested_table_keeps_its_merges_as_colspan_and_rowspan() {
-    let inner = table(vec![
-        row(vec![spanning("w", 2, 1)]),
-        row(vec![spanning("t", 1, 2), text_cell("u")]),
-        row(vec![text_cell("v")]),
-    ]);
-    let blocks = vec![Block::Table(table(vec![row(vec![cell(
-        vec![Block::Table(inner)],
-        1,
-    )])]))];
-    assert_eq!(
-        render_blocks(blocks),
-        "| <table><tr><th colspan=\"2\">w</th></tr><tr><td rowspan=\"2\">t</td><td>u</td></tr><tr><td>v</td></tr></table> |\n| --- |\n"
-    );
 }
 
 #[test]
@@ -297,15 +219,36 @@ fn in_a_cell(blocks: Vec<Block>) -> String {
     render_blocks(vec![Block::Table(table(vec![row(vec![cell(blocks, 1)])]))])
 }
 
-#[test]
-fn nested_cells_join_paragraphs_with_br_and_escape_html_and_pipes() {
-    let cell_of_two = cell(vec![body("a|b"), body("<i> & c")], 1);
-    let text = in_a_cell(vec![nested(vec![row(vec![cell_of_two])])]);
-
-    assert_eq!(
-        text,
-        "| <table><tr><th>a\\|b<br>\\<i\\> & c</th></tr></table> |\n| --- |\n"
-    );
+cases! {
+    in_a_cell;
+    nested_cells_join_paragraphs_with_br_and_escape_html_and_pipes:
+        vec![nested(vec![row(vec![cell(vec![body("a|b"), body("<i> & c")], 1)])])]
+        => "| <table><tr><th>a\\|b<br>\\<i\\> & c</th></tr></table> |\n| --- |\n";
+    a_table_nested_two_levels_deep_recurses_the_same_way:
+        vec![nested(vec![row(vec![text_cell("m"), cell(vec![nested(vec![row(vec![text_cell("deep")])])], 1)])])]
+        => "| <table><tr><th>m</th><th><table><tr><th>deep</th></tr></table></th></tr></table> |\n| --- |\n";
+    a_nested_rowspan_past_the_last_row_is_cut_to_the_table:
+        vec![nested(vec![row(vec![spanning("t", 1, u32::MAX)])])]
+        => "| <table><tr><th>t</th></tr></table> |\n| --- |\n";
+    a_nested_table_with_no_text_renders_nothing:
+        vec![body("x"), nested(vec![row(vec![text_cell(""), text_cell("")])])]
+        => "| x |\n| --- |\n";
+    a_cell_list_is_inline_html_between_paragraphs_without_br:
+        vec![body("Intro"), bullet(0, "one"), bullet(0, "two"), body("Outro"), body("End")]
+        => "| Intro<ul><li>one</li><li>two</li></ul>Outro<br>End |\n| --- |\n";
+    a_cell_list_nests_numbered_levels_and_keeps_their_start:
+        vec![item(0, Marker::Number(3), "three"), item(1, Marker::Bullet, "sub"), item(0, Marker::Number(4), "four")]
+        => "| <ol start=\"3\"><li>three<ul><li>sub</li></ul></li><li>four</li></ol> |\n| --- |\n";
+    a_cell_list_item_keeps_a_computed_label_as_text:
+        vec![
+            item(0, Marker::Label("(a)".to_string()), "first"),
+            item(0, Marker::Label("iv.".to_string()), "second"),
+            item(0, Marker::Label("1.2.".to_string()), "a|b"),
+        ]
+        => "| <ul><li>(a) first</li><li>iv. second</li><li>1.2. a\\|b</li></ul> |\n| --- |\n";
+    a_nested_table_cell_renders_its_lists_as_html:
+        vec![nested(vec![row(vec![cell(vec![bullet(0, "x"), bullet(0, "y")], 1)])])]
+        => "| <table><tr><th><ul><li>x</li><li>y</li></ul></th></tr></table> |\n| --- |\n";
 }
 
 #[test]
@@ -327,44 +270,6 @@ fn nested_cells_keep_their_inline_markup() {
         in_a_cell(vec![nested(vec![row(vec![inner])])]),
         "| <table><tr><th>**x**<br>y</th></tr></table> |\n| --- |\n"
     );
-}
-
-#[test]
-fn a_table_nested_two_levels_deep_recurses_the_same_way() {
-    let innermost = nested(vec![row(vec![text_cell("deep")])]);
-    let middle = nested(vec![row(vec![text_cell("m"), cell(vec![innermost], 1)])]);
-
-    assert_eq!(
-        in_a_cell(vec![middle]),
-        "| <table><tr><th>m</th><th><table><tr><th>deep</th></tr></table></th></tr></table> |\n| --- |\n"
-    );
-}
-
-#[test]
-fn a_nested_rowspan_past_the_last_row_is_cut_to_the_table() {
-    let inner = nested(vec![row(vec![spanning("t", 1, u32::MAX)])]);
-
-    assert_eq!(
-        in_a_cell(vec![inner]),
-        "| <table><tr><th>t</th></tr></table> |\n| --- |\n"
-    );
-}
-
-#[test]
-fn a_nested_table_with_no_text_renders_nothing() {
-    let inner = nested(vec![row(vec![text_cell(""), text_cell("")])]);
-
-    assert_eq!(in_a_cell(vec![body("x"), inner]), "| x |\n| --- |\n");
-}
-
-#[test]
-fn a_top_level_table_stays_a_github_table() {
-    let text = render_blocks(vec![nested(vec![
-        row(vec![text_cell("h")]),
-        row(vec![text_cell("v")]),
-    ])]);
-
-    assert_eq!(text, "| h |\n| --- |\n| v |\n");
 }
 
 #[test]
@@ -397,50 +302,6 @@ fn bullet(depth: u8, text: &str) -> Block {
 }
 
 #[test]
-fn a_cell_list_is_inline_html_between_paragraphs_without_br() {
-    let text = in_a_cell(vec![
-        body("Intro"),
-        bullet(0, "one"),
-        bullet(0, "two"),
-        body("Outro"),
-        body("End"),
-    ]);
-
-    assert_eq!(
-        text,
-        "| Intro<ul><li>one</li><li>two</li></ul>Outro<br>End |\n| --- |\n"
-    );
-}
-
-#[test]
-fn a_cell_list_nests_numbered_levels_and_keeps_their_start() {
-    let text = in_a_cell(vec![
-        item(0, Marker::Number(3), "three"),
-        item(1, Marker::Bullet, "sub"),
-        item(0, Marker::Number(4), "four"),
-    ]);
-
-    assert_eq!(
-        text,
-        "| <ol start=\"3\"><li>three<ul><li>sub</li></ul></li><li>four</li></ol> |\n| --- |\n"
-    );
-}
-
-#[test]
-fn a_cell_list_item_keeps_a_computed_label_as_text() {
-    let text = in_a_cell(vec![
-        item(0, Marker::Label("(a)".to_string()), "first"),
-        item(0, Marker::Label("iv.".to_string()), "second"),
-        item(0, Marker::Label("1.2.".to_string()), "a|b"),
-    ]);
-
-    assert_eq!(
-        text,
-        "| <ul><li>(a) first</li><li>iv. second</li><li>1.2. a\\|b</li></ul> |\n| --- |\n"
-    );
-}
-
-#[test]
 fn a_cell_list_item_keeps_inline_markup_and_escapes_html() {
     let bold = TextStyle {
         bold: true,
@@ -461,36 +322,6 @@ fn a_cell_list_item_keeps_inline_markup_and_escapes_html() {
     assert_eq!(
         text,
         "| <ul><li>**b** \\<i\\> [l](http://x.test/)</li></ul> |\n| --- |\n"
-    );
-}
-
-#[test]
-fn a_nested_table_cell_renders_its_lists_as_html() {
-    let inner = cell(vec![bullet(0, "x"), bullet(0, "y")], 1);
-    let text = in_a_cell(vec![nested(vec![row(vec![inner])])]);
-
-    assert_eq!(
-        text,
-        "| <table><tr><th><ul><li>x</li><li>y</li></ul></th></tr></table> |\n| --- |\n"
-    );
-}
-
-#[test]
-fn a_cell_with_a_list_is_not_repeated_as_a_label() {
-    let tall = Cell {
-        blocks: vec![bullet(0, "x")],
-        columns: 1,
-        rows: 2,
-    };
-    let text = render_blocks(vec![nested(vec![
-        row(vec![tall, text_cell("a")]),
-        row(vec![text_cell("b")]),
-        row(vec![text_cell("c"), text_cell("d")]),
-    ])]);
-
-    assert_eq!(
-        text,
-        "| <ul><li>x</li></ul> | a |\n| --- | --- |\n|  | b |\n| c | d |\n"
     );
 }
 

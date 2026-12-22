@@ -5,6 +5,7 @@ use crate::body::tests::paragraph_style_rpr;
 use crate::body::tests::running_text;
 use crate::body::tests::styled;
 use crate::fields::page_field;
+use crate::fixture::cases;
 use crate::fixture::docx_with;
 use crate::fixture::markdown;
 use crate::fixture::markdown_with;
@@ -17,32 +18,43 @@ use crate::model::PageFormat;
 use crate::model::PageValue;
 use crate::work::Work;
 
-#[test]
-fn hyperlinks_resolve_through_relationships_anchors_and_fields() {
-    let rels = r#"<Relationship Id="rIdLink" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.com/a" TargetMode="External"/>"#;
-    let body = r#"<w:p><w:hyperlink r:id="rIdLink"><w:r><w:t>site</w:t></w:r></w:hyperlink><w:r><w:t xml:space="preserve"> </w:t></w:r><w:hyperlink w:anchor="intro"><w:r><w:t>back</w:t></w:r></w:hyperlink><w:r><w:t xml:space="preserve"> </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> HYPERLINK "https://example.org" \o "tip" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>field</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p><w:p><w:bookmarkStart w:id="0" w:name="intro"/><w:r><w:t>Intro</w:t></w:r><w:bookmarkEnd w:id="0"/></w:p>"#;
-
-    assert_eq!(
-        markdown_with(body, &[("rels", rels)]),
-        "[site](https://example.com/a) [back](#intro) [field](https://example.org)\n\n<a id=\"intro\"></a>Intro\n"
-    );
+cases! {
+    markdown_with;
+    hyperlinks_resolve_through_relationships_anchors_and_fields:
+        r#"<w:p><w:hyperlink r:id="rIdLink"><w:r><w:t>site</w:t></w:r></w:hyperlink><w:r><w:t xml:space="preserve"> </w:t></w:r><w:hyperlink w:anchor="intro"><w:r><w:t>back</w:t></w:r></w:hyperlink><w:r><w:t xml:space="preserve"> </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> HYPERLINK "https://example.org" \o "tip" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>field</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p><w:p><w:bookmarkStart w:id="0" w:name="intro"/><w:r><w:t>Intro</w:t></w:r><w:bookmarkEnd w:id="0"/></w:p>"#, &[("rels", r#"<Relationship Id="rIdLink" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.com/a" TargetMode="External"/>"#)]
+        => "[site](https://example.com/a) [back](#intro) [field](https://example.org)\n\n<a id=\"intro\"></a>Intro\n";
+    a_link_to_a_bookmark_lands_on_its_anchor:
+        r#"<w:p><w:hyperlink w:anchor="_Toc1"><w:r><w:t>Target</w:t></w:r></w:hyperlink><w:r><w:t xml:space="preserve"> and </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> HYPERLINK \l "Note" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>note</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:t xml:space="preserve"> and </w:t></w:r><w:hyperlink w:anchor="missing"><w:r><w:t>nowhere</w:t></w:r></w:hyperlink></w:p><w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:bookmarkStart w:id="1" w:name="_Toc1"/><w:r><w:t>Target</w:t></w:r><w:bookmarkEnd w:id="1"/></w:p><w:p><w:bookmarkStart w:id="2" w:name="_GoBack"/><w:bookmarkStart w:id="3" w:name="Note"/><w:r><w:t>Body</w:t></w:r></w:p>"#, &[("styles", STYLES)]
+        => "[Target](#_Toc1) and [note](#Note) and nowhere\n\n# <a id=\"_Toc1\"></a>Target\n\n<a id=\"Note\"></a>Body\n";
 }
 
-#[test]
-fn page_fields_become_live_values_in_simple_and_complex_fields() {
-    let footer = r#"<w:p><w:r><w:t xml:space="preserve">Page </w:t></w:r><w:fldSimple w:instr=" PAGE \* MERGEFORMAT "><w:r><w:t>9</w:t></w:r></w:fldSimple><w:r><w:t xml:space="preserve"> of </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> numpages </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>88</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#;
-    let body = p("a") + &final_section(&footer_reference("default", "footer1"));
-
-    let document = read_docx(&docx_with(&body, &[("footer1", footer)]));
-
-    assert_eq!(running_text(&document, 0), "Page <PAGE> of <NUMPAGES>");
+cases! {
+    running_text;
+    page_fields_become_live_values_in_simple_and_complex_fields:
+        &read_docx(&docx_with(&(p("a") + &final_section(&footer_reference("default", "footer1"))), &[("footer1", r#"<w:p><w:r><w:t xml:space="preserve">Page </w:t></w:r><w:fldSimple w:instr=" PAGE \* MERGEFORMAT "><w:r><w:t>9</w:t></w:r></w:fldSimple><w:r><w:t xml:space="preserve"> of </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> numpages </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>88</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#)])), 0
+        => "Page <PAGE> of <NUMPAGES>";
 }
 
-#[test]
-fn a_complex_page_field_drops_its_cached_result() {
-    let body = r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>PAGE</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>cached</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#;
-
-    assert_eq!(markdown(body), "1\n");
+cases! {
+    markdown;
+    a_complex_page_field_drops_its_cached_result:
+        r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>PAGE</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>cached</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#
+        => "1\n";
+    bookmarks_around_tables_and_cross_references_link_up:
+        r#"<w:p><w:r><w:t xml:space="preserve">See </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> REF _Ref200 \h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>Table 1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:t xml:space="preserve"> and </w:t></w:r><w:hyperlink w:anchor="본문"><w:r><w:t>본문</w:t></w:r></w:hyperlink><w:r><w:t xml:space="preserve"> and </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> REF _Ref300 </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>plain</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p><w:bookmarkStart w:id="1" w:name="_Ref200"/><w:tbl><w:tr><w:tc><w:p><w:r><w:t>cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:bookmarkEnd w:id="1"/><w:p><w:bookmarkStart w:id="2" w:name="본문"/><w:r><w:t>Body</w:t></w:r></w:p>"#
+        => "See [Table 1](#_Ref200) and [본문](#본문) and plain\n\n<a id=\"_Ref200\"></a>\n\n| cell |\n| --- |\n\n<a id=\"본문\"></a>Body\n";
+    a_table_of_contents_entry_drops_its_page_number:
+        r#"<w:p><w:hyperlink w:anchor="_Toc1"><w:r><w:t>Intro</w:t></w:r><w:r><w:tab/></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGEREF _Toc1 \h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>3</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:hyperlink></w:p><w:p><w:hyperlink w:anchor="_Toc1"><w:r><w:t xml:space="preserve">Step	two</w:t></w:r></w:hyperlink></w:p><w:p><w:bookmarkStart w:id="1" w:name="_Toc1"/><w:r><w:t>Intro</w:t></w:r></w:p>"#
+        => "[Intro](#_Toc1)\n\n[Step\ttwo](#_Toc1)\n\n<a id=\"_Toc1\"></a>Intro\n";
+    a_form_field_value_replaces_its_stored_result:
+        &form_field(r#"<w:ddList><w:result w:val="1"/><w:listEntry w:val="first"/><w:listEntry w:val="second"/></w:ddList>"#, "FORMDROPDOWN", r#"<w:r><w:t>stale</w:t></w:r>"#)
+        => "a second b\n";
+    a_text_form_field_keeps_its_result:
+        &form_field(r#"<w:textInput><w:default w:val="typed"/></w:textInput>"#, "FORMTEXT", r#"<w:r><w:t>typed</w:t></w:r>"#)
+        => "a typed b\n";
+    form_data_under_another_field_shows_that_fields_result:
+        &form_field(r#"<w:checkBox><w:default w:val="1"/></w:checkBox>"#, "QUOTE", r#"<w:r><w:t>shown</w:t></w:r>"#)
+        => "a shown b\n";
 }
 
 #[test]
@@ -118,36 +130,6 @@ fn format_switches_are_parsed_and_other_switches_are_ignored() {
             Some((PageValue::Page, PageFormat::Section)),
             None,
         ]
-    );
-}
-
-#[test]
-fn a_link_to_a_bookmark_lands_on_its_anchor() {
-    let body = r#"<w:p><w:hyperlink w:anchor="_Toc1"><w:r><w:t>Target</w:t></w:r></w:hyperlink><w:r><w:t xml:space="preserve"> and </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> HYPERLINK \l "Note" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>note</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:t xml:space="preserve"> and </w:t></w:r><w:hyperlink w:anchor="missing"><w:r><w:t>nowhere</w:t></w:r></w:hyperlink></w:p><w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:bookmarkStart w:id="1" w:name="_Toc1"/><w:r><w:t>Target</w:t></w:r><w:bookmarkEnd w:id="1"/></w:p><w:p><w:bookmarkStart w:id="2" w:name="_GoBack"/><w:bookmarkStart w:id="3" w:name="Note"/><w:r><w:t>Body</w:t></w:r></w:p>"#;
-
-    assert_eq!(
-        markdown_with(body, &[("styles", STYLES)]),
-        "[Target](#_Toc1) and [note](#Note) and nowhere\n\n# <a id=\"_Toc1\"></a>Target\n\n<a id=\"Note\"></a>Body\n"
-    );
-}
-
-#[test]
-fn bookmarks_around_tables_and_cross_references_link_up() {
-    let body = r#"<w:p><w:r><w:t xml:space="preserve">See </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> REF _Ref200 \h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>Table 1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:t xml:space="preserve"> and </w:t></w:r><w:hyperlink w:anchor="본문"><w:r><w:t>본문</w:t></w:r></w:hyperlink><w:r><w:t xml:space="preserve"> and </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> REF _Ref300 </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>plain</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p><w:bookmarkStart w:id="1" w:name="_Ref200"/><w:tbl><w:tr><w:tc><w:p><w:r><w:t>cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:bookmarkEnd w:id="1"/><w:p><w:bookmarkStart w:id="2" w:name="본문"/><w:r><w:t>Body</w:t></w:r></w:p>"#;
-
-    assert_eq!(
-        markdown(body),
-        "See [Table 1](#_Ref200) and [본문](#본문) and plain\n\n<a id=\"_Ref200\"></a>\n\n| cell |\n| --- |\n\n<a id=\"본문\"></a>Body\n"
-    );
-}
-
-#[test]
-fn a_table_of_contents_entry_drops_its_page_number() {
-    let body = r#"<w:p><w:hyperlink w:anchor="_Toc1"><w:r><w:t>Intro</w:t></w:r><w:r><w:tab/></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGEREF _Toc1 \h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>3</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:hyperlink></w:p><w:p><w:hyperlink w:anchor="_Toc1"><w:r><w:t xml:space="preserve">Step	two</w:t></w:r></w:hyperlink></w:p><w:p><w:bookmarkStart w:id="1" w:name="_Toc1"/><w:r><w:t>Intro</w:t></w:r></w:p>"#;
-
-    assert_eq!(
-        markdown(body),
-        "[Intro](#_Toc1)\n\n[Step\ttwo](#_Toc1)\n\n<a id=\"_Toc1\"></a>Intro\n"
     );
 }
 
@@ -254,23 +236,18 @@ fn a_table_of_contents_entry_links_its_title_and_drops_its_page_number() {
     );
 }
 
-#[test]
-fn a_table_of_contents_entry_keeps_tail_anchors_and_moves_page_breaks_before_it() {
-    let styles = paragraph_style_rpr("TOC1", "toc 1", "", "");
-    let begin = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \o </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>"#;
-    let body = [
-        r#"<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr>"#,
-        begin,
-        r#"<w:r><w:t>Marked</w:t></w:r><w:r><w:tab/></w:r><w:bookmarkStart w:id="1" w:name="mark"/><w:r><w:t>3</w:t></w:r></w:p>"#,
-        r#"<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr><w:r><w:t>Turned</w:t></w:r><w:r><w:tab/><w:lastRenderedPageBreak/><w:t>6</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#,
-        r#"<w:p><w:hyperlink w:anchor="mark"><w:r><w:t>back</w:t></w:r></w:hyperlink></w:p>"#,
-    ]
-    .concat();
-
-    assert_eq!(
-        styled(&styles, &body),
-        "<!-- page 1 -->\n\n- Marked<a id=\"mark\"></a>\n\n<!-- page 2 -->\n\n- Turned\n\n[back](#mark)\n"
-    );
+cases! {
+    styled;
+    a_table_of_contents_entry_keeps_tail_anchors_and_moves_page_breaks_before_it:
+        &paragraph_style_rpr("TOC1", "toc 1", "", ""), &([
+            r#"<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr>"#,
+            r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \o </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>"#,
+            r#"<w:r><w:t>Marked</w:t></w:r><w:r><w:tab/></w:r><w:bookmarkStart w:id="1" w:name="mark"/><w:r><w:t>3</w:t></w:r></w:p>"#,
+            r#"<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr><w:r><w:t>Turned</w:t></w:r><w:r><w:tab/><w:lastRenderedPageBreak/><w:t>6</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#,
+            r#"<w:p><w:hyperlink w:anchor="mark"><w:r><w:t>back</w:t></w:r></w:hyperlink></w:p>"#,
+        ]
+        .concat())
+        => "<!-- page 1 -->\n\n- Marked<a id=\"mark\"></a>\n\n<!-- page 2 -->\n\n- Turned\n\n[back](#mark)\n";
 }
 
 #[test]
@@ -379,34 +356,4 @@ fn a_legacy_drop_down_shows_its_chosen_entry() {
             "{data}"
         );
     }
-}
-
-#[test]
-fn a_form_field_value_replaces_its_stored_result() {
-    let data = r#"<w:ddList><w:result w:val="1"/><w:listEntry w:val="first"/><w:listEntry w:val="second"/></w:ddList>"#;
-    let result = r#"<w:r><w:t>stale</w:t></w:r>"#;
-
-    assert_eq!(
-        markdown(&form_field(data, "FORMDROPDOWN", result)),
-        "a second b\n"
-    );
-}
-
-#[test]
-fn a_text_form_field_keeps_its_result() {
-    let data = r#"<w:textInput><w:default w:val="typed"/></w:textInput>"#;
-    let result = r#"<w:r><w:t>typed</w:t></w:r>"#;
-
-    assert_eq!(
-        markdown(&form_field(data, "FORMTEXT", result)),
-        "a typed b\n"
-    );
-}
-
-#[test]
-fn form_data_under_another_field_shows_that_fields_result() {
-    let data = r#"<w:checkBox><w:default w:val="1"/></w:checkBox>"#;
-    let result = r#"<w:r><w:t>shown</w:t></w:r>"#;
-
-    assert_eq!(markdown(&form_field(data, "QUOTE", result)), "a shown b\n");
 }

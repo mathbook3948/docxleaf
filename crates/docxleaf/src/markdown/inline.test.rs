@@ -1,3 +1,4 @@
+use crate::fixture::cases;
 use crate::markdown::tests::body_of;
 use crate::markdown::tests::cell;
 use crate::markdown::tests::item;
@@ -15,12 +16,56 @@ use crate::model::ImageTarget;
 use crate::model::Inline;
 use crate::model::Marker;
 
-#[test]
-fn text_special_characters_are_escaped() {
-    assert_eq!(
-        render_inlines(vec![plain("a\\b`c*d_e[f]g<h>i~j")]),
-        "a\\\\b\\`c\\*d\\_e\\[f\\]g\\<h\\>i\\~j\n"
-    );
+cases! {
+    render_inlines;
+    text_special_characters_are_escaped: vec![plain("a\\b`c*d_e[f]g<h>i~j")] => "a\\\\b\\`c\\*d\\_e\\[f\\]g\\<h\\>i\\~j\n";
+    bang_before_bracket_is_escaped: vec![plain("hi! ![x]")] => "hi! \\!\\[x\\]\n", vec![plain("wow!")] => "wow!\n";
+    bang_before_link_is_escaped: vec![plain("a!"), link("u", vec![plain("t")])] => "a\\![t](u)\n";
+    ampersand_is_escaped_only_when_entity_like:
+        vec![plain("&amp; &#35; &#x41; & &x R&D a&b; &1;")]
+        => "\\&amp; \\&#35; \\&#x41; & &x R&D a\\&b; &1;\n";
+    line_start_inside_emphasis_is_not_escaped: vec![styled("- x", style(true, false, false))] => "**- x**\n";
+    tabs_and_nbsp_are_kept_inside_lines: vec![plain("a\tb\u{a0}c")] => "a\tb\u{a0}c\n";
+    link_renders_text_and_destination: vec![link("https://a.b/c", vec![plain("site")])] => "[site](https://a.b/c)\n";
+    link_destination_is_wrapped_for_spaces_parentheses_and_angles:
+        vec![link("a b", vec![plain("t")])]
+        => "[t](<a b>)\n",
+        vec![link("a(b)", vec![plain("t")])]
+        => "[t](<a(b)>)\n",
+        vec![link("a<b>c", vec![plain("t")])]
+        => "[t](<a%3Cb%3Ec>)\n";
+    link_with_empty_text_uses_target:
+        vec![link("http://x_y", vec![plain(" ")])]
+        => "[http://x\\_y](http://x_y)\n",
+        vec![link("", Vec::new())]
+        => "";
+    links_do_not_nest:
+        vec![link("outer", vec![plain("a "), link("inner", vec![styled("b", style(true, false, false))]), plain(" c")])]
+        => "[a **b** c](outer)\n";
+    link_text_keeps_line_break_and_emphasis:
+        vec![link("u", vec![styled("a", style(false, true, false)), Inline::LineBreak, plain("b")])]
+        => "[*a*\\\nb](u)\n";
+    an_image_renders_as_markdown_image_syntax:
+        vec![image("A cat", Some("word/media/image1.png"))]
+        => "![A cat](word/media/image1.png)\n";
+    an_image_sits_between_text:
+        vec![plain("see "), image("fig", Some("a.png")), plain(" here")]
+        => "see ![fig](a.png) here\n";
+    an_image_target_is_escaped_like_a_link_destination: vec![image("x", Some("my media/a (1).png"))] => "![x](<my media/a (1).png>)\n";
+    an_image_without_a_target_has_an_empty_destination: vec![image("Chart", None)] => "![Chart]()\n";
+    image_alt_text_is_escaped_like_link_text:
+        vec![image("a [b] *c* \\ d\ne", Some("i.png"))]
+        => "![a \\[b\\] \\*c\\* \\\\ d e](i.png)\n";
+    an_image_inside_a_link_renders_in_the_link_text:
+        vec![link("https://example.com/", vec![image("logo", Some("l.png"))])]
+        => "[![logo](l.png)](https://example.com/)\n";
+    only_a_period_right_after_leading_digits_is_escaped:
+        vec![plain("12. a")]
+        => "12\\. a\n",
+        vec![plain("12.5 a. b")]
+        => "12.5 a. b\n",
+        vec![plain("3) x")]
+        => "3\\) x\n";
 }
 
 #[test]
@@ -28,28 +73,6 @@ fn pipe_is_escaped_only_inside_tables() {
     assert_eq!(render_inlines(vec![plain("a|b")]), "a|b\n");
     let blocks = vec![Block::Table(table(vec![row(vec![text_cell("a|b")])]))];
     assert_eq!(render_blocks(blocks), "| a\\|b |\n| --- |\n");
-}
-
-#[test]
-fn bang_before_bracket_is_escaped() {
-    assert_eq!(render_inlines(vec![plain("hi! ![x]")]), "hi! \\!\\[x\\]\n");
-    assert_eq!(render_inlines(vec![plain("wow!")]), "wow!\n");
-}
-
-#[test]
-fn bang_before_link_is_escaped() {
-    assert_eq!(
-        render_inlines(vec![plain("a!"), link("u", vec![plain("t")])]),
-        "a\\![t](u)\n"
-    );
-}
-
-#[test]
-fn ampersand_is_escaped_only_when_entity_like() {
-    assert_eq!(
-        render_inlines(vec![plain("&amp; &#35; &#x41; & &x R&D a&b; &1;")]),
-        "\\&amp; \\&#35; \\&#x41; & &x R&D a\\&b; &1;\n"
-    );
 }
 
 #[test]
@@ -82,120 +105,11 @@ fn line_start_is_escaped_after_a_line_break_and_a_list_marker() {
     assert_eq!(render_blocks(blocks), "- \\- x\n1. 1\\. y\n");
 }
 
-#[test]
-fn line_start_inside_emphasis_is_not_escaped() {
-    assert_eq!(
-        render_inlines(vec![styled("- x", style(true, false, false))]),
-        "**- x**\n"
-    );
-}
-
-#[test]
-fn tabs_and_nbsp_are_kept_inside_lines() {
-    assert_eq!(render_inlines(vec![plain("a\tb\u{a0}c")]), "a\tb\u{a0}c\n");
-}
-
-#[test]
-fn link_renders_text_and_destination() {
-    assert_eq!(
-        render_inlines(vec![link("https://a.b/c", vec![plain("site")])]),
-        "[site](https://a.b/c)\n"
-    );
-}
-
-#[test]
-fn link_destination_is_wrapped_for_spaces_parentheses_and_angles() {
-    assert_eq!(
-        render_inlines(vec![link("a b", vec![plain("t")])]),
-        "[t](<a b>)\n"
-    );
-    assert_eq!(
-        render_inlines(vec![link("a(b)", vec![plain("t")])]),
-        "[t](<a(b)>)\n"
-    );
-    assert_eq!(
-        render_inlines(vec![link("a<b>c", vec![plain("t")])]),
-        "[t](<a%3Cb%3Ec>)\n"
-    );
-}
-
-#[test]
-fn link_with_empty_text_uses_target() {
-    assert_eq!(
-        render_inlines(vec![link("http://x_y", vec![plain(" ")])]),
-        "[http://x\\_y](http://x_y)\n"
-    );
-    assert_eq!(render_inlines(vec![link("", Vec::new())]), "");
-}
-
-#[test]
-fn links_do_not_nest() {
-    let inner = link("inner", vec![styled("b", style(true, false, false))]);
-    assert_eq!(
-        render_inlines(vec![link("outer", vec![plain("a "), inner, plain(" c")])]),
-        "[a **b** c](outer)\n"
-    );
-}
-
-#[test]
-fn link_text_keeps_line_break_and_emphasis() {
-    let inlines = vec![link(
-        "u",
-        vec![
-            styled("a", style(false, true, false)),
-            Inline::LineBreak,
-            plain("b"),
-        ],
-    )];
-    assert_eq!(render_inlines(inlines), "[*a*\\\nb](u)\n");
-}
-
 fn image(alt: &str, target: Option<&str>) -> Inline {
     Inline::Image {
         alt: alt.to_string(),
         target: target.map(|target| ImageTarget::Part(target.to_string())),
     }
-}
-
-#[test]
-fn an_image_renders_as_markdown_image_syntax() {
-    assert_eq!(
-        render_inlines(vec![image("A cat", Some("word/media/image1.png"))]),
-        "![A cat](word/media/image1.png)\n"
-    );
-}
-
-#[test]
-fn an_image_sits_between_text() {
-    assert_eq!(
-        render_inlines(vec![
-            plain("see "),
-            image("fig", Some("a.png")),
-            plain(" here"),
-        ]),
-        "see ![fig](a.png) here\n"
-    );
-}
-
-#[test]
-fn an_image_target_is_escaped_like_a_link_destination() {
-    assert_eq!(
-        render_inlines(vec![image("x", Some("my media/a (1).png"))]),
-        "![x](<my media/a (1).png>)\n"
-    );
-}
-
-#[test]
-fn an_image_without_a_target_has_an_empty_destination() {
-    assert_eq!(render_inlines(vec![image("Chart", None)]), "![Chart]()\n");
-}
-
-#[test]
-fn image_alt_text_is_escaped_like_link_text() {
-    assert_eq!(
-        render_inlines(vec![image("a [b] *c* \\ d\ne", Some("i.png"))]),
-        "![a \\[b\\] \\*c\\* \\\\ d e](i.png)\n"
-    );
 }
 
 #[test]
@@ -212,24 +126,6 @@ fn an_image_in_a_table_cell_escapes_pipes() {
         render_blocks(vec![Block::Table(table)]),
         "| h |\n| --- |\n| ![a\\|b](m\\|n.png) |\n"
     );
-}
-
-#[test]
-fn an_image_inside_a_link_renders_in_the_link_text() {
-    assert_eq!(
-        render_inlines(vec![link(
-            "https://example.com/",
-            vec![image("logo", Some("l.png"))]
-        )]),
-        "[![logo](l.png)](https://example.com/)\n"
-    );
-}
-
-#[test]
-fn only_a_period_right_after_leading_digits_is_escaped() {
-    assert_eq!(render_inlines(vec![plain("12. a")]), "12\\. a\n");
-    assert_eq!(render_inlines(vec![plain("12.5 a. b")]), "12.5 a. b\n");
-    assert_eq!(render_inlines(vec![plain("3) x")]), "3\\) x\n");
 }
 
 #[test]

@@ -3,6 +3,7 @@ use crate::fixture::R;
 use crate::fixture::W;
 use crate::fixture::W14;
 use crate::fixture::W15;
+use crate::fixture::cases;
 use crate::fixture::read;
 use crate::fixture::zip;
 use crate::work::Work;
@@ -62,22 +63,66 @@ fn run_control(properties: &str, surface: &str) -> String {
     )
 }
 
-#[test]
-fn a_bound_text_control_shows_its_stored_value() {
-    let body = run_control(
-        &(binding(STORE, "/d:data[1]/d:name[1]") + "<w:text/>"),
-        "Stale",
-    );
-    assert_eq!(docx(&body, ITEM), "Before **Fresh value** after\n");
-}
-
-#[test]
-fn a_control_bound_to_core_properties_shows_them() {
-    let body = run_control(
-        &(binding(CORE, "/cp:coreProperties[1]/dc:title[1]") + "<w:text/>"),
-        "Stale",
-    );
-    assert_eq!(docx(&body, ITEM), "Before **Core Title** after\n");
+cases! {
+    docx;
+    a_bound_text_control_shows_its_stored_value:
+        &run_control(&(binding(STORE, "/d:data[1]/d:name[1]") + "<w:text/>"), "Stale"), ITEM
+        => "Before **Fresh value** after\n";
+    a_control_bound_to_core_properties_shows_them:
+        &run_control(&(binding(CORE, "/cp:coreProperties[1]/dc:title[1]") + "<w:text/>"), "Stale"), ITEM
+        => "Before **Core Title** after\n";
+    a_bound_list_shows_the_display_text_of_its_value:
+        &run_control(&(binding(STORE, "/d:data[1]/d:code[1]") + r#"<w:dropDownList><w:listItem w:displayText="Alpha" w:value="a"/><w:listItem w:displayText="Beta" w:value="b"/></w:dropDownList>"#), "Alpha"), ITEM
+        => "Before **Beta** after\n";
+    a_block_control_shows_its_value_once:
+        &format!(
+            r#"<w:sdt><w:sdtPr>{}<w:text/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>Stale one</w:t></w:r></w:p><w:p><w:r><w:t>Stale two</w:t></w:r></w:p></w:sdtContent></w:sdt>"#,
+            binding(STORE, "/d:data[1]/d:name[1]")
+        ), ITEM
+        => "Fresh value\n";
+    an_empty_bound_control_still_shows_its_value:
+        &format!(
+            r#"<w:p><w:sdt><w:sdtPr>{}<w:text/></w:sdtPr><w:sdtContent></w:sdtContent></w:sdt></w:p>"#,
+            binding(STORE, "/d:data[1]/d:name[1]")
+        ), ITEM
+        => "Fresh value\n";
+    a_repeating_section_keeps_its_stored_items:
+        &format!(
+            r#"<w:sdt><w:sdtPr><w15:repeatingSection/></w:sdtPr><w:sdtContent>{}</w:sdtContent></w:sdt>"#,
+            run_control(
+                &(binding(STORE, "/d:data[1]/d:name[1]") + "<w:text/>"),
+                "Stale"
+            )
+        ), ITEM
+        => "Before **Stale**more after\n";
+    a_repeating_section_shows_its_first_item_once_per_bound_node:
+        &section(
+            "/d:data[1]/d:items[1]/d:item",
+            &(item(&named("/d:data[1]/d:items[1]/d:item[1]/d:name[1]", "Stale"))
+                + &item(&named(
+                    "/d:data[1]/d:items[1]/d:item[2]/d:name[1]",
+                    "Second",
+                ))),
+        ), ITEMS
+        => "Item: A\n\nItem: B\n\nItem: C\n";
+    a_bound_control_around_rows_keeps_the_stored_rows:
+        &format!(
+            r#"<w:tbl><w:sdt><w:sdtPr>{}<w:text/></w:sdtPr><w:sdtContent><w:tr><w:tc><w:p><w:r><w:t>Stored</w:t></w:r></w:p></w:tc></w:tr></w:sdtContent></w:sdt></w:tbl>"#,
+            binding(STORE, "/d:data[1]/d:name[1]")
+        ), ITEM
+        => "| Stored |\n| --- |\n";
+    nested_repeating_sections_follow_their_own_item:
+        &section(
+            "/d:data[1]/d:items[1]/d:item",
+            &item(&(named("/d:data[1]/d:items[1]/d:item[1]/d:name[1]", "Stale") + &section(
+            "/d:data[1]/d:items[1]/d:item[1]/d:subs[1]/d:sub",
+            &item(&named(
+                "/d:data[1]/d:items[1]/d:item[1]/d:subs[1]/d:sub[1]",
+                "Stale",
+            )),
+        ))),
+        ), ITEMS
+        => "Item: A\n\nItem: a1\n\nItem: a2\n\nItem: B\n\nItem: b1\n\nItem: C\n\nItem: Stale\n";
 }
 
 #[test]
@@ -92,13 +137,6 @@ fn a_multiline_control_breaks_its_lines() {
         "Stale",
     );
     assert_eq!(docx(&body, ITEM), "Before **onetwo** after\n");
-}
-
-#[test]
-fn a_bound_list_shows_the_display_text_of_its_value() {
-    let list = r#"<w:dropDownList><w:listItem w:displayText="Alpha" w:value="a"/><w:listItem w:displayText="Beta" w:value="b"/></w:dropDownList>"#;
-    let body = run_control(&(binding(STORE, "/d:data[1]/d:code[1]") + list), "Alpha");
-    assert_eq!(docx(&body, ITEM), "Before **Beta** after\n");
 }
 
 #[test]
@@ -198,36 +236,6 @@ fn a_bound_check_box_shows_its_state_glyph() {
     );
 }
 
-#[test]
-fn a_block_control_shows_its_value_once() {
-    let body = format!(
-        r#"<w:sdt><w:sdtPr>{}<w:text/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>Stale one</w:t></w:r></w:p><w:p><w:r><w:t>Stale two</w:t></w:r></w:p></w:sdtContent></w:sdt>"#,
-        binding(STORE, "/d:data[1]/d:name[1]")
-    );
-    assert_eq!(docx(&body, ITEM), "Fresh value\n");
-}
-
-#[test]
-fn an_empty_bound_control_still_shows_its_value() {
-    let body = format!(
-        r#"<w:p><w:sdt><w:sdtPr>{}<w:text/></w:sdtPr><w:sdtContent></w:sdtContent></w:sdt></w:p>"#,
-        binding(STORE, "/d:data[1]/d:name[1]")
-    );
-    assert_eq!(docx(&body, ITEM), "Fresh value\n");
-}
-
-#[test]
-fn a_repeating_section_keeps_its_stored_items() {
-    let body = format!(
-        r#"<w:sdt><w:sdtPr><w15:repeatingSection/></w:sdtPr><w:sdtContent>{}</w:sdtContent></w:sdt>"#,
-        run_control(
-            &(binding(STORE, "/d:data[1]/d:name[1]") + "<w:text/>"),
-            "Stale"
-        )
-    );
-    assert_eq!(docx(&body, ITEM), "Before **Stale**more after\n");
-}
-
 const ITEMS: &str = r#"<d:data xmlns:d="urn:data"><d:items><d:item><d:name>A</d:name><d:subs><d:sub>a1</d:sub><d:sub>a2</d:sub></d:subs></d:item><d:item><d:name>B</d:name><d:subs><d:sub>b1</d:sub></d:subs></d:item><d:item><d:name>C</d:name></d:item></d:items><d:none/></d:data>"#;
 
 fn section_binding(xpath: &str) -> String {
@@ -254,19 +262,6 @@ fn named(xpath: &str, surface: &str) -> String {
         r#"<w:p><w:r><w:t xml:space="preserve">Item: </w:t></w:r><w:sdt><w:sdtPr>{}<w:text/></w:sdtPr><w:sdtContent><w:r><w:t>{surface}</w:t></w:r></w:sdtContent></w:sdt></w:p>"#,
         binding(STORE, xpath)
     )
-}
-
-#[test]
-fn a_repeating_section_shows_its_first_item_once_per_bound_node() {
-    let body = section(
-        "/d:data[1]/d:items[1]/d:item",
-        &(item(&named("/d:data[1]/d:items[1]/d:item[1]/d:name[1]", "Stale"))
-            + &item(&named(
-                "/d:data[1]/d:items[1]/d:item[2]/d:name[1]",
-                "Second",
-            ))),
-    );
-    assert_eq!(docx(&body, ITEMS), "Item: A\n\nItem: B\n\nItem: C\n");
 }
 
 #[test]
@@ -302,34 +297,6 @@ fn repeating_rows_follow_the_bound_nodes() {
     assert_eq!(
         docx(&body, ITEMS),
         "| Name |\n| --- |\n| A |\n| B |\n| C |\n"
-    );
-}
-
-#[test]
-fn a_bound_control_around_rows_keeps_the_stored_rows() {
-    let body = format!(
-        r#"<w:tbl><w:sdt><w:sdtPr>{}<w:text/></w:sdtPr><w:sdtContent><w:tr><w:tc><w:p><w:r><w:t>Stored</w:t></w:r></w:p></w:tc></w:tr></w:sdtContent></w:sdt></w:tbl>"#,
-        binding(STORE, "/d:data[1]/d:name[1]")
-    );
-    assert_eq!(docx(&body, ITEM), "| Stored |\n| --- |\n");
-}
-
-#[test]
-fn nested_repeating_sections_follow_their_own_item() {
-    let inner = section(
-        "/d:data[1]/d:items[1]/d:item[1]/d:subs[1]/d:sub",
-        &item(&named(
-            "/d:data[1]/d:items[1]/d:item[1]/d:subs[1]/d:sub[1]",
-            "Stale",
-        )),
-    );
-    let body = section(
-        "/d:data[1]/d:items[1]/d:item",
-        &item(&(named("/d:data[1]/d:items[1]/d:item[1]/d:name[1]", "Stale") + &inner)),
-    );
-    assert_eq!(
-        docx(&body, ITEMS),
-        "Item: A\n\nItem: a1\n\nItem: a2\n\nItem: B\n\nItem: b1\n\nItem: C\n\nItem: Stale\n"
     );
 }
 

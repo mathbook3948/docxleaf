@@ -1,4 +1,5 @@
 use super::*;
+use crate::fixture::cases;
 
 fn sheet(css: &str) -> Sheet {
     let mut sheet = Sheet::default();
@@ -43,11 +44,11 @@ fn comments_at_rules_and_complex_selectors_are_skipped() {
     assert_eq!(sheet.display("p", Some("e"), None), Some(Display::None));
 }
 
-#[test]
-fn the_last_display_declaration_counts() {
-    assert_eq!(
-        display_of("display: none; color: red; DISPLAY : Block"),
-        Some(Display::Shown)
-    );
-    assert_eq!(display_of("color: red"), None);
+cases! {
+    display_of;
+    the_last_display_declaration_counts:
+        "display: none; color: red; DISPLAY : Block"
+        => Some(Display::Shown),
+        "color: red"
+        => None;
 }

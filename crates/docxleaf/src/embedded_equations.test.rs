@@ -1,4 +1,5 @@
 use crate::fixture::R;
+use crate::fixture::cases;
 use crate::fixture::compound::compound;
 use crate::fixture::docx_with_media;
 use crate::fixture::read;
@@ -51,22 +52,16 @@ fn paragraph(runs: &str) -> String {
     format!(r#"<w:p><w:r><w:t xml:space="preserve">area </w:t></w:r>{runs}</w:p>"#)
 }
 
-#[test]
-fn an_equation_object_reads_as_latex() {
-    let text = markdown(&paragraph(&object("Equation.DSMT4", "ole1")), &x_squared());
-    assert_eq!(text, "area $x^{2}$\n");
-}
-
-#[test]
-fn an_equation_editor_3_object_reads_as_latex() {
-    let text = markdown(&paragraph(&object("Equation.3", "ole1")), &x_squared());
-    assert_eq!(text, "area $x^{2}$\n");
-}
-
-#[test]
-fn other_embedded_objects_keep_their_picture() {
-    let text = markdown(&paragraph(&object("Excel.Sheet.12", "ole1")), &x_squared());
-    assert_eq!(text, "area ![](word/media/image1.wmf)\n");
+cases! {
+    markdown;
+    an_equation_object_reads_as_latex: &paragraph(&object("Equation.DSMT4", "ole1")), &x_squared() => "area $x^{2}$\n";
+    an_equation_editor_3_object_reads_as_latex: &paragraph(&object("Equation.3", "ole1")), &x_squared() => "area $x^{2}$\n";
+    other_embedded_objects_keep_their_picture:
+        &paragraph(&object("Excel.Sheet.12", "ole1")), &x_squared()
+        => "area ![](word/media/image1.wmf)\n";
+    equations_side_by_side_stay_apart:
+        &paragraph(&(object("Equation.DSMT4", "ole1") + &object("Equation.DSMT4", "ole2"))), &x_squared()
+        => "area $x^{2}$ $x^{2}$\n";
 }
 
 #[test]
@@ -79,13 +74,6 @@ fn an_equation_that_cannot_be_read_keeps_its_picture() {
         let text = markdown(&paragraph(&object("Equation.DSMT4", "ole1")), &embedding);
         assert_eq!(text, "area ![](word/media/image1.wmf)\n");
     }
-}
-
-#[test]
-fn equations_side_by_side_stay_apart() {
-    let runs = object("Equation.DSMT4", "ole1") + &object("Equation.DSMT4", "ole2");
-    let text = markdown(&paragraph(&runs), &x_squared());
-    assert_eq!(text, "area $x^{2}$ $x^{2}$\n");
 }
 
 fn picture() -> String {

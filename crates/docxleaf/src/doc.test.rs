@@ -1,4 +1,5 @@
 use super::*;
+use crate::fixture::cases;
 
 use crate::fixture::word::WordParagraph;
 
@@ -89,37 +90,29 @@ fn table_definition(edges: &[i16], flags: &[u16]) -> Vec<u8> {
     sprm
 }
 
-#[test]
-fn paragraphs_and_headings_read_from_styles() {
-    let text = markdown(&[
-        styled("Title\r", 1, &[]),
-        body("First paragraph.\r"),
-        styled("Inherited\r", 2, &[]),
-        styled("Outlined\r", 0, &[0x40, 0x26, 1]),
-        body("Line\u{b}break\r"),
-    ]);
-    assert_eq!(
-        text,
-        "# Title\n\nFirst paragraph.\n\n# Inherited\n\n## Outlined\n\nLine\\\nbreak\n"
-    );
-}
-
-#[test]
-fn cells_and_rows_make_a_table() {
-    let text = markdown(&[
-        body("Before\r"),
-        styled("a\u{7}", 0, &IN_TABLE),
-        styled("b\u{7}", 0, &IN_TABLE),
-        styled("\u{7}", 0, &ROW_END),
-        styled("c\u{7}", 0, &IN_TABLE),
-        styled("d\u{7}", 0, &IN_TABLE),
-        styled("\u{7}", 0, &ROW_END),
-        body("After\r"),
-    ]);
-    assert_eq!(
-        text,
-        "Before\n\n| a | b |\n| --- | --- |\n| c | d |\n\nAfter\n"
-    );
+cases! {
+    markdown;
+    paragraphs_and_headings_read_from_styles:
+        &[
+            styled("Title\r", 1, &[]),
+            body("First paragraph.\r"),
+            styled("Inherited\r", 2, &[]),
+            styled("Outlined\r", 0, &[0x40, 0x26, 1]),
+            body("Line\u{b}break\r"),
+        ]
+        => "# Title\n\nFirst paragraph.\n\n# Inherited\n\n## Outlined\n\nLine\\\nbreak\n";
+    cells_and_rows_make_a_table:
+        &[
+            body("Before\r"),
+            styled("a\u{7}", 0, &IN_TABLE),
+            styled("b\u{7}", 0, &IN_TABLE),
+            styled("\u{7}", 0, &ROW_END),
+            styled("c\u{7}", 0, &IN_TABLE),
+            styled("d\u{7}", 0, &IN_TABLE),
+            styled("\u{7}", 0, &ROW_END),
+            body("After\r"),
+        ]
+        => "Before\n\n| a | b |\n| --- | --- |\n| c | d |\n\nAfter\n";
 }
 
 #[test]

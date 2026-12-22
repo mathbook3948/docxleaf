@@ -1,5 +1,6 @@
 use super::*;
 use crate::fixture::W;
+use crate::fixture::cases;
 use crate::limits::Limits;
 use crate::xml::Tree;
 
@@ -290,22 +291,60 @@ fn num_style_link_cycle_gives_none() {
     assert_eq!(c.next(&n, "1", 0), None);
 }
 
-#[test]
-fn letters_repeat_past_twenty_six() {
-    assert_eq!(format_number("upperLetter", 1), "A");
-    assert_eq!(format_number("upperLetter", 26), "Z");
-    assert_eq!(format_number("upperLetter", 27), "AA");
-    assert_eq!(format_number("lowerLetter", 28), "bb");
-    assert_eq!(format_number("lowerLetter", 0), "0");
-    assert_eq!(format_number("lowerLetter", u32::MAX), u32::MAX.to_string());
-}
-
-#[test]
-fn roman_numerals() {
-    assert_eq!(format_number("lowerRoman", 4), "iv");
-    assert_eq!(format_number("upperRoman", 1994), "MCMXCIV");
-    assert_eq!(format_number("upperRoman", 4000), "4000");
-    assert_eq!(format_number("lowerRoman", 0), "0");
+cases! {
+    format_number;
+    letters_repeat_past_twenty_six:
+        "upperLetter", 1
+        => "A",
+        "upperLetter", 26
+        => "Z",
+        "upperLetter", 27
+        => "AA",
+        "lowerLetter", 28
+        => "bb",
+        "lowerLetter", 0
+        => "0",
+        "lowerLetter", u32::MAX
+        => u32::MAX.to_string();
+    roman_numerals:
+        "lowerRoman", 4
+        => "iv",
+        "upperRoman", 1994
+        => "MCMXCIV",
+        "upperRoman", 4000
+        => "4000",
+        "lowerRoman", 0
+        => "0";
+    other_formats:
+        "decimalZero", 7
+        => "07",
+        "decimalZero", 12
+        => "12",
+        "decimalEnclosedCircle", 1
+        => "\u{2460}",
+        "decimalEnclosedCircle", 20
+        => "\u{2473}",
+        "decimalEnclosedCircle", 21
+        => "21",
+        "unknownFormat", 5
+        => "5",
+        "none", 5
+        => "";
+    ganada_and_chosung_cycle:
+        "ganada", 1
+        => "가",
+        "ganada", 3
+        => "다",
+        "ganada", 14
+        => "하",
+        "ganada", 15
+        => "가",
+        "chosung", 2
+        => "ㄴ",
+        "chosung", 15
+        => "ㄱ";
+    a_number_too_long_for_a_label_is_written_in_arabic_numerals: "thaiCounting", 2_147_483_647 => "2147483647", "thaiCounting", 21 => "ยี่สิบเอ็ด";
+    number_in_dash_wraps_the_decimal_number_in_dashes: "numberInDash", 12 => "- 12 -";
 }
 
 #[test]
@@ -320,27 +359,6 @@ fn ordinals() {
             "1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "112th"
         ]
     );
-}
-
-#[test]
-fn other_formats() {
-    assert_eq!(format_number("decimalZero", 7), "07");
-    assert_eq!(format_number("decimalZero", 12), "12");
-    assert_eq!(format_number("decimalEnclosedCircle", 1), "\u{2460}");
-    assert_eq!(format_number("decimalEnclosedCircle", 20), "\u{2473}");
-    assert_eq!(format_number("decimalEnclosedCircle", 21), "21");
-    assert_eq!(format_number("unknownFormat", 5), "5");
-    assert_eq!(format_number("none", 5), "");
-}
-
-#[test]
-fn ganada_and_chosung_cycle() {
-    assert_eq!(format_number("ganada", 1), "가");
-    assert_eq!(format_number("ganada", 3), "다");
-    assert_eq!(format_number("ganada", 14), "하");
-    assert_eq!(format_number("ganada", 15), "가");
-    assert_eq!(format_number("chosung", 2), "ㄴ");
-    assert_eq!(format_number("chosung", 15), "ㄱ");
 }
 
 #[test]
@@ -419,12 +437,6 @@ fn counting_formats_follow_each_language() {
     for (format, number, text) in cases {
         assert_eq!(format_number(format, number), text, "{format} {number}");
     }
-}
-
-#[test]
-fn a_number_too_long_for_a_label_is_written_in_arabic_numerals() {
-    assert_eq!(format_number("thaiCounting", 2_147_483_647), "2147483647");
-    assert_eq!(format_number("thaiCounting", 21), "ยี่สิบเอ็ด");
 }
 
 #[test]
@@ -671,9 +683,4 @@ fn restart_names_the_level_that_restarts_it() {
     c.next(&n, "1", 0);
     c.next(&n, "1", 1);
     assert_eq!(c.next(&n, "1", 2), label("1]"));
-}
-
-#[test]
-fn number_in_dash_wraps_the_decimal_number_in_dashes() {
-    assert_eq!(format_number("numberInDash", 12), "- 12 -");
 }

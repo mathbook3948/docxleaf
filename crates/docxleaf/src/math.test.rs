@@ -1,4 +1,5 @@
 use super::*;
+use crate::fixture::cases;
 use crate::fixture::parse_xml as parse;
 use crate::limits::Limits;
 
@@ -26,73 +27,120 @@ fn latex(body: &str) -> String {
     inline(parse(xml.as_bytes(), &Limits::default()).unwrap().root())
 }
 
-#[test]
-fn superscript() {
-    let body = r#"<m:sSup><m:e>‹x›</m:e><m:sup>‹2›</m:sup></m:sSup>"#;
-    assert_eq!(latex(body), r#"x^{2}"#);
-}
-
-#[test]
-fn a_wide_base_is_grouped() {
-    let body = r#"<m:sSup><m:e>‹ab›</m:e><m:sup>‹2›</m:sup></m:sSup>"#;
-    assert_eq!(latex(body), r#"{ab}^{2}"#);
-}
-
-#[test]
-fn subscript() {
-    let body = r#"<m:sSub><m:e>‹x›</m:e><m:sub>‹i›</m:sub></m:sSub>"#;
-    assert_eq!(latex(body), r#"x_{i}"#);
-}
-
-#[test]
-fn sub_and_superscript() {
-    let body = r#"<m:sSubSup><m:e>‹x›</m:e><m:sub>‹i›</m:sub><m:sup>‹2›</m:sup></m:sSubSup>"#;
-    assert_eq!(latex(body), r#"x_{i}^{2}"#);
-}
-
-#[test]
-fn pre_script() {
-    let body = r#"<m:sPre><m:sub>‹a›</m:sub><m:sup>‹b›</m:sup><m:e>‹X›</m:e></m:sPre>"#;
-    assert_eq!(latex(body), r#"{}_{a}^{b}{X}"#);
-}
-
-#[test]
-fn fraction() {
-    let body = r#"<m:f><m:num>‹a›</m:num><m:den>‹b›</m:den></m:f>"#;
-    assert_eq!(latex(body), r#"\frac{a}{b}"#);
-}
-
-#[test]
-fn linear_fraction() {
-    let body =
-        r#"<m:f><m:fPr><m:type m:val="lin"/></m:fPr><m:num>‹a›</m:num><m:den>‹b›</m:den></m:f>"#;
-    assert_eq!(latex(body), r#"{a}/{b}"#);
-}
-
-#[test]
-fn fraction_without_bar() {
-    let body =
-        r#"<m:f><m:fPr><m:type m:val="noBar"/></m:fPr><m:num>‹n›</m:num><m:den>‹k›</m:den></m:f>"#;
-    assert_eq!(latex(body), r#"\genfrac{}{}{0pt}{}{n}{k}"#);
-}
-
-#[test]
-fn skewed_fraction() {
-    let body =
-        r#"<m:f><m:fPr><m:type m:val="skw"/></m:fPr><m:num>‹a›</m:num><m:den>‹b›</m:den></m:f>"#;
-    assert_eq!(latex(body), r#"\frac{a}{b}"#);
-}
-
-#[test]
-fn square_root() {
-    let body = r#"<m:rad><m:radPr><m:degHide m:val="1"/></m:radPr><m:deg/><m:e>‹x›</m:e></m:rad>"#;
-    assert_eq!(latex(body), r#"\sqrt{x}"#);
-}
-
-#[test]
-fn root_with_degree() {
-    let body = r#"<m:rad><m:deg>‹3›</m:deg><m:e>‹x›</m:e></m:rad>"#;
-    assert_eq!(latex(body), r#"\sqrt[3]{x}"#);
+cases! {
+    latex;
+    superscript: r#"<m:sSup><m:e>‹x›</m:e><m:sup>‹2›</m:sup></m:sSup>"# => r#"x^{2}"#;
+    a_wide_base_is_grouped: r#"<m:sSup><m:e>‹ab›</m:e><m:sup>‹2›</m:sup></m:sSup>"# => r#"{ab}^{2}"#;
+    subscript: r#"<m:sSub><m:e>‹x›</m:e><m:sub>‹i›</m:sub></m:sSub>"# => r#"x_{i}"#;
+    sub_and_superscript:
+        r#"<m:sSubSup><m:e>‹x›</m:e><m:sub>‹i›</m:sub><m:sup>‹2›</m:sup></m:sSubSup>"#
+        => r#"x_{i}^{2}"#;
+    pre_script:
+        r#"<m:sPre><m:sub>‹a›</m:sub><m:sup>‹b›</m:sup><m:e>‹X›</m:e></m:sPre>"#
+        => r#"{}_{a}^{b}{X}"#;
+    fraction: r#"<m:f><m:num>‹a›</m:num><m:den>‹b›</m:den></m:f>"# => r#"\frac{a}{b}"#;
+    linear_fraction:
+        r#"<m:f><m:fPr><m:type m:val="lin"/></m:fPr><m:num>‹a›</m:num><m:den>‹b›</m:den></m:f>"#
+        => r#"{a}/{b}"#;
+    fraction_without_bar:
+        r#"<m:f><m:fPr><m:type m:val="noBar"/></m:fPr><m:num>‹n›</m:num><m:den>‹k›</m:den></m:f>"#
+        => r#"\genfrac{}{}{0pt}{}{n}{k}"#;
+    skewed_fraction:
+        r#"<m:f><m:fPr><m:type m:val="skw"/></m:fPr><m:num>‹a›</m:num><m:den>‹b›</m:den></m:f>"#
+        => r#"\frac{a}{b}"#;
+    square_root:
+        r#"<m:rad><m:radPr><m:degHide m:val="1"/></m:radPr><m:deg/><m:e>‹x›</m:e></m:rad>"#
+        => r#"\sqrt{x}"#;
+    root_with_degree: r#"<m:rad><m:deg>‹3›</m:deg><m:e>‹x›</m:e></m:rad>"# => r#"\sqrt[3]{x}"#;
+    a_prime_after_a_space_and_a_prime_starts_anew: "‹x'›‹ '›" => "x' {}'";
+    a_base_that_writes_nothing_is_an_empty_group:
+        "<m:sSup><m:e>‹x›</m:e><m:sup>‹2›</m:sup></m:sSup><m:sSub><m:e>‹\u{2061}›</m:e><m:sub>‹1›</m:sub></m:sSub>"
+        => "x^{2}{}_{1}";
+    root_with_empty_degree: r#"<m:rad><m:deg/><m:e>‹x›</m:e></m:rad>"# => r#"\sqrt{x}"#;
+    sum_with_limits:
+        r#"<m:nary><m:naryPr><m:chr m:val="∑"/></m:naryPr><m:sub>‹i=1›</m:sub><m:sup>‹n›</m:sup><m:e>‹i›</m:e></m:nary>"#
+        => r#"\sum_{i=1}^{n}{i}"#;
+    integral_is_the_default:
+        r#"<m:nary><m:sub>‹0›</m:sub><m:sup>‹1›</m:sup><m:e>‹f›</m:e></m:nary>"#
+        => r#"\int_{0}^{1}{f}"#;
+    hidden_limits_are_dropped:
+        r#"<m:nary><m:naryPr><m:chr m:val="∏"/><m:subHide m:val="1"/><m:supHide/></m:naryPr><m:sub>‹i›</m:sub><m:sup>‹n›</m:sup><m:e>‹a›</m:e></m:nary>"#
+        => r#"\prod{a}"#;
+    union_operator:
+        r#"<m:nary><m:naryPr><m:chr m:val="⋃"/></m:naryPr><m:sub>‹i›</m:sub><m:sup/><m:e>‹A›</m:e></m:nary>"#
+        => r#"\bigcup_{i}{A}"#;
+    default_delimiters: r#"<m:d><m:e>‹x›</m:e></m:d>"# => r#"\left(x\right)"#;
+    brackets_and_separator:
+        r#"<m:d><m:dPr><m:begChr m:val="["/><m:endChr m:val="]"/><m:sepChr m:val=","/></m:dPr><m:e>‹a›</m:e><m:e>‹b›</m:e></m:d>"#
+        => r#"\left[a,b\right]"#;
+    a_named_delimiter_stays_apart_from_the_next_letter:
+        r#"<m:d><m:dPr><m:begChr m:val="⌊"/><m:endChr m:val="⌋"/></m:dPr><m:e>‹x›</m:e></m:d>"#
+        => r#"\left\lfloor x\right\rfloor"#;
+    a_character_that_cannot_stretch_stands_beside_the_fence:
+        r#"<m:d><m:dPr><m:begChr m:val="!"/><m:endChr m:val="~"/><m:sepChr m:val=";"/></m:dPr><m:e>‹a›</m:e><m:e>‹b›</m:e></m:d>"#
+        => r#"!\left.a;b\right.\sim"#;
+    default_separator: r#"<m:d><m:e>‹a›</m:e><m:e>‹b›</m:e></m:d>"# => r#"\left(a\middle|b\right)"#;
+    empty_delimiter_is_a_dot:
+        r#"<m:d><m:dPr><m:begChr m:val="{"/><m:endChr m:val=""/></m:dPr><m:e>‹x›</m:e></m:d>"#
+        => r#"\left\{x\right."#;
+    matrix:
+        r#"<m:m><m:mr><m:e>‹a›</m:e><m:e>‹b›</m:e></m:mr><m:mr><m:e>‹c›</m:e><m:e>‹d›</m:e></m:mr></m:m>"#
+        => r#"\begin{matrix} a & b \\ c & d \end{matrix}"#;
+    equation_array_aligns_rows_without_marks:
+        r#"<m:eqArr><m:e>‹x=1›</m:e><m:e>‹y=2›</m:e></m:eqArr>"#
+        => r#"\begin{aligned} &x=1 \\ &y=2 \end{aligned}"#;
+    equation_array_keeps_its_marks:
+        r#"<m:eqArr><m:e>‹x&amp;=1›</m:e><m:e>‹y&amp;=2›</m:e></m:eqArr>"#
+        => r#"\begin{aligned} x&=1 \\ y&=2 \end{aligned}"#;
+    known_function: r#"<m:func><m:fName>‹sin›</m:fName><m:e>‹x›</m:e></m:func>"# => r#"\sin{x}"#;
+    unknown_function:
+        r#"<m:func><m:fName>‹sgn›</m:fName><m:e>‹x›</m:e></m:func>"#
+        => r#"\operatorname{sgn}{x}"#;
+    accent_defaults_to_a_hat: r#"<m:acc><m:e>‹x›</m:e></m:acc>"# => r#"\hat{x}"#;
+    vector_accent: r#"<m:acc><m:accPr><m:chr m:val="⃗"/></m:accPr><m:e>‹v›</m:e></m:acc>"# => r#"\vec{v}"#;
+    tilde_accent:
+        r#"<m:acc><m:accPr><m:chr m:val="~"/></m:accPr><m:e>‹n›</m:e></m:acc>"#
+        => r#"\tilde{n}"#;
+    overbar:
+        r#"<m:bar><m:barPr><m:pos m:val="top"/></m:barPr><m:e>‹x›</m:e></m:bar>"#
+        => r#"\overline{x}"#;
+    underbar:
+        r#"<m:bar><m:barPr><m:pos m:val="bot"/></m:barPr><m:e>‹x›</m:e></m:bar>"#
+        => r#"\underline{x}"#;
+    lower_limit: r#"<m:limLow><m:e>‹x›</m:e><m:lim>‹k›</m:lim></m:limLow>"# => r#"\underset{k}{x}"#;
+    upper_limit: r#"<m:limUpp><m:e>‹x›</m:e><m:lim>‹k›</m:lim></m:limUpp>"# => r#"\overset{k}{x}"#;
+    limit_of_a_function:
+        r#"<m:limLow><m:e>‹lim›</m:e><m:lim>‹x→0›</m:lim></m:limLow>"#
+        => r#"\lim_{x\rightarrow0}"#;
+    underbrace:
+        r#"<m:groupChr><m:groupChrPr><m:chr m:val="⏟"/></m:groupChrPr><m:e>‹abc›</m:e></m:groupChr>"#
+        => r#"\underbrace{abc}"#;
+    overbrace:
+        r#"<m:groupChr><m:groupChrPr><m:chr m:val="⏞"/><m:pos m:val="top"/></m:groupChrPr><m:e>‹abc›</m:e></m:groupChr>"#
+        => r#"\overbrace{abc}"#;
+    other_group_character:
+        r#"<m:groupChr><m:groupChrPr><m:chr m:val="→"/></m:groupChrPr><m:e>‹ab›</m:e></m:groupChr>"#
+        => r#"\underset{\rightarrow}{ab}"#;
+    box_shows_its_content: r#"<m:box><m:e>‹x›</m:e></m:box>"# => r#"x"#;
+    border_box_shows_its_content: r#"<m:borderBox><m:e>‹x›</m:e></m:borderBox>"# => r#"x"#;
+    phantom_shows_its_content: r#"<m:phant><m:e>‹x›</m:e></m:phant>"# => r#"x"#;
+    unknown_elements_show_their_children: r#"<m:other><m:e>‹x›</m:e></m:other>"# => r#"x"#;
+    greek_and_operators: r#"‹α±β≤γ›"# => r#"\alpha\pm\beta\leq\gamma"#;
+    a_command_before_a_brace_needs_no_space: r#"<m:sSup><m:e>‹α›</m:e><m:sup>‹2›</m:sup></m:sSup>"# => r#"\alpha^{2}"#;
+    latex_specials_are_escaped:
+        r#"<m:r><m:t>a#b$c%d&amp;e_f{g}h~i^j\k</m:t></m:r>"#
+        => r#"a\#b\$c\%d\&e\_f\{g\}h\sim i\hat{}j\backslash k"#;
+    a_normal_word_is_text: r#"<m:r><m:rPr><m:nor/></m:rPr><m:t>if</m:t></m:r>"# => r#"\text{if}"#;
+    a_plain_word_is_text: r#"<m:r><m:rPr><m:sty m:val="p"/></m:rPr><m:t>rate</m:t></m:r>"# => r#"\text{rate}"#;
+    a_plain_function_name_is_a_command: r#"<m:r><m:rPr><m:sty m:val="p"/></m:rPr><m:t>cos</m:t></m:r>"# => r#"\cos"#;
+    a_plain_letter_is_not_text: r#"<m:r><m:rPr><m:sty m:val="p"/></m:rPr><m:t>x</m:t></m:r>"# => r#"x"#;
+    deleted_runs_are_skipped:
+        r#"<w:del xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:r><w:t>gone</w:t></w:r></w:del>‹kept›"#
+        => r#"kept"#;
+    an_empty_equation_is_empty: r#"<m:sSup><m:e/><m:sup/></m:sSup>"# => r#"{}^{}"#;
+    equation_array_aligns_only_on_marks_at_its_own_level:
+        r#"<m:eqArr><m:e><m:f><m:num>‹a&amp;b›</m:num><m:den>‹c›</m:den></m:f>‹=1›</m:e><m:e>‹y&amp;=2›</m:e></m:eqArr>"#
+        => r#"\begin{aligned} &\frac{a\&b}{c}=1 \\ y&=2 \end{aligned}"#;
 }
 
 #[test]
@@ -112,17 +160,6 @@ fn a_base_that_ends_in_a_prime_is_a_group() {
 }
 
 #[test]
-fn a_prime_after_a_space_and_a_prime_starts_anew() {
-    assert_eq!(latex("‹x'›‹ '›"), "x' {}'");
-}
-
-#[test]
-fn a_base_that_writes_nothing_is_an_empty_group() {
-    let body = "<m:sSup><m:e>‹x›</m:e><m:sup>‹2›</m:sup></m:sSup><m:sSub><m:e>‹\u{2061}›</m:e><m:sub>‹1›</m:sub></m:sSub>";
-    assert_eq!(latex(body), "x^{2}{}_{1}");
-}
-
-#[test]
 fn a_degree_sign_is_a_closed_atom_and_a_prime_after_a_superscript_starts_anew() {
     let body = r#"<m:r><m:t>x°°'</m:t></m:r>"#;
     assert_eq!(latex(body), r#"x{{}^{\circ}}{{}^{\circ}}'"#);
@@ -133,256 +170,11 @@ fn a_degree_sign_is_a_closed_atom_and_a_prime_after_a_superscript_starts_anew() 
 }
 
 #[test]
-fn root_with_empty_degree() {
-    let body = r#"<m:rad><m:deg/><m:e>‹x›</m:e></m:rad>"#;
-    assert_eq!(latex(body), r#"\sqrt{x}"#);
-}
-
-#[test]
-fn sum_with_limits() {
-    let body = r#"<m:nary><m:naryPr><m:chr m:val="∑"/></m:naryPr><m:sub>‹i=1›</m:sub><m:sup>‹n›</m:sup><m:e>‹i›</m:e></m:nary>"#;
-    assert_eq!(latex(body), r#"\sum_{i=1}^{n}{i}"#);
-}
-
-#[test]
-fn integral_is_the_default() {
-    let body = r#"<m:nary><m:sub>‹0›</m:sub><m:sup>‹1›</m:sup><m:e>‹f›</m:e></m:nary>"#;
-    assert_eq!(latex(body), r#"\int_{0}^{1}{f}"#);
-}
-
-#[test]
-fn hidden_limits_are_dropped() {
-    let body = r#"<m:nary><m:naryPr><m:chr m:val="∏"/><m:subHide m:val="1"/><m:supHide/></m:naryPr><m:sub>‹i›</m:sub><m:sup>‹n›</m:sup><m:e>‹a›</m:e></m:nary>"#;
-    assert_eq!(latex(body), r#"\prod{a}"#);
-}
-
-#[test]
-fn union_operator() {
-    let body = r#"<m:nary><m:naryPr><m:chr m:val="⋃"/></m:naryPr><m:sub>‹i›</m:sub><m:sup/><m:e>‹A›</m:e></m:nary>"#;
-    assert_eq!(latex(body), r#"\bigcup_{i}{A}"#);
-}
-
-#[test]
-fn default_delimiters() {
-    let body = r#"<m:d><m:e>‹x›</m:e></m:d>"#;
-    assert_eq!(latex(body), r#"\left(x\right)"#);
-}
-
-#[test]
-fn brackets_and_separator() {
-    let body = r#"<m:d><m:dPr><m:begChr m:val="["/><m:endChr m:val="]"/><m:sepChr m:val=","/></m:dPr><m:e>‹a›</m:e><m:e>‹b›</m:e></m:d>"#;
-    assert_eq!(latex(body), r#"\left[a,b\right]"#);
-}
-
-#[test]
-fn a_named_delimiter_stays_apart_from_the_next_letter() {
-    let body =
-        r#"<m:d><m:dPr><m:begChr m:val="⌊"/><m:endChr m:val="⌋"/></m:dPr><m:e>‹x›</m:e></m:d>"#;
-    assert_eq!(latex(body), r#"\left\lfloor x\right\rfloor"#);
-}
-
-#[test]
-fn a_character_that_cannot_stretch_stands_beside_the_fence() {
-    let body = r#"<m:d><m:dPr><m:begChr m:val="!"/><m:endChr m:val="~"/><m:sepChr m:val=";"/></m:dPr><m:e>‹a›</m:e><m:e>‹b›</m:e></m:d>"#;
-    assert_eq!(latex(body), r#"!\left.a;b\right.\sim"#);
-}
-
-#[test]
-fn default_separator() {
-    let body = r#"<m:d><m:e>‹a›</m:e><m:e>‹b›</m:e></m:d>"#;
-    assert_eq!(latex(body), r#"\left(a\middle|b\right)"#);
-}
-
-#[test]
-fn empty_delimiter_is_a_dot() {
-    let body =
-        r#"<m:d><m:dPr><m:begChr m:val="{"/><m:endChr m:val=""/></m:dPr><m:e>‹x›</m:e></m:d>"#;
-    assert_eq!(latex(body), r#"\left\{x\right."#);
-}
-
-#[test]
-fn matrix() {
-    let body = r#"<m:m><m:mr><m:e>‹a›</m:e><m:e>‹b›</m:e></m:mr><m:mr><m:e>‹c›</m:e><m:e>‹d›</m:e></m:mr></m:m>"#;
-    assert_eq!(latex(body), r#"\begin{matrix} a & b \\ c & d \end{matrix}"#);
-}
-
-#[test]
-fn equation_array_aligns_rows_without_marks() {
-    let body = r#"<m:eqArr><m:e>‹x=1›</m:e><m:e>‹y=2›</m:e></m:eqArr>"#;
-    assert_eq!(latex(body), r#"\begin{aligned} &x=1 \\ &y=2 \end{aligned}"#);
-}
-
-#[test]
-fn equation_array_keeps_its_marks() {
-    let body = r#"<m:eqArr><m:e>‹x&amp;=1›</m:e><m:e>‹y&amp;=2›</m:e></m:eqArr>"#;
-    assert_eq!(latex(body), r#"\begin{aligned} x&=1 \\ y&=2 \end{aligned}"#);
-}
-
-#[test]
-fn known_function() {
-    let body = r#"<m:func><m:fName>‹sin›</m:fName><m:e>‹x›</m:e></m:func>"#;
-    assert_eq!(latex(body), r#"\sin{x}"#);
-}
-
-#[test]
-fn unknown_function() {
-    let body = r#"<m:func><m:fName>‹sgn›</m:fName><m:e>‹x›</m:e></m:func>"#;
-    assert_eq!(latex(body), r#"\operatorname{sgn}{x}"#);
-}
-
-#[test]
-fn accent_defaults_to_a_hat() {
-    let body = r#"<m:acc><m:e>‹x›</m:e></m:acc>"#;
-    assert_eq!(latex(body), r#"\hat{x}"#);
-}
-
-#[test]
-fn vector_accent() {
-    let body = r#"<m:acc><m:accPr><m:chr m:val="⃗"/></m:accPr><m:e>‹v›</m:e></m:acc>"#;
-    assert_eq!(latex(body), r#"\vec{v}"#);
-}
-
-#[test]
-fn tilde_accent() {
-    let body = r#"<m:acc><m:accPr><m:chr m:val="~"/></m:accPr><m:e>‹n›</m:e></m:acc>"#;
-    assert_eq!(latex(body), r#"\tilde{n}"#);
-}
-
-#[test]
-fn overbar() {
-    let body = r#"<m:bar><m:barPr><m:pos m:val="top"/></m:barPr><m:e>‹x›</m:e></m:bar>"#;
-    assert_eq!(latex(body), r#"\overline{x}"#);
-}
-
-#[test]
-fn underbar() {
-    let body = r#"<m:bar><m:barPr><m:pos m:val="bot"/></m:barPr><m:e>‹x›</m:e></m:bar>"#;
-    assert_eq!(latex(body), r#"\underline{x}"#);
-}
-
-#[test]
-fn lower_limit() {
-    let body = r#"<m:limLow><m:e>‹x›</m:e><m:lim>‹k›</m:lim></m:limLow>"#;
-    assert_eq!(latex(body), r#"\underset{k}{x}"#);
-}
-
-#[test]
-fn upper_limit() {
-    let body = r#"<m:limUpp><m:e>‹x›</m:e><m:lim>‹k›</m:lim></m:limUpp>"#;
-    assert_eq!(latex(body), r#"\overset{k}{x}"#);
-}
-
-#[test]
-fn limit_of_a_function() {
-    let body = r#"<m:limLow><m:e>‹lim›</m:e><m:lim>‹x→0›</m:lim></m:limLow>"#;
-    assert_eq!(latex(body), r#"\lim_{x\rightarrow0}"#);
-}
-
-#[test]
-fn underbrace() {
-    let body = r#"<m:groupChr><m:groupChrPr><m:chr m:val="⏟"/></m:groupChrPr><m:e>‹abc›</m:e></m:groupChr>"#;
-    assert_eq!(latex(body), r#"\underbrace{abc}"#);
-}
-
-#[test]
-fn overbrace() {
-    let body = r#"<m:groupChr><m:groupChrPr><m:chr m:val="⏞"/><m:pos m:val="top"/></m:groupChrPr><m:e>‹abc›</m:e></m:groupChr>"#;
-    assert_eq!(latex(body), r#"\overbrace{abc}"#);
-}
-
-#[test]
-fn other_group_character() {
-    let body = r#"<m:groupChr><m:groupChrPr><m:chr m:val="→"/></m:groupChrPr><m:e>‹ab›</m:e></m:groupChr>"#;
-    assert_eq!(latex(body), r#"\underset{\rightarrow}{ab}"#);
-}
-
-#[test]
-fn box_shows_its_content() {
-    let body = r#"<m:box><m:e>‹x›</m:e></m:box>"#;
-    assert_eq!(latex(body), r#"x"#);
-}
-
-#[test]
-fn border_box_shows_its_content() {
-    let body = r#"<m:borderBox><m:e>‹x›</m:e></m:borderBox>"#;
-    assert_eq!(latex(body), r#"x"#);
-}
-
-#[test]
-fn phantom_shows_its_content() {
-    let body = r#"<m:phant><m:e>‹x›</m:e></m:phant>"#;
-    assert_eq!(latex(body), r#"x"#);
-}
-
-#[test]
-fn unknown_elements_show_their_children() {
-    let body = r#"<m:other><m:e>‹x›</m:e></m:other>"#;
-    assert_eq!(latex(body), r#"x"#);
-}
-
-#[test]
-fn greek_and_operators() {
-    let body = r#"‹α±β≤γ›"#;
-    assert_eq!(latex(body), r#"\alpha\pm\beta\leq\gamma"#);
-}
-
-#[test]
-fn a_command_before_a_brace_needs_no_space() {
-    let body = r#"<m:sSup><m:e>‹α›</m:e><m:sup>‹2›</m:sup></m:sSup>"#;
-    assert_eq!(latex(body), r#"\alpha^{2}"#);
-}
-
-#[test]
-fn latex_specials_are_escaped() {
-    let body = r#"<m:r><m:t>a#b$c%d&amp;e_f{g}h~i^j\k</m:t></m:r>"#;
-    assert_eq!(
-        latex(body),
-        r#"a\#b\$c\%d\&e\_f\{g\}h\sim i\hat{}j\backslash k"#
-    );
-}
-
-#[test]
-fn a_normal_word_is_text() {
-    let body = r#"<m:r><m:rPr><m:nor/></m:rPr><m:t>if</m:t></m:r>"#;
-    assert_eq!(latex(body), r#"\text{if}"#);
-}
-
-#[test]
-fn a_plain_word_is_text() {
-    let body = r#"<m:r><m:rPr><m:sty m:val="p"/></m:rPr><m:t>rate</m:t></m:r>"#;
-    assert_eq!(latex(body), r#"\text{rate}"#);
-}
-
-#[test]
-fn a_plain_function_name_is_a_command() {
-    let body = r#"<m:r><m:rPr><m:sty m:val="p"/></m:rPr><m:t>cos</m:t></m:r>"#;
-    assert_eq!(latex(body), r#"\cos"#);
-}
-
-#[test]
-fn a_plain_letter_is_not_text() {
-    let body = r#"<m:r><m:rPr><m:sty m:val="p"/></m:rPr><m:t>x</m:t></m:r>"#;
-    assert_eq!(latex(body), r#"x"#);
-}
-
-#[test]
 fn operator_names_escape_specials() {
     let body = r#"<m:func><m:fName><m:r><m:t>a_b</m:t></m:r></m:fName><m:e/></m:func>"#;
     assert_eq!(latex(body), r#"\operatorname{a\_b}{}"#);
     let body = r#"<m:func><m:fName><m:r><m:t>a^b\c</m:t></m:r></m:fName><m:e/></m:func>"#;
     assert_eq!(latex(body), r#"\operatorname{a\hat{}b\backslash c}{}"#);
-}
-
-#[test]
-fn deleted_runs_are_skipped() {
-    let body = r#"<w:del xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:r><w:t>gone</w:t></w:r></w:del>‹kept›"#;
-    assert_eq!(latex(body), r#"kept"#);
-}
-
-#[test]
-fn an_empty_equation_is_empty() {
-    let body = r#"<m:sSup><m:e/><m:sup/></m:sSup>"#;
-    assert_eq!(latex(body), r#"{}^{}"#);
 }
 
 #[test]
@@ -396,24 +188,14 @@ fn a_row_that_opens_with_a_bracket_is_not_an_option() {
     assert_eq!(latex(matrix), r#"\begin{matrix} [a \\ {[}b \end{matrix}"#);
 }
 
-#[test]
-fn display_lines_are_joined() {
-    let xml = r#"<m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:oMath><m:r><m:t>a</m:t></m:r></m:oMath><m:oMath/><m:oMath><m:r><m:t>b</m:t></m:r></m:oMath></m:oMathPara>"#;
-
-    assert_eq!(
-        display(parse(xml.as_bytes(), &Limits::default()).unwrap().root()),
-        "a \\\\ b"
-    );
-}
-
-#[test]
-fn a_display_line_that_opens_with_a_bracket_is_not_an_option() {
-    let xml = r#"<m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:oMath><m:r><m:t>a</m:t></m:r></m:oMath><m:oMath><m:r><m:t>[3pt]</m:t></m:r></m:oMath></m:oMathPara>"#;
-
-    assert_eq!(
-        display(parse(xml.as_bytes(), &Limits::default()).unwrap().root()),
-        "a \\\\ {[}3pt]"
-    );
+cases! {
+    display;
+    display_lines_are_joined:
+        parse(r#"<m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:oMath><m:r><m:t>a</m:t></m:r></m:oMath><m:oMath/><m:oMath><m:r><m:t>b</m:t></m:r></m:oMath></m:oMathPara>"#.as_bytes(), &Limits::default()).unwrap().root()
+        => "a \\\\ b";
+    a_display_line_that_opens_with_a_bracket_is_not_an_option:
+        parse(r#"<m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:oMath><m:r><m:t>a</m:t></m:r></m:oMath><m:oMath><m:r><m:t>[3pt]</m:t></m:r></m:oMath></m:oMathPara>"#.as_bytes(), &Limits::default()).unwrap().root()
+        => "a \\\\ {[}3pt]";
 }
 
 #[test]
@@ -432,13 +214,4 @@ fn deep_nesting_translates_in_linear_output() {
     let tree = parse(xml.as_bytes(), &limits).unwrap();
 
     assert!(inline(tree.root()).len() < xml.len());
-}
-
-#[test]
-fn equation_array_aligns_only_on_marks_at_its_own_level() {
-    let body = r#"<m:eqArr><m:e><m:f><m:num>‹a&amp;b›</m:num><m:den>‹c›</m:den></m:f>‹=1›</m:e><m:e>‹y&amp;=2›</m:e></m:eqArr>"#;
-    assert_eq!(
-        latex(body),
-        r#"\begin{aligned} &\frac{a\&b}{c}=1 \\ y&=2 \end{aligned}"#
-    );
 }

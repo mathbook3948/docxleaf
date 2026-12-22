@@ -1,5 +1,6 @@
 use super::*;
 use crate::fixture;
+use crate::fixture::cases;
 
 fn kind<T: std::fmt::Debug>(result: Result<T, Error>) -> ErrorKind {
     result.unwrap_err().kind()
@@ -77,10 +78,9 @@ fn zip64_archive(offset_saturated: bool) -> Vec<u8> {
     archive
 }
 
-#[test]
-fn crc32_matches_the_known_check_value() {
-    assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
-    assert_eq!(crc32(b""), 0);
+cases! {
+    crc32;
+    crc32_matches_the_known_check_value: b"123456789" => 0xCBF4_3926, b"" => 0;
 }
 
 #[test]
@@ -194,30 +194,16 @@ fn rejects_the_compound_file_magic() {
     );
 }
 
-#[test]
-fn rejects_bytes_that_are_not_a_zip() {
-    assert_eq!(
-        kind(Archive::open(b"just some text", &Limits::default())),
-        ErrorKind::NotZip
-    );
-    assert_eq!(
-        kind(Archive::open(b"", &Limits::default())),
-        ErrorKind::NotZip
-    );
-}
-
-#[test]
-fn rejects_more_entries_than_the_limit() {
-    let bytes = fixture::zip(&[("a", b"1"), ("b", b"2"), ("c", b"3")]);
-    let limits = Limits {
-        max_entries: 2,
-        ..Limits::default()
-    };
-
-    assert_eq!(
-        kind(Archive::open(&bytes, &limits)),
-        ErrorKind::LimitExceeded
-    );
+cases! {
+    kind;
+    rejects_bytes_that_are_not_a_zip:
+        Archive::open(b"just some text", &Limits::default())
+        => ErrorKind::NotZip,
+        Archive::open(b"", &Limits::default())
+        => ErrorKind::NotZip;
+    rejects_more_entries_than_the_limit:
+        Archive::open(&fixture::zip(&[("a", b"1"), ("b", b"2"), ("c", b"3")]), &(Limits { max_entries: 2, ..Limits::default() }))
+        => ErrorKind::LimitExceeded;
 }
 
 #[test]

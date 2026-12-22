@@ -1,5 +1,6 @@
 use super::*;
 use crate::error::ErrorKind;
+use crate::fixture::cases;
 
 const PROBE: &str = r#"<?xml version="1.0"?><p:root xmlns:p="urn:probe" xmlns:q="urn:other" q:mark="M"><p:name>first</p:name><p:name>sec<!-- c -->ond &amp; <![CDATA[more]]></p:name><p:group><p:name>inner</p:name></p:group><plain>none</plain></p:root>"#;
 
@@ -142,10 +143,9 @@ fn a_named_store_reads_only_its_own_nodes() {
     assert_eq!(stores.value(Some("{TWO}"), "", "/r[1]/w[1]/@a"), Some("2"));
 }
 
-#[test]
-fn line_ends_break_only_a_multiline_control() {
-    assert_eq!(displayed("one\r\ntwo\u{1}", false), vec!["onetwo"]);
-    assert_eq!(displayed("one\r\ntwo", true), vec!["one", "two"]);
+cases! {
+    displayed;
+    line_ends_break_only_a_multiline_control: "one\r\ntwo\u{1}", false => vec!["onetwo"], "one\r\ntwo", true => vec!["one", "two"];
 }
 
 #[test]

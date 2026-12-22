@@ -192,3 +192,15 @@ pub(crate) fn markdown_with(body: &str, parts: &[(&str, &str)]) -> String {
 pub(crate) fn p(text: &str) -> String {
     format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>")
 }
+
+macro_rules! cases {
+    ($read:path; $($name:ident: $($($input:expr),* => $expected:expr),+;)*) => {
+        $(
+            #[test]
+            fn $name() {
+                $(assert_eq!($read($($input),*), $expected);)+
+            }
+        )*
+    };
+}
+pub(crate) use cases;

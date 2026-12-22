@@ -1,4 +1,5 @@
 use crate::error::ErrorKind;
+use crate::fixture::cases;
 use crate::fixture::docx;
 use crate::fixture::markdown;
 use crate::fixture::p;
@@ -6,14 +7,20 @@ use crate::fixture::read_docx;
 use crate::model::Block;
 use crate::model::Table;
 
-#[test]
-fn tables_keep_spans_and_vertical_merges() {
-    let body = r#"<w:tbl><w:tr><w:tc><w:p><w:r><w:t>A</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>B</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>C</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/><w:vMerge w:val="restart"/></w:tcPr><w:p><w:r><w:t>wide</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>x</w:t></w:r></w:p><w:p><w:r><w:t>y</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/><w:vMerge/></w:tcPr><w:p/></w:tc><w:tc><w:p><w:r><w:t>z</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"#;
-
-    assert_eq!(
-        markdown(body),
-        "| A | B | C |\n| --- | --- | --- |\n| wide |  | x<br>y |\n| wide |  | z |\n"
-    );
+cases! {
+    markdown;
+    tables_keep_spans_and_vertical_merges:
+        r#"<w:tbl><w:tr><w:tc><w:p><w:r><w:t>A</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>B</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>C</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/><w:vMerge w:val="restart"/></w:tcPr><w:p><w:r><w:t>wide</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>x</w:t></w:r></w:p><w:p><w:r><w:t>y</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/><w:vMerge/></w:tcPr><w:p/></w:tc><w:tc><w:p><w:r><w:t>z</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"#
+        => "| A | B | C |\n| --- | --- | --- |\n| wide |  | x<br>y |\n| wide |  | z |\n";
+    merged_region_reads_as_repeated_values:
+        &format!(
+            "<w:tbl>{}{}{}{}</w:tbl>",
+            tr(&[tc("", "Region"), tc("", "Q1"), tc("", "Q2")]),
+            tr(&[tc(RESTART, "North"), tc("", "1"), tc("", "2")]),
+            tr(&[tc(CONTINUE, ""), tc(r#"<w:gridSpan w:val="2"/>"#, "3")]),
+            tr(&[tc("", "South"), tc("", "4"), tc("", "5")]),
+        )
+        => "| Region | Q1 | Q2 |\n| --- | --- | --- |\n| North | 1 | 2 |\n| North | 3 |\n| South | 4 | 5 |\n";
 }
 
 #[test]
@@ -111,17 +118,14 @@ fn grid_span_and_vertical_merge_combine() {
     );
 }
 
-#[test]
-fn continuation_without_an_origin_stays_an_empty_cell() {
-    let body = format!(
-        "<w:tbl>{}{}</w:tbl>",
-        tr(&[tc(CONTINUE, ""), tc("", "a")]),
-        tr(&[tc(CONTINUE, ""), tc("", "b")]),
-    );
-    assert_eq!(
-        shape(&first_table(&body)),
-        vec![vec![(1, 2), (1, 1)], vec![(1, 1)]]
-    );
+cases! {
+    shape;
+    continuation_without_an_origin_stays_an_empty_cell:
+        &first_table(&format!("<w:tbl>{}{}</w:tbl>", tr(&[tc(CONTINUE, ""), tc("", "a")]), tr(&[tc(CONTINUE, ""), tc("", "b")])))
+        => vec![vec![(1, 2), (1, 1)], vec![(1, 1)]];
+    merge_under_a_short_row_has_no_origin:
+        &first_table(&format!("<w:tbl>{}{}</w:tbl>", tr(&[tc("", "a")]), tr(&[tc("", "b"), tc(CONTINUE, "")])))
+        => vec![vec![(1, 1)], vec![(1, 1), (1, 1)]];
 }
 
 #[test]
@@ -137,19 +141,6 @@ fn grid_before_shifts_the_merge_column() {
         vec![vec![(1, 1), (1, 2)], vec![(1, 1)]]
     );
     assert_eq!(markdown(&body), "| a | m |\n| --- | --- |\n|  | m |\n");
-}
-
-#[test]
-fn merge_under_a_short_row_has_no_origin() {
-    let body = format!(
-        "<w:tbl>{}{}</w:tbl>",
-        tr(&[tc("", "a")]),
-        tr(&[tc("", "b"), tc(CONTINUE, "")]),
-    );
-    assert_eq!(
-        shape(&first_table(&body)),
-        vec![vec![(1, 1)], vec![(1, 1), (1, 1)]]
-    );
 }
 
 #[test]
@@ -173,21 +164,6 @@ fn huge_grid_spans_neither_allocate_nor_loop() {
             .and_then(|row| row.cells.first())
             .map(|cell| cell.rows),
         Some(50)
-    );
-}
-
-#[test]
-fn merged_region_reads_as_repeated_values() {
-    let body = format!(
-        "<w:tbl>{}{}{}{}</w:tbl>",
-        tr(&[tc("", "Region"), tc("", "Q1"), tc("", "Q2")]),
-        tr(&[tc(RESTART, "North"), tc("", "1"), tc("", "2")]),
-        tr(&[tc(CONTINUE, ""), tc(r#"<w:gridSpan w:val="2"/>"#, "3")]),
-        tr(&[tc("", "South"), tc("", "4"), tc("", "5")]),
-    );
-    assert_eq!(
-        markdown(&body),
-        "| Region | Q1 | Q2 |\n| --- | --- | --- |\n| North | 1 | 2 |\n| North | 3 |\n| South | 4 | 5 |\n"
     );
 }
 

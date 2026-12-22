@@ -1,3 +1,4 @@
+use crate::fixture::cases;
 use crate::fixture::markdown;
 use crate::fixture::markdown_with;
 
@@ -40,37 +41,46 @@ fn an_underline_with_an_on_off_word_is_none() {
     }
 }
 
-#[test]
-fn an_underline_without_a_style_needs_a_valid_value() {
-    let body = format!(
-        "<w:p>{}{}{}</w:p>",
-        run(r#"<w:u w:val="single"/>"#, "a "),
-        run(r#"<w:u w:val="SINGLE"/>"#, "b "),
-        run(r#"<w:u w:val="true"/>"#, "c"),
-    );
-
-    assert_eq!(markdown(&body), "<u>a</u> b c\n");
+cases! {
+    markdown;
+    an_underline_without_a_style_needs_a_valid_value:
+        &format!(
+            "<w:p>{}{}{}</w:p>",
+            run(r#"<w:u w:val="single"/>"#, "a "),
+            run(r#"<w:u w:val="SINGLE"/>"#, "b "),
+            run(r#"<w:u w:val="true"/>"#, "c"),
+        )
+        => "<u>a</u> b c\n";
+    a_highlight_value_outside_the_enumeration_is_ignored:
+        &format!(
+            "<w:p>{}{}{}</w:p>",
+            run(r#"<w:highlight w:val="darkGray"/>"#, "a "),
+            run(r#"<w:highlight w:val="YELLOW"/>"#, "b "),
+            run(r#"<w:highlight w:val="bogus"/>"#, "c"),
+        )
+        => "<mark>a</mark> b c\n";
+    a_break_in_a_text_element_breaks_at_its_position: r#"<w:p><w:r><w:t>before<w:br/>after</w:t></w:r></w:p>"# => "before\\\nafter\n";
+    a_break_in_a_nested_text_element_keeps_the_text_around_it:
+        r#"<w:p><w:r><w:t><w:t>one</w:t><w:br/><w:t>two</w:t></w:t></w:r></w:p>"#
+        => "one\\\ntwo\n";
+    an_instruction_outside_a_field_is_text_with_its_breaks:
+        r#"<w:p><w:r><w:instrText xml:space="preserve">line one<w:br/>line two</w:instrText></w:r></w:p>"#
+        => "line one\\\nline two\n";
+    an_instruction_inside_a_field_stays_hidden:
+        r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>QUOTE "a<w:br/>b"</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>result</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#
+        => "result\n";
+    a_break_directly_in_the_body_leads_the_next_paragraph:
+        r#"<w:p><w:r><w:t>one</w:t></w:r></w:p><w:br w:type="page"/><w:p><w:r><w:t>two</w:t></w:r></w:p>"#
+        => "<!-- page 1 -->\n\none\n\n<!-- page 2 -->\n\ntwo\n";
 }
 
-#[test]
-fn a_highlight_value_outside_the_enumeration_is_ignored() {
-    let body = format!(
-        "<w:p>{}{}{}</w:p>",
-        run(r#"<w:highlight w:val="darkGray"/>"#, "a "),
-        run(r#"<w:highlight w:val="YELLOW"/>"#, "b "),
-        run(r#"<w:highlight w:val="bogus"/>"#, "c"),
-    );
-
-    assert_eq!(markdown(&body), "<mark>a</mark> b c\n");
-}
-
-#[test]
-fn a_character_style_highlight_is_not_read_and_a_direct_one_is() {
-    assert_eq!(over_style(r#"<w:u w:val="none"/>"#), "<sup>x</sup>\n");
-    assert_eq!(
-        over_style(r#"<w:highlight w:val="green"/>"#),
-        "<u><mark><sup>x</sup></mark></u>\n"
-    );
+cases! {
+    over_style;
+    a_character_style_highlight_is_not_read_and_a_direct_one_is:
+        r#"<w:u w:val="none"/>"#
+        => "<sup>x</sup>\n",
+        r#"<w:highlight w:val="green"/>"#
+        => "<u><mark><sup>x</sup></mark></u>\n";
 }
 
 #[test]
@@ -89,44 +99,6 @@ fn a_vertical_alignment_outside_the_enumeration_is_ignored() {
     assert_eq!(
         over_style(r#"<w:vertAlign w:val="subscript"/>"#),
         "<u><sub>x</sub></u>\n"
-    );
-}
-
-#[test]
-fn a_break_in_a_text_element_breaks_at_its_position() {
-    let body = r#"<w:p><w:r><w:t>before<w:br/>after</w:t></w:r></w:p>"#;
-
-    assert_eq!(markdown(body), "before\\\nafter\n");
-}
-
-#[test]
-fn a_break_in_a_nested_text_element_keeps_the_text_around_it() {
-    let body = r#"<w:p><w:r><w:t><w:t>one</w:t><w:br/><w:t>two</w:t></w:t></w:r></w:p>"#;
-
-    assert_eq!(markdown(body), "one\\\ntwo\n");
-}
-
-#[test]
-fn an_instruction_outside_a_field_is_text_with_its_breaks() {
-    let body = r#"<w:p><w:r><w:instrText xml:space="preserve">line one<w:br/>line two</w:instrText></w:r></w:p>"#;
-
-    assert_eq!(markdown(body), "line one\\\nline two\n");
-}
-
-#[test]
-fn an_instruction_inside_a_field_stays_hidden() {
-    let body = r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>QUOTE "a<w:br/>b"</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>result</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#;
-
-    assert_eq!(markdown(body), "result\n");
-}
-
-#[test]
-fn a_break_directly_in_the_body_leads_the_next_paragraph() {
-    let body = r#"<w:p><w:r><w:t>one</w:t></w:r></w:p><w:br w:type="page"/><w:p><w:r><w:t>two</w:t></w:r></w:p>"#;
-
-    assert_eq!(
-        markdown(body),
-        "<!-- page 1 -->\n\none\n\n<!-- page 2 -->\n\ntwo\n"
     );
 }
 
@@ -157,39 +129,41 @@ fn hiding(body: &str) -> String {
     markdown_with(body, &[("styles", HIDING_STYLES)])
 }
 
-#[test]
-fn vanish_from_a_style_hides_the_run() {
-    let body = styled_paragraph("", r#"<w:rStyle w:val="CV"/>"#, "char")
-        + &styled_paragraph("PV", "", "para")
-        + &styled_paragraph("PVChild", "", "chain");
-    assert_eq!(hiding(&body), "\\[\\]\n\n\\[\\]\n\n\\[\\]\n");
+cases! {
+    hiding;
+    vanish_from_a_style_hides_the_run:
+        &(styled_paragraph("", r#"<w:rStyle w:val="CV"/>"#, "char")
+            + &styled_paragraph("PV", "", "para")
+            + &styled_paragraph("PVChild", "", "chain"))
+        => "\\[\\]\n\n\\[\\]\n\n\\[\\]\n";
+    vanish_in_two_style_levels_cancels_out: &styled_paragraph("PV", r#"<w:rStyle w:val="CV"/>"#, "both") => "\\[both\\]\n";
+    direct_vanish_sets_the_run_outright:
+        &(styled_paragraph("PV", r#"<w:vanish w:val="0"/>"#, "shown") + &styled_paragraph("", "<w:vanish/>", "hidden"))
+        => "\\[shown\\]\n\n\\[\\]\n";
+    double_strike_is_not_a_toggle:
+        &(styled_paragraph("PD", r#"<w:rStyle w:val="CD"/>"#, "both")
+            + &styled_paragraph("", r#"<w:rStyle w:val="CD"/><w:dstrike w:val="0"/>"#, "off"))
+        => "~~\\[both\\]~~\n\n\\[off\\]\n";
 }
 
-#[test]
-fn vanish_in_two_style_levels_cancels_out() {
-    let body = styled_paragraph("PV", r#"<w:rStyle w:val="CV"/>"#, "both");
-    assert_eq!(hiding(&body), "\\[both\\]\n");
-}
-
-#[test]
-fn direct_vanish_sets_the_run_outright() {
-    let body = styled_paragraph("PV", r#"<w:vanish w:val="0"/>"#, "shown")
-        + &styled_paragraph("", "<w:vanish/>", "hidden");
-    assert_eq!(hiding(&body), "\\[shown\\]\n\n\\[\\]\n");
-}
-
-#[test]
-fn vanish_on_in_the_defaults_is_not_switched_off_by_styles() {
-    let styles = HIDING_STYLES.replace(
-        "<w:rPrDefault><w:rPr/></w:rPrDefault>",
-        "<w:rPrDefault><w:rPr><w:vanish/></w:rPr></w:rPrDefault>",
-    );
-    let body = styled_paragraph("PV", r#"<w:rStyle w:val="CV"/>"#, "styles")
-        + &styled_paragraph("", r#"<w:vanish w:val="0"/>"#, "direct");
-    assert_eq!(
-        markdown_with(&body, &[("styles", &styles)]),
-        "\\[\\]\n\n\\[direct\\]\n"
-    );
+cases! {
+    markdown_with;
+    vanish_on_in_the_defaults_is_not_switched_off_by_styles:
+        &(styled_paragraph("PV", r#"<w:rStyle w:val="CV"/>"#, "styles")
+            + &styled_paragraph("", r#"<w:vanish w:val="0"/>"#, "direct")), &[("styles", &HIDING_STYLES.replace(
+            "<w:rPrDefault><w:rPr/></w:rPrDefault>",
+            "<w:rPrDefault><w:rPr><w:vanish/></w:rPr></w:rPrDefault>",
+        ))]
+        => "\\[\\]\n\n\\[direct\\]\n";
+    a_table_without_a_style_takes_the_default_table_style:
+        &format!(
+            "<w:tbl><w:tr><w:tc>{}</w:tc></w:tr></w:tbl>",
+            styled_paragraph("", "", "cell")
+        ), &[("styles", &HIDING_STYLES.replace(
+            r#"<w:style w:type="table" w:styleId="TV">"#,
+            r#"<w:style w:type="table" w:default="1" w:styleId="TV">"#,
+        ))]
+        => "| \\[\\] |\n| --- |\n";
 }
 
 #[test]
@@ -204,29 +178,6 @@ fn a_table_style_is_a_toggle_level_of_its_own() {
     assert_eq!(
         hiding(&body),
         "| \\[\\] |\n| --- |\n\n| \\[both\\] |\n| --- |\n"
-    );
-}
-
-#[test]
-fn double_strike_is_not_a_toggle() {
-    let body = styled_paragraph("PD", r#"<w:rStyle w:val="CD"/>"#, "both")
-        + &styled_paragraph("", r#"<w:rStyle w:val="CD"/><w:dstrike w:val="0"/>"#, "off");
-    assert_eq!(hiding(&body), "~~\\[both\\]~~\n\n\\[off\\]\n");
-}
-
-#[test]
-fn a_table_without_a_style_takes_the_default_table_style() {
-    let styles = HIDING_STYLES.replace(
-        r#"<w:style w:type="table" w:styleId="TV">"#,
-        r#"<w:style w:type="table" w:default="1" w:styleId="TV">"#,
-    );
-    let body = format!(
-        "<w:tbl><w:tr><w:tc>{}</w:tc></w:tr></w:tbl>",
-        styled_paragraph("", "", "cell")
-    );
-    assert_eq!(
-        markdown_with(&body, &[("styles", &styles)]),
-        "| \\[\\] |\n| --- |\n"
     );
 }
 

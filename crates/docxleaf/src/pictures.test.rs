@@ -1,5 +1,6 @@
 use super::*;
 use crate::error::ErrorKind;
+use crate::fixture::cases;
 use crate::fixture::docx_with_media;
 use crate::limits::Limits;
 use crate::options::Options;
@@ -100,49 +101,32 @@ fn known_types_come_from_the_content_type_and_then_the_extension() {
     assert_eq!(known_extension("word/media/noextension"), None);
 }
 
-#[test]
-fn images_stay_a_path_by_default() {
-    let body = paragraph(&picture("A cat", "rId1"));
-    let rels = relationship("rId1", "media/a.png");
-
-    let text = text_of(
-        &body,
-        &rels,
-        &[("word/media/a.png", b"abc")],
-        &Options::default(),
-    );
-
-    assert_eq!(text, "![A cat](word/media/a.png)\n");
-}
-
-#[test]
-fn an_embedded_image_is_a_reference_and_one_definition() {
-    let body = paragraph(&picture("A cat", "rId1"));
-    let rels = relationship("rId1", "media/a.png");
-
-    let text = text_of(&body, &rels, &[("word/media/a.png", b"abc")], &embedding());
-
-    assert_eq!(
-        text,
-        "![A cat][image-1]\n\n[image-1]: data:image/png;base64,YWJj\n"
-    );
-}
-
-#[test]
-fn a_picture_used_twice_has_one_definition() {
-    let body = format!(
-        "{}{}",
-        paragraph(&picture("one", "rId1")),
-        paragraph(&picture("two", "rId1"))
-    );
-    let rels = relationship("rId1", "media/a.png");
-
-    let text = text_of(&body, &rels, &[("word/media/a.png", b"abc")], &embedding());
-
-    assert_eq!(
-        text,
-        "![one][image-1]\n\n![two][image-1]\n\n[image-1]: data:image/png;base64,YWJj\n"
-    );
+cases! {
+    text_of;
+    images_stay_a_path_by_default:
+        &paragraph(&picture("A cat", "rId1")), &relationship("rId1", "media/a.png"), &[("word/media/a.png", b"abc")], &Options::default()
+        => "![A cat](word/media/a.png)\n";
+    an_embedded_image_is_a_reference_and_one_definition:
+        &paragraph(&picture("A cat", "rId1")), &relationship("rId1", "media/a.png"), &[("word/media/a.png", b"abc")], &embedding()
+        => "![A cat][image-1]\n\n[image-1]: data:image/png;base64,YWJj\n";
+    a_picture_used_twice_has_one_definition:
+        &format!(
+            "{}{}",
+            paragraph(&picture("one", "rId1")),
+            paragraph(&picture("two", "rId1"))
+        ), &relationship("rId1", "media/a.png"), &[("word/media/a.png", b"abc")], &embedding()
+        => "![one][image-1]\n\n![two][image-1]\n\n[image-1]: data:image/png;base64,YWJj\n";
+    a_missing_part_keeps_the_path:
+        &paragraph(&picture("gone", "rId1")), &relationship("rId1", "media/gone.png"), &[], &embedding()
+        => "![gone](word/media/gone.png)\n";
+    an_external_picture_keeps_its_url:
+        &paragraph(&picture("far", "rId1")), &format!(
+            r#"<Relationship Id="rId1" Type="{IMAGE_TYPE}" Target="media/a.png" TargetMode="External"/>"#
+        ), &[("word/media/a.png", b"abc")], &embedding()
+        => "![far](media/a.png)\n";
+    a_part_of_an_unknown_type_keeps_the_path:
+        &paragraph(&picture("odd", "rId1")), &relationship("rId1", "media/a.dat"), &[("word/media/a.dat", b"abc")], &embedding()
+        => "![odd](word/media/a.dat)\n";
 }
 
 #[test]
@@ -200,39 +184,6 @@ fn a_header_picture_is_numbered_where_it_shows_and_repeats_with_one_definition()
     assert!(text.ends_with(
         "[image-1]: data:image/png;base64,SEg=\n[image-2]: data:image/png;base64,QQ==\n"
     ));
-}
-
-#[test]
-fn a_missing_part_keeps_the_path() {
-    let body = paragraph(&picture("gone", "rId1"));
-    let rels = relationship("rId1", "media/gone.png");
-
-    assert_eq!(
-        text_of(&body, &rels, &[], &embedding()),
-        "![gone](word/media/gone.png)\n"
-    );
-}
-
-#[test]
-fn an_external_picture_keeps_its_url() {
-    let body = paragraph(&picture("far", "rId1"));
-    let rels = format!(
-        r#"<Relationship Id="rId1" Type="{IMAGE_TYPE}" Target="media/a.png" TargetMode="External"/>"#
-    );
-
-    let text = text_of(&body, &rels, &[("word/media/a.png", b"abc")], &embedding());
-
-    assert_eq!(text, "![far](media/a.png)\n");
-}
-
-#[test]
-fn a_part_of_an_unknown_type_keeps_the_path() {
-    let body = paragraph(&picture("odd", "rId1"));
-    let rels = relationship("rId1", "media/a.dat");
-
-    let text = text_of(&body, &rels, &[("word/media/a.dat", b"abc")], &embedding());
-
-    assert_eq!(text, "![odd](word/media/a.dat)\n");
 }
 
 #[test]

@@ -7,6 +7,7 @@ use crate::doc::tests::markdown;
 use crate::doc::tests::point_at;
 use crate::doc::tests::styled;
 use crate::doc::tests::styles;
+use crate::fixture::cases;
 use crate::fixture::word::WordParagraph;
 use crate::fixture::word::WordStyle;
 use crate::fixture::word::word_97;
@@ -118,13 +119,11 @@ fn a_heading_in_a_cell_keeps_its_style_emphasis() {
     );
 }
 
-#[test]
-fn headings_past_level_six_read_as_level_six() {
-    let text = markdown(&[
-        styled("Deep\r", 0, &[0x40, 0x26, 8]),
-        styled("Body\r", 0, &[0x40, 0x26, 9]),
-    ]);
-    assert_eq!(text, "###### Deep\n\nBody\n");
+cases! {
+    markdown;
+    headings_past_level_six_read_as_level_six:
+        &[styled("Deep\r", 0, &[0x40, 0x26, 8]), styled("Body\r", 0, &[0x40, 0x26, 9])]
+        => "###### Deep\n\nBody\n";
 }
 
 #[test]

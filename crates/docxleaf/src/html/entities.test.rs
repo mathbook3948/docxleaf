@@ -1,4 +1,5 @@
 use super::*;
+use crate::fixture::cases;
 
 #[test]
 fn the_table_is_sorted_for_binary_search() {
@@ -8,10 +9,7 @@ fn the_table_is_sorted_for_binary_search() {
     }));
 }
 
-#[test]
-fn names_are_case_sensitive() {
-    assert_eq!(named("Eacute"), Some('É'));
-    assert_eq!(named("eacute"), Some('é'));
-    assert_eq!(named("EACUTE"), None);
-    assert_eq!(named("apos"), Some('\''));
+cases! {
+    named;
+    names_are_case_sensitive: "Eacute" => Some('É'), "eacute" => Some('é'), "EACUTE" => None, "apos" => Some('\'');
 }

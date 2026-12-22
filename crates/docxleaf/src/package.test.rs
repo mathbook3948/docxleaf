@@ -1,6 +1,7 @@
 use super::*;
 use crate::fixture;
 use crate::fixture::R;
+use crate::fixture::cases;
 
 const RELS_OPEN: &str =
     r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#;
@@ -371,10 +372,7 @@ fn a_related_part_resolves_targets_from_its_own_folder() {
     );
 }
 
-#[test]
-fn escapes_of_control_characters_stay_escaped() {
-    assert_eq!(
-        percent_decode("media/a%0Eb%01c%09d%20e.png"),
-        "media/a%0Eb%01c\td e.png"
-    );
+cases! {
+    percent_decode;
+    escapes_of_control_characters_stay_escaped: "media/a%0Eb%01c%09d%20e.png" => "media/a%0Eb%01c\td e.png";
 }

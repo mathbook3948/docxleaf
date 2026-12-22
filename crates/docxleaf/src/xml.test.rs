@@ -1,5 +1,6 @@
 use super::*;
 use crate::fixture::W;
+use crate::fixture::cases;
 use crate::fixture::parse_xml as parse;
 
 fn parse_str(text: &str) -> Result<Tree, Error> {
@@ -56,52 +57,29 @@ fn alternate_text(body: &str) -> String {
     parse_str(&alternate(body)).unwrap().root().text()
 }
 
-#[test]
-fn reads_an_understood_choice_instead_of_the_fallback() {
-    let text = alternate_text(
-        r#"<mc:Choice Requires="wps"><w:t>new</w:t></mc:Choice><mc:Fallback><w:t>old</w:t></mc:Fallback>"#,
-    );
-
-    assert_eq!(text, "new");
-}
-
-#[test]
-fn skips_a_choice_requiring_an_unknown_namespace() {
-    let later = alternate_text(
-        r#"<mc:Choice Requires="c14"><w:t>one</w:t></mc:Choice><mc:Choice Requires="w14"><w:t>two</w:t></mc:Choice><mc:Fallback><w:t>old</w:t></mc:Fallback>"#,
-    );
-    let fallback = alternate_text(
-        r#"<mc:Choice Requires="c14"><w:t>one</w:t></mc:Choice><mc:Fallback><w:t>old</w:t></mc:Fallback>"#,
-    );
-
-    assert_eq!(later, "two");
-    assert_eq!(fallback, "old");
-}
-
-#[test]
-fn selects_a_choice_with_two_prefixes_only_when_both_are_understood() {
-    let both = alternate_text(
-        r#"<mc:Choice Requires="wps w14"><w:t>both</w:t></mc:Choice><mc:Fallback><w:t>old</w:t></mc:Fallback>"#,
-    );
-    let one = alternate_text(
-        r#"<mc:Choice Requires="wps c14"><w:t>both</w:t></mc:Choice><mc:Fallback><w:t>old</w:t></mc:Fallback>"#,
-    );
-
-    assert_eq!(both, "both");
-    assert_eq!(one, "old");
-}
-
-#[test]
-fn needs_a_prefix_declared_in_scope() {
-    let undeclared = alternate_text(
-        r#"<mc:Choice Requires="nope"><w:t>new</w:t></mc:Choice><mc:Fallback><w:t>old</w:t></mc:Fallback>"#,
-    );
-    let on_choice = alternate_text(
-        r#"<mc:Choice Requires="x" xmlns:x="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup"><w:t>new</w:t></mc:Choice><mc:Fallback><w:t>old</w:t></mc:Fallback>"#,
-    );
-
-    assert_eq!(undeclared, "old");
-    assert_eq!(on_choice, "new");
+cases! {
+    alternate_text;
+    reads_an_understood_choice_instead_of_the_fallback:
+        r#"<mc:Choice Requires="wps"><w:t>new</w:t></mc:Choice><mc:Fallback><w:t>old</w:t></mc:Fallback>"#
+        => "new";
+    skips_a_choice_requiring_an_unknown_namespace:
+        r#"<mc:Choice Requires="c14"><w:t>one</w:t></mc:Choice><mc:Choice Requires="w14"><w:t>two</w:t></mc:Choice><mc:Fallback><w:t>old</w:t></mc:Fallback>"#
+        => "two",
+        r#"<mc:Choice Requires="c14"><w:t>one</w:t></mc:Choice><mc:Fallback><w:t>old</w:t></mc:Fallback>"#
+        => "old";
+    selects_a_choice_with_two_prefixes_only_when_both_are_understood:
+        r#"<mc:Choice Requires="wps w14"><w:t>both</w:t></mc:Choice><mc:Fallback><w:t>old</w:t></mc:Fallback>"#
+        => "both",
+        r#"<mc:Choice Requires="wps c14"><w:t>both</w:t></mc:Choice><mc:Fallback><w:t>old</w:t></mc:Fallback>"#
+        => "old";
+    needs_a_prefix_declared_in_scope:
+        r#"<mc:Choice Requires="nope"><w:t>new</w:t></mc:Choice><mc:Fallback><w:t>old</w:t></mc:Fallback>"#
+        => "old",
+        r#"<mc:Choice Requires="x" xmlns:x="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup"><w:t>new</w:t></mc:Choice><mc:Fallback><w:t>old</w:t></mc:Fallback>"#
+        => "new";
+    resolves_nested_alternate_content_on_its_own:
+        r#"<mc:Choice Requires="wps"><mc:AlternateContent><mc:Choice Requires="c14"><w:t>inner new</w:t></mc:Choice><mc:Fallback><w:t>inner old</w:t></mc:Fallback></mc:AlternateContent></mc:Choice><mc:Fallback><w:t>outer old</w:t></mc:Fallback>"#
+        => "inner old";
 }
 
 #[test]
@@ -113,15 +91,6 @@ fn drops_alternate_content_with_no_understood_choice_and_no_fallback() {
     let root = tree.root();
 
     assert!(root.children().next().is_none());
-}
-
-#[test]
-fn resolves_nested_alternate_content_on_its_own() {
-    let text = alternate_text(
-        r#"<mc:Choice Requires="wps"><mc:AlternateContent><mc:Choice Requires="c14"><w:t>inner new</w:t></mc:Choice><mc:Fallback><w:t>inner old</w:t></mc:Fallback></mc:AlternateContent></mc:Choice><mc:Fallback><w:t>outer old</w:t></mc:Fallback>"#,
-    );
-
-    assert_eq!(text, "inner old");
 }
 
 #[test]
