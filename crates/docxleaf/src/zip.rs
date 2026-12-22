@@ -402,10 +402,10 @@ fn read_u64(bytes: &[u8], at: usize) -> Option<u64> {
     Some(u64::from_le_bytes(field))
 }
 
-const CRC_TABLE: [u32; 256] = crc_table();
+const CRC_TABLES: [[u32; 256]; 8] = crc_tables();
 
-const fn crc_table() -> [u32; 256] {
-    let mut table = [0u32; 256];
+const fn crc_tables() -> [[u32; 256]; 8] {
+    let mut tables = [[0u32; 256]; 8];
     let mut index = 0;
     while index < 256 {
         let mut value = index as u32;
@@ -418,17 +418,40 @@ const fn crc_table() -> [u32; 256] {
             };
             bit += 1;
         }
-        table[index] = value;
+        tables[0][index] = value;
         index += 1;
     }
-    table
+    let mut table = 1;
+    while table < 8 {
+        let mut index = 0;
+        while index < 256 {
+            let before = tables[table - 1][index];
+            tables[table][index] = (before >> 8) ^ tables[0][(before & 0xFF) as usize];
+            index += 1;
+        }
+        table += 1;
+    }
+    tables
 }
 
 pub(crate) fn crc32(data: &[u8]) -> u32 {
+    let [t0, t1, t2, t3, t4, t5, t6, t7] = &CRC_TABLES;
+    let at = |table: &[u32; 256], byte: u8| table[usize::from(byte)];
     let mut crc = SATURATED_32;
-    for &byte in data {
-        let index = usize::from((crc as u8) ^ byte);
-        crc = CRC_TABLE.get(index).copied().unwrap_or_default() ^ (crc >> 8);
+    let (words, rest) = data.as_chunks::<8>();
+    for [a, b, c, d, e, f, g, h] in words {
+        let [a, b, c, d] = (u32::from_le_bytes([*a, *b, *c, *d]) ^ crc).to_le_bytes();
+        crc = at(t7, a)
+            ^ at(t6, b)
+            ^ at(t5, c)
+            ^ at(t4, d)
+            ^ at(t3, *e)
+            ^ at(t2, *f)
+            ^ at(t1, *g)
+            ^ at(t0, *h);
+    }
+    for byte in rest {
+        crc = at(t0, (crc as u8) ^ byte) ^ (crc >> 8);
     }
     !crc
 }

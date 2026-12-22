@@ -25,6 +25,13 @@ cases! {
         vec![plain("&amp; &#35; &#x41; & &x R&D a&b; &1;")]
         => "\\&amp; \\&#35; \\&#x41; & &x R&D a\\&b; &1;\n";
     line_start_inside_emphasis_is_not_escaped: vec![styled("- x", style(true, false, false))] => "**- x**\n";
+    a_lone_text_loses_the_line_ends_and_spaces_around_it:
+        vec![plain(" \n a_b \r\n")]
+        => "a\\_b\n",
+        vec![plain(" \r\n ")]
+        => "",
+        vec![plain("a\nb")]
+        => "a\\\nb\n";
     tabs_and_nbsp_are_kept_inside_lines: vec![plain("a\tb\u{a0}c")] => "a\tb\u{a0}c\n";
     link_renders_text_and_destination: vec![link("https://a.b/c", vec![plain("site")])] => "[site](https://a.b/c)\n";
     link_destination_is_wrapped_for_spaces_parentheses_and_angles:

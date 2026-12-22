@@ -412,12 +412,15 @@ impl<'a> Filler<'a> {
 
     fn fill(&mut self, text: &str) -> String {
         let mut out = String::with_capacity(text.len());
-        for character in text.chars() {
-            match slot_index(character) {
-                Some(index) => out.push_str(self.value(index)),
-                None => out.push(character),
+        let mut copied = 0;
+        for (at, byte) in text.bytes().enumerate() {
+            if let Some(index) = slot_index(char::from(byte)) {
+                out.push_str(text.get(copied..at).unwrap_or_default());
+                out.push_str(self.value(index));
+                copied = at.saturating_add(1);
             }
         }
+        out.push_str(text.get(copied..).unwrap_or_default());
         out
     }
 }

@@ -2,6 +2,7 @@ use crate::xml::is_document_char;
 
 const PRIVATE_USE_BASE: u32 = 0xF000;
 const PRIVATE_USE_SPACE: u32 = 0xF020;
+const PRIVATE_USE_LEAD: u8 = 0xEE;
 const PRIVATE_USE_GLYPHS: std::ops::RangeInclusive<u32> = 0xF020..=0xF0FF;
 
 type Table = &'static [(u8, char)];
@@ -22,7 +23,7 @@ pub(crate) fn to_unicode(font: &str, code: u32) -> Option<char> {
 }
 
 pub(crate) fn without_private_use(text: String) -> String {
-    if text.chars().any(is_private_use) {
+    if text.bytes().any(|byte| byte >= PRIVATE_USE_LEAD) && text.chars().any(is_private_use) {
         text.chars()
             .filter(|character| !is_private_use(*character))
             .collect()

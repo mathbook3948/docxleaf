@@ -15,14 +15,21 @@ pub(crate) fn is_anchor_name(name: &str) -> bool {
 }
 
 pub(crate) fn resolve(document: &mut Document) {
-    for_each_blocks(document, &mut hoist_from_code);
     let mut targets = HashSet::new();
-    document.for_each_inlines(&mut |inlines, _| collect_targets(inlines, &mut targets));
-    let mut placed = HashSet::new();
-    document.for_each_inlines(&mut |inlines, running| {
-        place_anchors(inlines, running, &targets, &mut placed);
+    let mut anchored = false;
+    document.for_each_inlines(&mut |inlines, _| {
+        anchored |= collect_targets(inlines, &mut targets);
     });
-    document.for_each_inlines(&mut |inlines, _| unwrap_dangling(inlines, &placed));
+    let mut placed = HashSet::new();
+    if anchored {
+        for_each_blocks(document, &mut hoist_from_code);
+        document.for_each_inlines(&mut |inlines, running| {
+            place_anchors(inlines, running, &targets, &mut placed);
+        });
+    }
+    if !targets.is_empty() {
+        document.for_each_inlines(&mut |inlines, _| unwrap_dangling(inlines, &placed));
+    }
 }
 
 fn for_each_blocks(document: &mut Document, visit: &mut impl FnMut(&mut Vec<Block>)) {
@@ -109,15 +116,21 @@ fn take_anchors(inlines: &mut Vec<Inline>, anchors: &mut Vec<Inline>) {
     }
 }
 
-fn collect_targets(inlines: &[Inline], targets: &mut HashSet<String>) {
+fn collect_targets(inlines: &[Inline], targets: &mut HashSet<String>) -> bool {
+    let mut anchored = false;
     for inline in inlines {
-        if let Inline::Link { target, inlines } = inline {
-            if let Some(name) = target.strip_prefix('#') {
-                targets.insert(name.to_string());
+        match inline {
+            Inline::Anchor(_) => anchored = true,
+            Inline::Link { target, inlines } => {
+                if let Some(name) = target.strip_prefix('#') {
+                    targets.insert(name.to_string());
+                }
+                anchored |= collect_targets(inlines, targets);
             }
-            collect_targets(inlines, targets);
+            _ => {}
         }
     }
+    anchored
 }
 
 fn place_anchors(

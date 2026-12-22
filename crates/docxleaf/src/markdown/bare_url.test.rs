@@ -2,6 +2,8 @@ use crate::fixture::cases;
 use crate::markdown::tests::link;
 use crate::markdown::tests::plain;
 use crate::markdown::tests::render_inlines;
+use crate::markdown::tests::style;
+use crate::markdown::tests::styled;
 use crate::model::Inline;
 
 use super::*;
@@ -75,6 +77,9 @@ cases! {
         => "see [http://a.com/my\\_file](http://a.com/my_file). now\n",
         vec![plain("(www.a.com/x_y)")]
         => "([www.a.com/x\\_y](http://www.a.com/x_y))\n";
+    a_bare_url_after_text_already_written_is_written_as_a_link:
+        vec![styled("a_b* ", style(true, false, false)), plain("at http://a.com/my_file!"), plain("[x]")]
+        => "**a\\_b\\*** at [http://a.com/my\\_file\\!\\[x\\]](http://a.com/my_file![x])\n";
     a_bare_url_without_escapes_stays_text: vec![plain("see https://example.com/a/b. now")] => "see https://example.com/a/b. now\n";
     a_bare_url_before_an_escaped_character_is_written_as_a_link:
         vec![plain("http://a.b** and http://c.d<e>")]

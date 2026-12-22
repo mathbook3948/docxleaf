@@ -60,10 +60,28 @@ impl Host {
 pub(super) fn github_links(markdown: &str) -> Vec<BareUrl> {
     let bytes = markdown.as_bytes();
     let mut found = Vec::new();
+    if !bytes.contains(&b'.') && !bytes.contains(&b':') {
+        return found;
+    }
     let mut host = Host::default();
     let mut stop = 0;
     let mut index = 0;
     while index < bytes.len() {
+        let rest = bytes.get(index..).unwrap_or_default();
+        let skipped = rest
+            .windows(2)
+            .position(|pair| {
+                matches!(
+                    pair,
+                    [b'h' | b'H' | b'f' | b'F', b't' | b'T'] | [b'w', b'w']
+                )
+            })
+            .unwrap_or(rest.len());
+        crate::work::Work::BareUrl.add(skipped);
+        index = index.saturating_add(skipped);
+        if index >= bytes.len() {
+            break;
+        }
         crate::work::Work::BareUrl.add(1);
         let Some((host_start, needs_scheme)) = link_start(bytes, index) else {
             index = index.saturating_add(1);
