@@ -122,12 +122,6 @@ pub(crate) fn word_streams(
     let index = |value: usize| u32::try_from(value).unwrap();
     let mut word = vec![0u8; TEXT_AT];
     let mut table = Vec::new();
-    let put16 = |bytes: &mut Vec<u8>, at: usize, value: u16| {
-        bytes[at..at + 2].copy_from_slice(&value.to_le_bytes());
-    };
-    let put32 = |bytes: &mut Vec<u8>, at: usize, value: u32| {
-        bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
-    };
     put16(&mut word, 0, 0xA5EC);
     put16(&mut word, 2, 0x00C1);
     put16(&mut word, 0x0A, 0x0200);
@@ -147,20 +141,7 @@ pub(crate) fn word_streams(
         let mut papx = paragraph.style.to_le_bytes().to_vec();
         papx.extend_from_slice(paragraph.sprms);
         runs.push((index(start), index(word.len()), papx));
-        let mut edges = vec![(0, &[][..])];
-        edges.extend_from_slice(paragraph.runs);
-        for (at, (from, sprms)) in edges.iter().enumerate() {
-            let to = edges
-                .get(at + 1)
-                .map_or((word.len() - start) / 2, |next| next.0);
-            if from < &to {
-                looks.push((
-                    index(start + from * 2),
-                    index(start + to * 2),
-                    sprms.to_vec(),
-                ));
-            }
-        }
+        looks.extend(run_looks(paragraph.runs, start, word.len(), 2));
     }
     put32(&mut word, 64 + 3 * 4, index(characters));
     let mut pages = Vec::new();
@@ -196,40 +177,7 @@ pub(crate) fn word_streams(
         word.extend(fkp);
         remaining = &remaining[count..];
     }
-    let mut character_pages = Vec::new();
-    let mut remaining = looks.as_slice();
-    while !remaining.is_empty() {
-        word.resize(word.len().next_multiple_of(PAGE), 0);
-        let page = word.len() / PAGE;
-        let mut fkp = vec![0u8; PAGE];
-        let mut count = 0;
-        let mut used = 0;
-        while count < remaining.len() {
-            let size = (remaining[count].2.len() + 2) & !1;
-            if 5 * (count + 1) + 4 + used + size + 1 > PAGE {
-                break;
-            }
-            used += size;
-            count += 1;
-        }
-        assert!(count > 0, "a run's properties do not fit one page");
-        let mut offset = PAGE - 1;
-        for (slot, (start, end, chpx)) in remaining[..count].iter().enumerate() {
-            put32(&mut fkp, slot * 4, *start);
-            put32(&mut fkp, (slot + 1) * 4, *end);
-            if chpx.is_empty() {
-                continue;
-            }
-            offset = (offset - chpx.len() - 1) & !1;
-            fkp[offset] = u8::try_from(chpx.len()).unwrap();
-            fkp[offset + 1..offset + 1 + chpx.len()].copy_from_slice(chpx);
-            fkp[(count + 1) * 4 + slot] = u8::try_from(offset / 2).unwrap();
-        }
-        fkp[PAGE - 1] = u8::try_from(count).unwrap();
-        character_pages.push((remaining[0].0, remaining[count - 1].1, page));
-        word.extend(fkp);
-        remaining = &remaining[count..];
-    }
+    let character_pages = pack(&mut word, &looks, false);
     let mut sepx_at = Vec::new();
     for (_, sprms) in sections {
         sepx_at.push(index(word.len()));
@@ -281,16 +229,7 @@ pub(crate) fn word_streams(
     }
     pointer(&mut word, 2, &mut table, sheet);
     if !sections.is_empty() {
-        let mut plc = 0u32.to_le_bytes().to_vec();
-        for (end, _) in sections {
-            plc.extend_from_slice(&end.to_le_bytes());
-        }
-        for sepx in &sepx_at {
-            plc.extend_from_slice(&[0, 0]);
-            plc.extend_from_slice(&sepx.to_le_bytes());
-            plc.extend_from_slice(&[0; 6]);
-        }
-        pointer(&mut word, 12, &mut table, plc);
+        pointer(&mut word, 12, &mut table, section_plc(sections, &sepx_at));
     }
     (word, table)
 }
@@ -307,6 +246,101 @@ fn bin_table(pages: &[(u32, u32, usize)]) -> Vec<u8> {
         bins.extend_from_slice(&u32::try_from(*page).unwrap().to_le_bytes());
     }
     bins
+}
+
+fn pack(
+    word: &mut Vec<u8>,
+    runs: &[(u32, u32, Vec<u8>)],
+    paragraphs: bool,
+) -> Vec<(u32, u32, usize)> {
+    const PAGE: usize = 512;
+    let entry = if paragraphs { 7 } else { 1 };
+    let mut bins: Vec<(u32, u32, usize)> = Vec::new();
+    let mut remaining = runs;
+    while !remaining.is_empty() {
+        word.resize(word.len().next_multiple_of(PAGE), 0);
+        let page = word.len() / PAGE;
+        let mut fkp = vec![0u8; PAGE];
+        let mut count = 0;
+        let mut used = 0;
+        while count < remaining.len() {
+            let size = (remaining[count].2.len() + 2) & !1;
+            if 4 * (count + 2) + entry * (count + 1) + used + size + 1 > PAGE {
+                break;
+            }
+            used += size;
+            count += 1;
+        }
+        assert!(count > 0, "a run's properties do not fit one page");
+        let mut offset = PAGE - 1;
+        for (slot, (start, end, bytes)) in remaining[..count].iter().enumerate() {
+            put32(&mut fkp, slot * 4, *start);
+            put32(&mut fkp, (slot + 1) * 4, *end);
+            if bytes.is_empty() {
+                continue;
+            }
+            offset = (offset - bytes.len() - 1) & !1;
+            fkp[offset] = u8::try_from(if paragraphs {
+                bytes.len() / 2
+            } else {
+                bytes.len()
+            })
+            .unwrap();
+            fkp[offset + 1..offset + 1 + bytes.len()].copy_from_slice(bytes);
+            fkp[(count + 1) * 4 + slot * entry] = u8::try_from(offset / 2).unwrap();
+        }
+        fkp[PAGE - 1] = u8::try_from(count).unwrap();
+        bins.push((remaining[0].0, remaining[count - 1].1, page));
+        word.extend(fkp);
+        remaining = &remaining[count..];
+    }
+    bins
+}
+
+fn put16(bytes: &mut [u8], at: usize, value: u16) {
+    bytes[at..at + 2].copy_from_slice(&value.to_le_bytes());
+}
+
+fn put32(bytes: &mut [u8], at: usize, value: u32) {
+    bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+}
+
+fn run_looks(
+    runs: &[(usize, &[u8])],
+    start: usize,
+    end: usize,
+    width: usize,
+) -> Vec<(u32, u32, Vec<u8>)> {
+    let index = |value: usize| u32::try_from(value).unwrap();
+    let mut edges = vec![(0, &[][..])];
+    edges.extend_from_slice(runs);
+    let mut looks = Vec::new();
+    for (at, (from, sprms)) in edges.iter().enumerate() {
+        let to = edges
+            .get(at + 1)
+            .map_or((end - start) / width, |next| next.0);
+        if from < &to {
+            looks.push((
+                index(start + from * width),
+                index(start + to * width),
+                sprms.to_vec(),
+            ));
+        }
+    }
+    looks
+}
+
+fn section_plc(sections: &[(u32, &[u8])], sepx_at: &[u32]) -> Vec<u8> {
+    let mut plc = 0u32.to_le_bytes().to_vec();
+    for (end, _) in sections {
+        plc.extend_from_slice(&end.to_le_bytes());
+    }
+    for sepx in sepx_at {
+        plc.extend_from_slice(&[0, 0]);
+        plc.extend_from_slice(&sepx.to_le_bytes());
+        plc.extend_from_slice(&[0; 6]);
+    }
+    plc
 }
 
 fn papx_size(papx: &[u8]) -> usize {
@@ -338,14 +372,7 @@ pub(crate) fn word_6(file: &Word6<'_>) -> Vec<u8> {
 
 pub(crate) fn word_6_stream(file: &Word6<'_>) -> Vec<u8> {
     const TEXT_AT: usize = 0x300;
-    const PAGE: usize = 512;
     let index = |value: usize| u32::try_from(value).unwrap();
-    let put16 = |bytes: &mut Vec<u8>, at: usize, value: u16| {
-        bytes[at..at + 2].copy_from_slice(&value.to_le_bytes());
-    };
-    let put32 = |bytes: &mut Vec<u8>, at: usize, value: u32| {
-        bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
-    };
     let width = if file.wide { 2 } else { 1 };
     let mut word = vec![0u8; TEXT_AT];
     put16(&mut word, 0, 0xA5DC);
@@ -362,20 +389,7 @@ pub(crate) fn word_6_stream(file: &Word6<'_>) -> Vec<u8> {
         papx.extend_from_slice(paragraph.sprms);
         papx.resize(papx.len().next_multiple_of(2), 0);
         paragraphs.push((index(start), index(word.len()), papx));
-        let mut edges = vec![(0, &[][..])];
-        edges.extend_from_slice(paragraph.runs);
-        for (at, (from, sprms)) in edges.iter().enumerate() {
-            let to = edges
-                .get(at + 1)
-                .map_or((word.len() - start) / width, |next| next.0);
-            if from < &to {
-                looks.push((
-                    index(start + from * width),
-                    index(start + to * width),
-                    sprms.to_vec(),
-                ));
-            }
-        }
+        looks.extend(run_looks(paragraph.runs, start, word.len(), width));
     }
     let main = word.len();
     let mut headers = Vec::new();
@@ -410,47 +424,7 @@ pub(crate) fn word_6_stream(file: &Word6<'_>) -> Vec<u8> {
         put32(&mut word, 0x192 + 18 * 8 + 4, index(boxes.len()));
         word.extend(boxes);
     }
-    let pack = |word: &mut Vec<u8>, runs: &[(u32, u32, Vec<u8>)], paragraphs: bool| {
-        let entry = if paragraphs { 7 } else { 1 };
-        let mut bins: Vec<(u32, u32, usize)> = Vec::new();
-        let mut remaining = runs;
-        while !remaining.is_empty() {
-            word.resize(word.len().next_multiple_of(PAGE), 0);
-            let page = word.len() / PAGE;
-            let mut fkp = vec![0u8; PAGE];
-            let mut count = 0;
-            let mut used = 0;
-            while count < remaining.len() {
-                let size = (remaining[count].2.len() + 2) & !1;
-                if 4 * (count + 2) + entry * (count + 1) + used + size + 1 > PAGE {
-                    break;
-                }
-                used += size;
-                count += 1;
-            }
-            assert!(count > 0, "a run's properties do not fit one page");
-            let mut offset = PAGE - 1;
-            for (slot, (start, end, bytes)) in remaining[..count].iter().enumerate() {
-                put32(&mut fkp, slot * 4, *start);
-                put32(&mut fkp, (slot + 1) * 4, *end);
-                if bytes.is_empty() {
-                    continue;
-                }
-                offset = (offset - bytes.len() - 1) & !1;
-                fkp[offset] = u8::try_from(if paragraphs {
-                    bytes.len() / 2
-                } else {
-                    bytes.len()
-                })
-                .unwrap();
-                fkp[offset + 1..offset + 1 + bytes.len()].copy_from_slice(bytes);
-                fkp[(count + 1) * 4 + slot * entry] = u8::try_from(offset / 2).unwrap();
-            }
-            fkp[PAGE - 1] = u8::try_from(count).unwrap();
-            bins.push((remaining[0].0, remaining[count - 1].1, page));
-            word.extend(fkp);
-            remaining = &remaining[count..];
-        }
+    let bin_table = |bins: Vec<(u32, u32, usize)>| {
         let mut plc = Vec::new();
         for (start, _, _) in &bins {
             plc.extend_from_slice(&start.to_le_bytes());
@@ -463,8 +437,8 @@ pub(crate) fn word_6_stream(file: &Word6<'_>) -> Vec<u8> {
         }
         plc
     };
-    let paragraph_bins = pack(&mut word, &paragraphs, true);
-    let character_bins = pack(&mut word, &looks, false);
+    let paragraph_bins = bin_table(pack(&mut word, &paragraphs, true));
+    let character_bins = bin_table(pack(&mut word, &looks, false));
     let mut sheet = vec![0u8; 16];
     put16(&mut sheet, 0, 14);
     put16(&mut sheet, 2, u16::try_from(file.styles.len()).unwrap());
@@ -505,18 +479,11 @@ pub(crate) fn word_6_stream(file: &Word6<'_>) -> Vec<u8> {
         word.extend_from_slice(&u16::try_from(sprms.len()).unwrap().to_le_bytes());
         word.extend_from_slice(sprms);
     }
-    let mut sections = Vec::new();
-    if !file.sections.is_empty() {
-        sections.extend_from_slice(&0u32.to_le_bytes());
-        for (end, _) in file.sections {
-            sections.extend_from_slice(&end.to_le_bytes());
-        }
-        for sepx in &sepx_at {
-            sections.extend_from_slice(&[0, 0]);
-            sections.extend_from_slice(&sepx.to_le_bytes());
-            sections.extend_from_slice(&[0; 6]);
-        }
-    }
+    let sections = if file.sections.is_empty() {
+        Vec::new()
+    } else {
+        section_plc(file.sections, &sepx_at)
+    };
     for (pair, data) in [
         (1, sheet),
         (6, sections),
