@@ -60,6 +60,9 @@ impl Host {
 pub(super) fn github_links(markdown: &str) -> Vec<BareUrl> {
     let bytes = markdown.as_bytes();
     let mut found = Vec::new();
+    if !bytes.contains(&b'.') && !bytes.contains(&b':') {
+        return found;
+    }
     let mut host = Host::default();
     let mut stop = 0;
     let mut index = 0;
