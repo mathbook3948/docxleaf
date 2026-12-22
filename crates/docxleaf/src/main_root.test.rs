@@ -4,6 +4,7 @@ use crate::fixture::PACKAGE_RELS;
 use crate::fixture::R;
 use crate::fixture::W;
 use crate::fixture::W14;
+use crate::fixture::cases;
 use crate::fixture::zip_deflated;
 use crate::to_markdown;
 use crate::to_markdown_with;
@@ -71,81 +72,60 @@ fn root(name: &str, inner: &str) -> String {
     format!(r#"<{name} {}>{inner}</{name}>"#, namespaces())
 }
 
-#[test]
-fn an_alternate_content_root_reads_the_choice_it_understands() {
-    let main = alternate(&document(&para("choice")), &document(&para("fallback")));
-
-    assert_eq!(read(&main).unwrap(), "choice\n");
-}
-
-#[test]
-fn an_alternate_content_root_reads_the_fallback_when_no_choice_is_understood() {
-    let main = alternate(&document(&para("choice")), &document(&para("fallback")))
-        .replace(r#"Requires="w14""#, r#"Requires="zz""#);
-
-    assert_eq!(read(&main).unwrap(), "fallback\n");
-}
-
-#[test]
-fn an_alternate_content_root_with_nothing_to_read_is_an_empty_document() {
-    let main = format!(
-        r#"<mc:AlternateContent {}><mc:Choice Requires="zz">{}</mc:Choice></mc:AlternateContent>"#,
-        namespaces(),
-        document(&para("choice"))
-    );
-
-    assert_eq!(read(&main).unwrap(), "");
-}
-
-#[test]
-fn an_alternate_content_root_with_an_empty_branch_does_not_fall_through() {
-    let main = alternate("", &document(&para("fallback")));
-
-    assert_eq!(read(&main).unwrap(), "");
-}
-
-#[test]
-fn the_documents_of_one_branch_are_joined_in_order() {
-    let main = alternate(
-        &format!("{}{}", document(&para("first")), document(&para("second"))),
-        "",
-    );
-
-    assert_eq!(read(&main).unwrap(), "first\n\nsecond\n");
-}
-
-#[test]
-fn a_story_root_in_a_branch_is_skipped_beside_a_document() {
-    let main = alternate(
-        &format!(
-            "<w:hdr>{}</w:hdr>{}",
-            para("header"),
-            document(&para("body"))
-        ),
-        "",
-    );
-
-    assert_eq!(read(&main).unwrap(), "body\n");
-}
-
-#[test]
-fn a_branch_may_hold_a_bare_body_paragraph_or_control() {
-    let sdt =
-        "<w:sdt><w:sdtContent><w:p><w:r><w:t>control</w:t></w:r></w:p></w:sdtContent></w:sdt>";
-
-    assert_eq!(
-        read(&alternate(
-            &format!("<w:body>{}</w:body>", para("body")),
-            ""
-        ))
-        .unwrap(),
-        "body\n"
-    );
-    assert_eq!(
-        read(&alternate(&para("paragraph"), "")).unwrap(),
-        "paragraph\n"
-    );
-    assert_eq!(read(&alternate(sdt, "")).unwrap(), "control\n");
+cases! {
+    an_alternate_content_root_reads_the_choice_it_understands:
+        read(&alternate(&document(&para("choice")), &document(&para("fallback")))).unwrap()
+        => "choice\n";
+    an_alternate_content_root_reads_the_fallback_when_no_choice_is_understood:
+        read(&(alternate(&document(&para("choice")), &document(&para("fallback"))) .replace(r#"Requires="w14""#, r#"Requires="zz""#))).unwrap()
+        => "fallback\n";
+    an_alternate_content_root_with_nothing_to_read_is_an_empty_document:
+        read(&format!(
+            r#"<mc:AlternateContent {}><mc:Choice Requires="zz">{}</mc:Choice></mc:AlternateContent>"#,
+            namespaces(),
+            document(&para("choice"))
+        )).unwrap()
+        => "";
+    an_alternate_content_root_with_an_empty_branch_does_not_fall_through: read(&alternate("", &document(&para("fallback")))).unwrap() => "";
+    the_documents_of_one_branch_are_joined_in_order:
+        read(&alternate(&format!("{}{}", document(&para("first")), document(&para("second"))), "")).unwrap()
+        => "first\n\nsecond\n";
+    a_story_root_in_a_branch_is_skipped_beside_a_document:
+        read(&alternate(&format!("<w:hdr>{}</w:hdr>{}", para("header"), document(&para("body"))), "")).unwrap()
+        => "body\n";
+    a_branch_may_hold_a_bare_body_paragraph_or_control:
+        read(&alternate(&format!("<w:body>{}</w:body>", para("body")), "")) .unwrap()
+        => "body\n",
+        read(&alternate(&para("paragraph"), "")).unwrap()
+        => "paragraph\n",
+        read(&alternate("<w:sdt><w:sdtContent><w:p><w:r><w:t>control</w:t></w:r></w:p></w:sdtContent></w:sdt>", "")).unwrap()
+        => "control\n";
+    an_unknown_root_reads_through_further_unknown_elements:
+        read(&root("w:madeUp", &format!("<w:other><w:deeper>{}</w:deeper></w:other>", para("nested")))).unwrap()
+        => "nested\n";
+    an_empty_unknown_root_is_an_empty_document: read(&root("w:madeUp", "")).unwrap() => "";
+    an_unknown_root_holding_a_body_reads_that_body:
+        read(&root("w:madeUp", &format!("<w:body>{}</w:body>", para("body")))).unwrap()
+        => "body\n";
+    a_document_without_a_body_is_refused:
+        read(&root("w:document", &root("w:document", &para("inner")))).unwrap_err()
+        => ErrorKind::MissingPart;
+    a_body_inside_a_body_is_read_through_in_place:
+        read(&standalone(&format!("{}<w:body>{}</w:body>{}", para("before"), para("inner"), para("after")))).unwrap()
+        => "before\n\ninner\n\nafter\n";
+    a_body_nested_several_levels_deep_is_read_in_order:
+        read(&standalone(&format!("{}<w:body>{}<w:body>{}</w:body></w:body>", para("outer"), para("middle"), para("inner")))).unwrap()
+        => "outer\n\nmiddle\n\ninner\n";
+    a_document_beside_a_body_is_not_read:
+        read(&root(
+            "w:document",
+            &format!(
+                "<w:body>{}</w:body><w:document><w:body>{}</w:body></w:document>",
+                para("outer"),
+                para("inner")
+            ),
+        )).unwrap()
+        => "outer\n";
 }
 
 #[test]
@@ -160,28 +140,6 @@ fn an_unknown_root_in_the_main_namespace_reads_what_it_holds_in_order() {
         read(&main).unwrap(),
         "before\n\n| cell |\n| --- |\n\nafter\n"
     );
-}
-
-#[test]
-fn an_unknown_root_reads_through_further_unknown_elements() {
-    let main = root(
-        "w:madeUp",
-        &format!("<w:other><w:deeper>{}</w:deeper></w:other>", para("nested")),
-    );
-
-    assert_eq!(read(&main).unwrap(), "nested\n");
-}
-
-#[test]
-fn an_empty_unknown_root_is_an_empty_document() {
-    assert_eq!(read(&root("w:madeUp", "")).unwrap(), "");
-}
-
-#[test]
-fn an_unknown_root_holding_a_body_reads_that_body() {
-    let main = root("w:madeUp", &format!("<w:body>{}</w:body>", para("body")));
-
-    assert_eq!(read(&main).unwrap(), "body\n");
 }
 
 #[test]
@@ -257,38 +215,6 @@ fn a_root_outside_the_main_namespace_is_refused_unless_it_is_ignorable() {
 }
 
 #[test]
-fn a_document_without_a_body_is_refused() {
-    assert_eq!(
-        read(&root("w:document", &root("w:document", &para("inner")))).unwrap_err(),
-        ErrorKind::MissingPart
-    );
-}
-
-#[test]
-fn a_body_inside_a_body_is_read_through_in_place() {
-    let main = standalone(&format!(
-        "{}<w:body>{}</w:body>{}",
-        para("before"),
-        para("inner"),
-        para("after")
-    ));
-
-    assert_eq!(read(&main).unwrap(), "before\n\ninner\n\nafter\n");
-}
-
-#[test]
-fn a_body_nested_several_levels_deep_is_read_in_order() {
-    let main = standalone(&format!(
-        "{}<w:body>{}<w:body>{}</w:body></w:body>",
-        para("outer"),
-        para("middle"),
-        para("inner")
-    ));
-
-    assert_eq!(read(&main).unwrap(), "outer\n\nmiddle\n\ninner\n");
-}
-
-#[test]
 fn the_first_section_of_nested_bodies_stands() {
     let section = |id: &str| {
         format!(r#"<w:sectPr><w:headerReference w:type="default" r:id="{id}"/></w:sectPr>"#)
@@ -331,20 +257,6 @@ fn the_first_of_two_sections_at_the_end_of_a_body_stands() {
 
     assert!(text.contains("FIRST HEADER"));
     assert!(!text.contains("SECOND HEADER"));
-}
-
-#[test]
-fn a_document_beside_a_body_is_not_read() {
-    let main = root(
-        "w:document",
-        &format!(
-            "<w:body>{}</w:body><w:document><w:body>{}</w:body></w:document>",
-            para("outer"),
-            para("inner")
-        ),
-    );
-
-    assert_eq!(read(&main).unwrap(), "outer\n");
 }
 
 #[test]

@@ -1,3 +1,4 @@
+use crate::cfb::utf16_units;
 use std::collections::HashMap;
 use std::collections::HashSet;
 
@@ -470,13 +471,7 @@ fn properties(table: &[u8], count: usize, shape: &mut Shape) {
 }
 
 fn described(text: &[u8]) -> String {
-    let units: Vec<u16> = text
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| u16::from_le_bytes(*pair))
-        .take_while(|unit| *unit != 0)
-        .collect();
+    let units: Vec<u16> = utf16_units(text).take_while(|unit| *unit != 0).collect();
     String::from_utf16_lossy(&units)
         .chars()
         .filter(|character| is_document_char(*character))

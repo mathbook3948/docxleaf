@@ -1,3 +1,4 @@
+use crate::cfb::utf16_units;
 use std::collections::HashMap;
 use std::collections::HashSet;
 
@@ -612,13 +613,7 @@ fn style(body: &[u8], base_size: usize) -> Option<Style> {
     let second = u16_at(body, 2)?;
     let length = usize::from(u16_at(body, base_size)?);
     let name_end = (base_size + 2).checked_add(length.checked_mul(2)?)?;
-    let units: Vec<u16> = body
-        .get(base_size + 2..name_end)?
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| u16::from_le_bytes(*pair))
-        .collect();
+    let units: Vec<u16> = utf16_units(body.get(base_size + 2..name_end)?).collect();
     let kind = second & 0x000F;
     let count = u16_at(body, 4).map_or(0, |third| usize::from(third & 0x000F));
     let upxs = upxs(body, name_end + 2, count);

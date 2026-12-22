@@ -149,7 +149,31 @@ cases! {
             notes: vec![note(vec![body("Note text"), body("more")])],
             ..Document::default()
         })
-        => [ "<!-- page 1 -->", "", "# Title", "", "Some **bold** and *italic* text[^1] see [here](<https://x.y/a b>)\\", "1\\. next", "", "- alpha", "  1. beta", "", "<!-- page 2 -->", "", "### Second", "", "| h1 | h2 |", "| --- | --- |", "| a\\|b<br>c |", "", "[^1]: Note text", "", "    more", "", ] .join("\n");
+        => [
+            "<!-- page 1 -->",
+            "",
+            "# Title",
+            "",
+            "Some **bold** and *italic* text[^1] see [here](<https://x.y/a b>)\\",
+            "1\\. next",
+            "",
+            "- alpha",
+            "  1. beta",
+            "",
+            "<!-- page 2 -->",
+            "",
+            "### Second",
+            "",
+            "| h1 | h2 |",
+            "| --- | --- |",
+            "| a\\|b<br>c |",
+            "",
+            "[^1]: Note text",
+            "",
+            "    more",
+            "",
+        ]
+        .join("\n");
 }
 
 cases! {

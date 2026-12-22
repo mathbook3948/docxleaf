@@ -1,4 +1,5 @@
 use super::*;
+use crate::fixture::cases;
 use crate::work::Work;
 
 const VARIABLE: u8 = 0x83;
@@ -185,21 +186,33 @@ fn a_row_that_opens_with_a_bracket_is_not_an_option() {
     );
 }
 
-#[test]
-fn specials_in_text_are_written_in_math_mode() {
-    let text = line(&[
-        glyph(0x81, 'a'),
-        glyph(0x81, '^'),
-        glyph(0x81, 'b'),
-        glyph(0x81, '~'),
-        glyph(0x81, '\\'),
-        glyph(0x81, 'c'),
-        glyph(0x81, '{'),
-    ]);
-    assert_eq!(
-        read(&text).as_deref(),
-        Some("\\text{a}\\hat{}\\text{b}\\sim\\backslash\\text{c}\\{")
-    );
+cases! {
+    specials_in_text_are_written_in_math_mode:
+        read(&line(&[
+            glyph(0x81, 'a'),
+            glyph(0x81, '^'),
+            glyph(0x81, 'b'),
+            glyph(0x81, '~'),
+            glyph(0x81, '\\'),
+            glyph(0x81, 'c'),
+            glyph(0x81, '{'),
+        ])).as_deref()
+        => Some("\\text{a}\\hat{}\\text{b}\\sim\\backslash\\text{c}\\{");
+    what_cannot_be_read_gives_nothing:
+        read(&line(&[x('\u{E000}')]))
+        => None,
+        read(&line(&[x('\u{E}')]))
+        => None,
+        read(&[50])
+        => None,
+        read(&[CHAR, 0x20, VARIABLE, END])
+        => None,
+        latex(&native(&[4, 1, 0, 0, 0, 0]), 256)
+        => None,
+        latex(&[], 256)
+        => None,
+        read(&line(&[]))
+        => None;
 }
 
 #[test]
@@ -252,17 +265,6 @@ fn equation_editor_3_objects_read() {
         latex(&native(&body), 256).as_deref(),
         Some("{\\hat{I}_{or}}/{I_{oc}}")
     );
-}
-
-#[test]
-fn what_cannot_be_read_gives_nothing() {
-    assert_eq!(read(&line(&[x('\u{E000}')])), None);
-    assert_eq!(read(&line(&[x('\u{E}')])), None);
-    assert_eq!(read(&[50]), None);
-    assert_eq!(read(&[CHAR, 0x20, VARIABLE, END]), None);
-    assert_eq!(latex(&native(&[4, 1, 0, 0, 0, 0]), 256), None);
-    assert_eq!(latex(&[], 256), None);
-    assert_eq!(read(&line(&[])), None);
 }
 
 #[test]

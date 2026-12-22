@@ -1,4 +1,5 @@
 use super::*;
+use crate::fixture::cases;
 use crate::model::Cell;
 use crate::model::Row;
 use crate::model::Table;
@@ -37,16 +38,114 @@ fn the_signature_marks_rtf() {
     assert!(!is_rtf(b"PK\x03\x04"));
 }
 
-#[test]
-fn paragraphs_and_breaks_read_in_order() {
-    let chunk = read_text(r"{\rtf1\ansi First\par Second\line line\tab tab\par\par}");
-    assert_eq!(
-        chunk.blocks,
-        vec![
-            body(vec![plain("First")]),
-            body(vec![plain("Second"), Inline::LineBreak, plain("line\ttab")]),
-        ]
-    );
+cases! {
+    paragraphs_and_breaks_read_in_order:
+        read_text(r"{\rtf1\ansi First\par Second\line line\tab tab\par\par}").blocks
+        => vec![body(vec![plain("First")]), body(vec![plain("Second"), Inline::LineBreak, plain("line\ttab")])];
+    unicode_escapes_skip_their_fallback_and_join_surrogates:
+        read_text(r"{\rtf1\ansi\uc1 caf\u233?{\uc2 #u8212\'97\'97}\u-10179?\u-8704?\'e9}").blocks
+        => vec![body(vec![plain("caf\u{e9}\u{2014}\u{1f600}\u{e9}")])];
+    bytes_decode_through_the_font_code_page:
+        read_text(&format!(r"{{\rtf1\ansi\ansicpg1252\deff0{FONTS}\'93q\'94 {{\f1 \'cf\'f0\'e8\'e2\'e5\'f2}} {{\f2 \'b7a}}}}")).blocks
+        => vec![body(vec![plain("\u{201c}q\u{201d} \u{41f}\u{440}\u{438}\u{432}\u{435}\u{442} \u{2022}\u{3b1}")])];
+    heading_styles_and_outline_levels_make_headings:
+        read_text(r"{\rtf1{\stylesheet{\ql Normal;}{\s1\ql\outlinelevel0 heading 1;}{\s2 Heading 2;}{\s15 Title;}{\*\cs10 Default Paragraph Font;}}
+\pard\s1 One\par\pard\s2 Two\par\pard\outlinelevel2 Three\par\pard\s15 Name\par\pard Body\par}").blocks
+        => vec![
+                paragraph(
+                    Role::Heading {
+                        level: 1,
+                        label: None
+                    },
+                    vec![plain("One")]
+                ),
+                paragraph(
+                    Role::Heading {
+                        level: 2,
+                        label: None
+                    },
+                    vec![plain("Two")]
+                ),
+                paragraph(
+                    Role::Heading {
+                        level: 3,
+                        label: None
+                    },
+                    vec![plain("Three")]
+                ),
+                paragraph(Role::Title, vec![plain("Name")]),
+                body(vec![plain("Body")]),
+            ];
+    list_text_gives_the_marker:
+        read_text(&format!(
+            r"{{\rtf1{FONTS}{{\listtext\pard\plain\f2 \'b7\tab}}\pard\ls1 Apple\par{{\listtext\pard\plain 1.\tab}}\pard\ls2\ilvl1 Pear\par{{\listtext (a)\tab}}\pard\ls3 Plum\par}}"
+        )).blocks
+        => vec![
+                paragraph(
+                    Role::ListItem {
+                        depth: 0,
+                        marker: Marker::Bullet
+                    },
+                    vec![plain("Apple")]
+                ),
+                paragraph(
+                    Role::ListItem {
+                        depth: 1,
+                        marker: Marker::Number(1)
+                    },
+                    vec![plain("Pear")]
+                ),
+                paragraph(
+                    Role::ListItem {
+                        depth: 0,
+                        marker: Marker::Label("(a)".to_string())
+                    },
+                    vec![plain("Plum")]
+                ),
+            ];
+    table_rows_and_merges_read_as_a_table:
+        read_text(r"{\rtf1 Before\par
+\trowd\clmgf\cellx1000\clmrg\cellx2000\clvmgf\cellx3000\pard\intbl wide\cell\cell tall\cell\row
+\trowd\cellx1000\cellx2000\clvmrg\cellx3000\pard\intbl a\cell b\cell\cell\row
+\pard After\par}").blocks
+        => vec![
+                body(vec![plain("Before")]),
+                Block::Table(Table {
+                    rows: vec![
+                        Row {
+                            cells: vec![cell("wide", 2, 1), cell("tall", 1, 2)]
+                        },
+                        Row {
+                            cells: vec![cell("a", 1, 1), cell("b", 1, 1)]
+                        },
+                    ]
+                }),
+                body(vec![plain("After")]),
+            ];
+    a_nested_table_sits_in_its_cell:
+        read_text(r"{\rtf1\trowd\cellx4000\pard\intbl outer\par\pard\intbl\itap2 inner\nestcell{\*\nesttableprops\trowd\cellx2000\nestrow}\pard\intbl\cell\row\pard end\par}").blocks
+        => vec![
+                Block::Table(Table {
+                    rows: vec![Row {
+                        cells: vec![Cell {
+                            blocks: vec![body(vec![plain("outer")]), Block::Table(Table {
+            rows: vec![Row {
+                cells: vec![cell("inner", 1, 1)],
+            }],
+        })],
+                            columns: 1,
+                            rows: 1,
+                        }]
+                    }]
+                }),
+                body(vec![plain("end")]),
+            ];
+    destinations_that_hold_no_text_are_skipped:
+        read_text(r"{\rtf1{\fonttbl{\f0 Arial;}}{\colortbl;\red0\green0\blue0;}{\info{\title Secret}}{\*\generator Writer;}{\header Head\par}{\*\unknown x}{\pict\pngblip 89504e47}{\*\bkmkstart b}Shown\bin3 {}}\par}").blocks
+        => vec![body(vec![Inline::Image { alt: String::new(), target: None }, plain("Shown")])];
+    a_text_box_shows_its_text_once:
+        read_text(r"{\rtf1{\shp{\*\shpinst{\sp{\sn shapeType}{\sv 202}}{\shptxt Boxed\par}}{\shprslt{\*\do\dobxcolumn Old}}}After\par}").blocks
+        => vec![body(vec![plain("Boxed")]), body(vec![plain("After")])];
 }
 
 #[test]
@@ -95,62 +194,6 @@ fn character_formatting_follows_groups_and_toggles() {
     );
     assert!(text.iter().any(|(text, _)| text.contains("CAPS")));
     assert!(!text.iter().any(|(text, _)| text.contains("hidden")));
-}
-
-#[test]
-fn unicode_escapes_skip_their_fallback_and_join_surrogates() {
-    let chunk = read_text(r"{\rtf1\ansi\uc1 caf\u233?{\uc2 #u8212\'97\'97}\u-10179?\u-8704?\'e9}");
-    assert_eq!(
-        chunk.blocks,
-        vec![body(vec![plain("caf\u{e9}\u{2014}\u{1f600}\u{e9}")])]
-    );
-}
-
-#[test]
-fn bytes_decode_through_the_font_code_page() {
-    let rtf = format!(
-        r"{{\rtf1\ansi\ansicpg1252\deff0{FONTS}\'93q\'94 {{\f1 \'cf\'f0\'e8\'e2\'e5\'f2}} {{\f2 \'b7a}}}}"
-    );
-    assert_eq!(
-        read_text(&rtf).blocks,
-        vec![body(vec![plain(
-            "\u{201c}q\u{201d} \u{41f}\u{440}\u{438}\u{432}\u{435}\u{442} \u{2022}\u{3b1}"
-        )])]
-    );
-}
-
-#[test]
-fn heading_styles_and_outline_levels_make_headings() {
-    let rtf = r"{\rtf1{\stylesheet{\ql Normal;}{\s1\ql\outlinelevel0 heading 1;}{\s2 Heading 2;}{\s15 Title;}{\*\cs10 Default Paragraph Font;}}
-\pard\s1 One\par\pard\s2 Two\par\pard\outlinelevel2 Three\par\pard\s15 Name\par\pard Body\par}";
-    assert_eq!(
-        read_text(rtf).blocks,
-        vec![
-            paragraph(
-                Role::Heading {
-                    level: 1,
-                    label: None
-                },
-                vec![plain("One")]
-            ),
-            paragraph(
-                Role::Heading {
-                    level: 2,
-                    label: None
-                },
-                vec![plain("Two")]
-            ),
-            paragraph(
-                Role::Heading {
-                    level: 3,
-                    label: None
-                },
-                vec![plain("Three")]
-            ),
-            paragraph(Role::Title, vec![plain("Name")]),
-            body(vec![plain("Body")]),
-        ]
-    );
 }
 
 #[test]
@@ -214,95 +257,12 @@ fn headings_past_level_six_read_as_level_six() {
     );
 }
 
-#[test]
-fn list_text_gives_the_marker() {
-    let rtf = format!(
-        r"{{\rtf1{FONTS}{{\listtext\pard\plain\f2 \'b7\tab}}\pard\ls1 Apple\par{{\listtext\pard\plain 1.\tab}}\pard\ls2\ilvl1 Pear\par{{\listtext (a)\tab}}\pard\ls3 Plum\par}}"
-    );
-    assert_eq!(
-        read_text(&rtf).blocks,
-        vec![
-            paragraph(
-                Role::ListItem {
-                    depth: 0,
-                    marker: Marker::Bullet
-                },
-                vec![plain("Apple")]
-            ),
-            paragraph(
-                Role::ListItem {
-                    depth: 1,
-                    marker: Marker::Number(1)
-                },
-                vec![plain("Pear")]
-            ),
-            paragraph(
-                Role::ListItem {
-                    depth: 0,
-                    marker: Marker::Label("(a)".to_string())
-                },
-                vec![plain("Plum")]
-            ),
-        ]
-    );
-}
-
 fn cell(text: &str, columns: u32, rows: u32) -> Cell {
     Cell {
         blocks: vec![body(vec![plain(text)])],
         columns,
         rows,
     }
-}
-
-#[test]
-fn table_rows_and_merges_read_as_a_table() {
-    let rtf = r"{\rtf1 Before\par
-\trowd\clmgf\cellx1000\clmrg\cellx2000\clvmgf\cellx3000\pard\intbl wide\cell\cell tall\cell\row
-\trowd\cellx1000\cellx2000\clvmrg\cellx3000\pard\intbl a\cell b\cell\cell\row
-\pard After\par}";
-    assert_eq!(
-        read_text(rtf).blocks,
-        vec![
-            body(vec![plain("Before")]),
-            Block::Table(Table {
-                rows: vec![
-                    Row {
-                        cells: vec![cell("wide", 2, 1), cell("tall", 1, 2)]
-                    },
-                    Row {
-                        cells: vec![cell("a", 1, 1), cell("b", 1, 1)]
-                    },
-                ]
-            }),
-            body(vec![plain("After")]),
-        ]
-    );
-}
-
-#[test]
-fn a_nested_table_sits_in_its_cell() {
-    let rtf = r"{\rtf1\trowd\cellx4000\pard\intbl outer\par\pard\intbl\itap2 inner\nestcell{\*\nesttableprops\trowd\cellx2000\nestrow}\pard\intbl\cell\row\pard end\par}";
-    let inner = Block::Table(Table {
-        rows: vec![Row {
-            cells: vec![cell("inner", 1, 1)],
-        }],
-    });
-    assert_eq!(
-        read_text(rtf).blocks,
-        vec![
-            Block::Table(Table {
-                rows: vec![Row {
-                    cells: vec![Cell {
-                        blocks: vec![body(vec![plain("outer")]), inner],
-                        columns: 1,
-                        rows: 1,
-                    }]
-                }]
-            }),
-            body(vec![plain("end")]),
-        ]
-    );
 }
 
 #[test]
@@ -360,30 +320,6 @@ fn footnotes_become_notes() {
                 blocks: vec![body(vec![plain("End note.")])]
             },
         ]
-    );
-}
-
-#[test]
-fn destinations_that_hold_no_text_are_skipped() {
-    let rtf = r"{\rtf1{\fonttbl{\f0 Arial;}}{\colortbl;\red0\green0\blue0;}{\info{\title Secret}}{\*\generator Writer;}{\header Head\par}{\*\unknown x}{\pict\pngblip 89504e47}{\*\bkmkstart b}Shown\bin3 {}}\par}";
-    assert_eq!(
-        read_text(rtf).blocks,
-        vec![body(vec![
-            Inline::Image {
-                alt: String::new(),
-                target: None
-            },
-            plain("Shown")
-        ])]
-    );
-}
-
-#[test]
-fn a_text_box_shows_its_text_once() {
-    let rtf = r"{\rtf1{\shp{\*\shpinst{\sp{\sn shapeType}{\sv 202}}{\shptxt Boxed\par}}{\shprslt{\*\do\dobxcolumn Old}}}After\par}";
-    assert_eq!(
-        read_text(rtf).blocks,
-        vec![body(vec![plain("Boxed")]), body(vec![plain("After")])]
     );
 }
 

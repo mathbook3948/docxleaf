@@ -106,17 +106,10 @@ fn a_heading_drops_its_style_emphasis_before_direct_toggles() {
     assert_eq!(crate::to_markdown(&file).unwrap(), "# Head flip **on**\n");
 }
 
-#[test]
-fn a_heading_in_a_cell_keeps_its_style_emphasis() {
-    let paragraphs = [
-        styled("Head\u{7}", 1, &IN_TABLE),
-        styled("\u{7}", 0, &ROW_END),
-    ];
-    let file = word_97(&paragraphs, &formatting_styles(), &[]);
-    assert_eq!(
-        crate::to_markdown(&file).unwrap(),
-        "| **Head** |\n| --- |\n"
-    );
+cases! {
+    a_heading_in_a_cell_keeps_its_style_emphasis:
+        crate::to_markdown(&word_97(&[styled("Head\u{7}", 1, &IN_TABLE), styled("\u{7}", 0, &ROW_END)], &formatting_styles(), &[])).unwrap()
+        => "| **Head** |\n| --- |\n";
 }
 
 cases! {

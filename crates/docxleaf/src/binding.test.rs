@@ -29,35 +29,33 @@ fn value(xpath: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-#[test]
-fn positional_steps_pick_among_same_named_siblings() {
-    assert_eq!(value("/ns0:root[1]/ns0:name[1]").as_deref(), Some("first"));
-    assert_eq!(
-        value("/ns0:root/ns0:name[2]").as_deref(),
-        Some("second & more")
-    );
-    assert_eq!(
-        value("/ns0:root[1]/ns0:group[1]/ns0:name[1]").as_deref(),
-        Some("inner")
-    );
-    assert_eq!(value("/ns0:root[1]/ns0:name[3]"), None);
-}
-
-#[test]
-fn an_element_reads_as_all_of_its_text() {
-    assert_eq!(value("/ns0:root[1]/ns0:group[1]").as_deref(), Some("inner"));
-    assert_eq!(
-        value("/ns0:root[1]/ns0:name[1]/text()").as_deref(),
-        Some("first")
-    );
-}
-
-#[test]
-fn names_match_by_namespace_not_prefix() {
-    assert_eq!(value("/ns0:root[1]/plain[1]").as_deref(), Some("none"));
-    assert_eq!(value("/o:root[1]"), None);
-    assert_eq!(value("/x:root[1]"), None);
-    assert_eq!(value("/ns0:root[1]/@o:mark").as_deref(), Some("M"));
+cases! {
+    positional_steps_pick_among_same_named_siblings:
+        value("/ns0:root[1]/ns0:name[1]").as_deref()
+        => Some("first"),
+        value("/ns0:root/ns0:name[2]").as_deref()
+        => Some("second & more"),
+        value("/ns0:root[1]/ns0:group[1]/ns0:name[1]").as_deref()
+        => Some("inner"),
+        value("/ns0:root[1]/ns0:name[3]")
+        => None;
+    an_element_reads_as_all_of_its_text:
+        value("/ns0:root[1]/ns0:group[1]").as_deref()
+        => Some("inner"),
+        value("/ns0:root[1]/ns0:name[1]/text()").as_deref()
+        => Some("first");
+    names_match_by_namespace_not_prefix:
+        value("/ns0:root[1]/plain[1]").as_deref()
+        => Some("none"),
+        value("/o:root[1]")
+        => None,
+        value("/x:root[1]")
+        => None,
+        value("/ns0:root[1]/@o:mark").as_deref()
+        => Some("M");
+    the_item_id_comes_from_the_properties_part:
+        Stores::item_id(br#"<ds:datastoreItem xmlns:ds="http://schemas.openxmlformats.org/officeDocument/2006/customXml" ds:itemID="{ABC}"/>"#, &Limits::default(), &mut budget()).unwrap().as_deref()
+        => Some("{ABC}");
 }
 
 #[test]
@@ -108,13 +106,6 @@ fn a_broken_store_is_not_read_and_leaves_no_trace() {
         .unwrap();
     assert_eq!(stores.value(Some("{CUT}"), "", "/a[1]/b[1]"), Some("kept"));
     assert_eq!(stores.value(Some("{GOOD}"), "", "/a[1]/b[1]"), Some("kept"));
-}
-
-#[test]
-fn the_item_id_comes_from_the_properties_part() {
-    let properties = br#"<ds:datastoreItem xmlns:ds="http://schemas.openxmlformats.org/officeDocument/2006/customXml" ds:itemID="{ABC}"/>"#;
-    let id = Stores::item_id(properties, &Limits::default(), &mut budget()).unwrap();
-    assert_eq!(id.as_deref(), Some("{ABC}"));
 }
 
 #[test]

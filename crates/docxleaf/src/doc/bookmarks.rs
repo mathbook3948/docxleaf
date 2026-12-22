@@ -1,4 +1,5 @@
 use crate::anchors::is_anchor_name;
+use crate::cfb::utf16_units;
 
 use super::u16_at;
 use super::u32_at;
@@ -41,12 +42,7 @@ fn read_names(sttb: &[u8]) -> Vec<String> {
         let Some(bytes) = sttb.get(at + 2..end) else {
             break;
         };
-        let units: Vec<u16> = bytes
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|pair| u16::from_le_bytes(*pair))
-            .collect();
+        let units: Vec<u16> = utf16_units(bytes).collect();
         names.push(String::from_utf16_lossy(&units));
         at = end + usize::from(extra);
     }

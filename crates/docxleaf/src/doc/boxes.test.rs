@@ -12,6 +12,7 @@ use crate::doc::tests::record;
 use crate::doc::tests::shape;
 use crate::doc::tests::story_streams;
 use crate::doc::tests::work;
+use crate::fixture::cases;
 use crate::fixture::compound::compound_streams;
 use crate::fixture::word::word_file;
 use crate::limits::Limits;
@@ -50,22 +51,30 @@ fn with_text_boxes(
     word_file(&word, &table)
 }
 
-#[test]
-fn text_boxes_follow_the_paragraph_of_their_shape() {
-    let file = with_text_boxes(
-        "Before\u{8}after\r\u{8}Grouped\rLast\r",
-        &[
-            (2001, "In a group\r"),
-            (1025, "Boxed\r"),
-            (9999, "Unanchored\r"),
-        ],
-        &[(6, 1025), (13, 2000), (14, 1025)],
-        &[&[2000, 2001]],
-    );
-    assert_eq!(
-        crate::to_markdown(&file).unwrap(),
-        "Beforeafter\n\nBoxed\n\nGrouped\n\nIn a group\n\nLast\n\nUnanchored\n"
-    );
+cases! {
+    text_boxes_follow_the_paragraph_of_their_shape:
+        crate::to_markdown(&with_text_boxes(
+            "Before\u{8}after\r\u{8}Grouped\rLast\r",
+            &[
+                (2001, "In a group\r"),
+                (1025, "Boxed\r"),
+                (9999, "Unanchored\r"),
+            ],
+            &[(6, 1025), (13, 2000), (14, 1025)],
+            &[&[2000, 2001]],
+        )).unwrap()
+        => "Beforeafter\n\nBoxed\n\nGrouped\n\nIn a group\n\nLast\n\nUnanchored\n";
+    every_text_box_of_a_group_follows_its_anchor:
+        crate::to_markdown(&with_text_boxes(
+            "Before\u{8}after\rLast\r",
+            &[(2001, "First box\r"), (2002, "Second box\r")],
+            &[(6, 2000)],
+            &[&[2000, 2001, 2002]],
+        )).unwrap()
+        => "Beforeafter\n\nFirst box\n\nSecond box\n\nLast\n";
+    a_text_box_anchored_in_hidden_text_stays_hidden:
+        crate::to_markdown(&with_text_boxes("A\u{13} SET x \u{8}\u{14}\u{15}b\rLast\r", &[(1025, "Secret box\r")], &[(8, 1025)], &[])).unwrap()
+        => "Ab\n\nLast\n";
 }
 
 #[test]
@@ -245,31 +254,6 @@ fn one_word_art_named_many_times_stays_linear() {
     let file = word_file(&word, &table);
     let output = crate::to_markdown(&file).unwrap().len();
     assert!(output <= 2 * file.len(), "{output} {}", file.len());
-}
-
-#[test]
-fn every_text_box_of_a_group_follows_its_anchor() {
-    let file = with_text_boxes(
-        "Before\u{8}after\rLast\r",
-        &[(2001, "First box\r"), (2002, "Second box\r")],
-        &[(6, 2000)],
-        &[&[2000, 2001, 2002]],
-    );
-    assert_eq!(
-        crate::to_markdown(&file).unwrap(),
-        "Beforeafter\n\nFirst box\n\nSecond box\n\nLast\n"
-    );
-}
-
-#[test]
-fn a_text_box_anchored_in_hidden_text_stays_hidden() {
-    let file = with_text_boxes(
-        "A\u{13} SET x \u{8}\u{14}\u{15}b\rLast\r",
-        &[(1025, "Secret box\r")],
-        &[(8, 1025)],
-        &[],
-    );
-    assert_eq!(crate::to_markdown(&file).unwrap(), "Ab\n\nLast\n");
 }
 
 #[test]

@@ -3,6 +3,7 @@ use crate::doc::tests::body;
 use crate::doc::tests::styled;
 use crate::doc::tests::styles;
 use crate::doc::tests::work;
+use crate::fixture::cases;
 use crate::fixture::word::word_97;
 
 #[test]
@@ -28,22 +29,18 @@ fn many_sections_sharing_their_properties_stay_linear() {
     assert!(large <= 5 * small, "{small} {large}");
 }
 
-#[test]
-fn page_and_section_breaks_start_pages() {
-    let file = word_97(
-        &[
-            body("One\r"),
-            body("Two\u{c}Three\r"),
-            styled("Four\r", 3, &[]),
-            body("Five\u{c}"),
-            body("Six\r"),
-        ],
-        &styles(),
-        &[(24, &[]), (28, &[0x09, 0x30, 2])],
-    );
-    let text = crate::to_markdown(&file).unwrap();
-    assert_eq!(
-        text,
-        "<!-- page 1 -->\n\nOne\n\nTwo\n\n<!-- page 2 -->\n\nThree\n\n<!-- page 3 -->\n\nFour\n\nFive\n\n<!-- page 4 -->\n\nSix\n"
-    );
+cases! {
+    page_and_section_breaks_start_pages:
+        crate::to_markdown(&word_97(
+            &[
+                body("One\r"),
+                body("Two\u{c}Three\r"),
+                styled("Four\r", 3, &[]),
+                body("Five\u{c}"),
+                body("Six\r"),
+            ],
+            &styles(),
+            &[(24, &[]), (28, &[0x09, 0x30, 2])],
+        )).unwrap()
+        => "<!-- page 1 -->\n\nOne\n\nTwo\n\n<!-- page 2 -->\n\nThree\n\n<!-- page 3 -->\n\nFour\n\nFive\n\n<!-- page 4 -->\n\nSix\n";
 }

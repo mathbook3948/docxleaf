@@ -1,5 +1,6 @@
 use super::*;
 use crate::fixture::W;
+use crate::fixture::cases;
 use crate::limits::Limits;
 
 fn styles(body: &str) -> Styles {
@@ -45,88 +46,55 @@ fn heading_from_name_is_case_insensitive() {
     assert_eq!(s.paragraph("C").heading, Some(Role::Title));
 }
 
-#[test]
-fn heading_level_is_capped_at_six() {
-    let s = styles(&paragraph_style("H9", "heading 9", ""));
-    assert_eq!(
-        s.paragraph("H9").heading,
-        Some(Role::Heading {
-            level: 6,
-            label: None
-        })
-    );
-}
-
-#[test]
-fn heading_from_outline_level() {
-    let s = styles(&paragraph_style(
-        "X",
-        "Custom",
-        r#"<w:pPr><w:outlineLvl w:val="2"/></w:pPr>"#,
-    ));
-    assert_eq!(
-        s.paragraph("X").heading,
-        Some(Role::Heading {
-            level: 3,
-            label: None
-        })
-    );
-}
-
-#[test]
-fn name_wins_over_outline_level() {
-    let s = styles(&paragraph_style(
-        "X",
-        "heading 1",
-        r#"<w:pPr><w:outlineLvl w:val="4"/></w:pPr>"#,
-    ));
-    assert_eq!(
-        s.paragraph("X").heading,
-        Some(Role::Heading {
-            level: 1,
-            label: None
-        })
-    );
-}
-
-#[test]
-fn heading_inherited_through_based_on() {
-    let s = styles(&format!(
-        "{}{}",
-        paragraph_style("Base", "heading 2", ""),
-        paragraph_style("Child", "Child", r#"<w:basedOn w:val="Base"/>"#),
-    ));
-    assert_eq!(
-        s.paragraph("Child").heading,
-        Some(Role::Heading {
-            level: 2,
-            label: None
-        })
-    );
-}
-
-#[test]
-fn outline_level_nine_is_body_text() {
-    let s = styles(&format!(
-        "{}{}",
-        paragraph_style("Base", "heading 2", ""),
-        paragraph_style(
-            "Child",
-            "Child",
-            r#"<w:basedOn w:val="Base"/><w:pPr><w:outlineLvl w:val="9"/></w:pPr>"#
-        ),
-    ));
-    assert_eq!(s.paragraph("Child").heading, None);
-}
-
-#[test]
-fn based_on_cycle_terminates() {
-    let s = styles(&format!(
-        "{}{}",
-        paragraph_style("A", "A", r#"<w:basedOn w:val="B"/>"#),
-        paragraph_style("B", "B", r#"<w:basedOn w:val="A"/>"#),
-    ));
-    assert_eq!(s.paragraph("A"), ParagraphFacts::default());
+cases! {
+    heading_level_is_capped_at_six:
+        styles(&paragraph_style("H9", "heading 9", "")).paragraph("H9").heading
+        => Some(Role::Heading { level: 6, label: None });
+    heading_from_outline_level:
+        styles(&paragraph_style("X", "Custom", r#"<w:pPr><w:outlineLvl w:val="2"/></w:pPr>"#)).paragraph("X").heading
+        => Some(Role::Heading { level: 3, label: None });
+    name_wins_over_outline_level:
+        styles(&paragraph_style("X", "heading 1", r#"<w:pPr><w:outlineLvl w:val="4"/></w:pPr>"#)).paragraph("X").heading
+        => Some(Role::Heading { level: 1, label: None });
+    heading_inherited_through_based_on:
+        styles(&format!(
+            "{}{}",
+            paragraph_style("Base", "heading 2", ""),
+            paragraph_style("Child", "Child", r#"<w:basedOn w:val="Base"/>"#),
+        )).paragraph("Child").heading
+        => Some(Role::Heading { level: 2, label: None });
+    outline_level_nine_is_body_text:
+        styles(&format!(
+            "{}{}",
+            paragraph_style("Base", "heading 2", ""),
+            paragraph_style(
+                "Child",
+                "Child",
+                r#"<w:basedOn w:val="Base"/><w:pPr><w:outlineLvl w:val="9"/></w:pPr>"#
+            ),
+        )).paragraph("Child").heading
+        => None;
+    based_on_cycle_terminates:
+        styles(&format!(
+            "{}{}",
+            paragraph_style("A", "A", r#"<w:basedOn w:val="B"/>"#),
+            paragraph_style("B", "B", r#"<w:basedOn w:val="A"/>"#),
+        )).paragraph("A")
+        => ParagraphFacts::default();
+    numbering_inherited_with_level:
+        styles(&format!(
+            "{}{}",
+            paragraph_style(
+                "Base",
+                "Base",
+                r#"<w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="7"/></w:numPr></w:pPr>"#
+            ),
+            paragraph_style("Child", "Child", r#"<w:basedOn w:val="Base"/>"#),
+        )).paragraph("Child").numbering
+        => Some(NumberingRef { num_id: "7".to_string(), level: 1, direct: false });
+    duplicate_style_ids_first_wins:
+        styles(&format!("{}{}", paragraph_style("A", "heading 1", ""), paragraph_style("A", "heading 2", ""))).paragraph("A").heading
+        => Some(Role::Heading { level: 1, label: None });
 }
 
 #[test]
@@ -134,27 +102,6 @@ fn unknown_style_gives_default_facts() {
     let s = styles("");
     assert_eq!(s.paragraph("Nope"), ParagraphFacts::default());
     assert_eq!(run(&s, "Nope"), TextStyle::default());
-}
-
-#[test]
-fn numbering_inherited_with_level() {
-    let s = styles(&format!(
-        "{}{}",
-        paragraph_style(
-            "Base",
-            "Base",
-            r#"<w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="7"/></w:numPr></w:pPr>"#
-        ),
-        paragraph_style("Child", "Child", r#"<w:basedOn w:val="Base"/>"#),
-    ));
-    assert_eq!(
-        s.paragraph("Child").numbering,
-        Some(NumberingRef {
-            num_id: "7".to_string(),
-            level: 1,
-            direct: false
-        })
-    );
 }
 
 #[test]
@@ -228,22 +175,6 @@ fn toggle_values() {
     assert!(!parse(r#"w:val="false""#));
     assert!(!parse(r#"w:val="0""#));
     assert!(!parse(r#"w:val="off""#));
-}
-
-#[test]
-fn duplicate_style_ids_first_wins() {
-    let s = styles(&format!(
-        "{}{}",
-        paragraph_style("A", "heading 1", ""),
-        paragraph_style("A", "heading 2", ""),
-    ));
-    assert_eq!(
-        s.paragraph("A").heading,
-        Some(Role::Heading {
-            level: 1,
-            label: None
-        })
-    );
 }
 
 #[test]

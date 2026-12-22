@@ -1,4 +1,5 @@
 use super::*;
+use crate::fixture::cases;
 
 fn read(markup: &str) -> Vec<Block> {
     read_chunk(
@@ -44,10 +45,8 @@ fn whitespace_collapses_between_inline_elements() {
     assert_eq!(text, "a b c ");
 }
 
-#[test]
-fn a_cell_outside_a_table_reads_as_a_block() {
-    let blocks = read("<td>loose</td><p>next</p>");
-    assert_eq!(blocks.len(), 2);
+cases! {
+    a_cell_outside_a_table_reads_as_a_block: read("<td>loose</td><p>next</p>").len() => 2;
 }
 
 #[test]

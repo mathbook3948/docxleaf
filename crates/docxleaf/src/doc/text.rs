@@ -1,3 +1,4 @@
+use crate::cfb::utf16_units;
 use crate::pages;
 
 use super::Fib;
@@ -63,12 +64,7 @@ pub(super) fn read(word: &[u8], table: &[u8], fib: &Fib) -> Option<Text> {
             }
         } else {
             let bytes = word.get(offset..offset.checked_add(span.checked_mul(2)?)?)?;
-            let units: Vec<u16> = bytes
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|pair| u16::from_le_bytes(*pair))
-                .collect();
+            let units: Vec<u16> = utf16_units(bytes).collect();
             let mut step = 0;
             while let Some(unit) = units.get(step).copied() {
                 let low = units.get(step + 1).copied().filter(|low| {

@@ -19,11 +19,11 @@ cases! {
     tokens;
     tags_lower_their_names_and_keep_the_first_duplicate_attribute:
         r#"<P Class="a" class='b' hidden data-x=y>hi</P>"#
-        => vec![ start("p", &[("class", "a"), ("hidden", ""), ("data-x", "y")]), Token::Text("hi"), Token::End("p".to_string()), ];
+        => vec![start("p", &[("class", "a"), ("hidden", ""), ("data-x", "y")]), Token::Text("hi"), Token::End("p".to_string())];
     comments_and_declarations_are_skipped: "<!DOCTYPE html><!-- <p>no</p> --><?xml x?>yes" => vec![Token::Text("yes")];
     raw_text_runs_to_its_own_end_tag:
         "<script>if (a < b) { x = '</p>'; }</SCRIPT>after"
-        => vec![ start("script", &[]), Token::Text("if (a < b) { x = '</p>'; }"), Token::End("script".to_string()), Token::Text("after"), ];
+        => vec![start("script", &[]), Token::Text("if (a < b) { x = '</p>'; }"), Token::End("script".to_string()), Token::Text("after")];
 }
 
 #[test]

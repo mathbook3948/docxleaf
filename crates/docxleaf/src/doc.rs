@@ -1,3 +1,5 @@
+use crate::cfb::u32_at;
+use crate::cfb::utf16_units;
 use std::cell::RefCell;
 
 use crate::anchors;
@@ -403,13 +405,7 @@ fn fonts(table: &[u8], pair: (u32, u32)) -> Vec<String> {
         let Some(entry) = rest.get(..usize::from(*size)) else {
             break;
         };
-        let units: Vec<u16> = entry
-            .get(FONT_NAME..)
-            .unwrap_or_default()
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|pair| u16::from_le_bytes(*pair))
+        let units: Vec<u16> = utf16_units(entry.get(FONT_NAME..).unwrap_or_default())
             .take_while(|unit| *unit != 0)
             .collect();
         names.push(String::from_utf16_lossy(&units));
@@ -426,9 +422,4 @@ fn slice(bytes: &[u8], (start, length): (u32, u32)) -> Option<&[u8]> {
 fn u16_at(bytes: &[u8], at: usize) -> Option<u16> {
     let pair = bytes.get(at..at.checked_add(2)?)?;
     Some(u16::from_le_bytes([pair[0], pair[1]]))
-}
-
-fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
-    let quad = bytes.get(at..at.checked_add(4)?)?;
-    Some(u32::from_le_bytes([quad[0], quad[1], quad[2], quad[3]]))
 }

@@ -1,3 +1,4 @@
+use crate::cfb::utf16_units;
 use crate::model::NoteKind;
 use crate::xml::is_document_char;
 
@@ -117,15 +118,10 @@ fn authors(mut owners: &[u8]) -> Vec<String> {
     while let Some(length) = u16_at(owners, 0) {
         crate::work::Work::Doc.add(1);
         let end = 2 + usize::from(length) * 2;
-        let Some(units) = owners.get(2..end) else {
+        let Some(bytes) = owners.get(2..end) else {
             break;
         };
-        let units: Vec<u16> = units
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|pair| u16::from_le_bytes(*pair))
-            .collect();
+        let units: Vec<u16> = utf16_units(bytes).collect();
         authors.push(
             String::from_utf16_lossy(&units)
                 .chars()
