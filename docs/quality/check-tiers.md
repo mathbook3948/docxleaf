@@ -10,6 +10,7 @@ Every change is reviewed against the same rules, so the rules live in tools that
 
 - `mise run check` is the one gate, run by the `pre-push` hook and by every pull request, and a pull request merges only when it passes.
 - A pull request runs on macOS and Windows only when a file it changes can behave differently there, since those runners are scarce, and every push to `main` runs all three systems and keeps an issue open while one fails.
+- A run that GitHub cancelled for want of a free runner alone is started again, up to six attempts.
 - A rule that can be checked is a guard in `guards/` or an `xtask` check, not a line in a document.
 - Code has no comments, and doc comments document only public API contracts.
 - Unit tests live in a sibling `<name>.test.rs` file.
