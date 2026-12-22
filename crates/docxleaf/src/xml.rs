@@ -895,9 +895,13 @@ fn placed(tree: &Tree, open: &[Open], kind: Kind) -> Open {
 }
 
 const MAX_CACHED_PREFIXES: usize = 16;
-const RECALLED: usize = 128;
+const RECALLED_BITS: u32 = 7;
+const RECALLED: usize = 1 << RECALLED_BITS;
 const RECALL_PROBES: usize = 8;
 const RECALLED_NAME: usize = 23;
+const RECALLED_WORDS: usize = 3;
+
+type RecalledKey = [u64; RECALLED_WORDS];
 
 #[derive(Clone, Copy)]
 struct Resolved {
@@ -929,8 +933,7 @@ impl<'a> Named<'a> {
 
 #[derive(Clone, Copy)]
 struct Recalled {
-    name: [u8; RECALLED_NAME],
-    len: u8,
+    key: RecalledKey,
     local: u8,
     scope: u32,
     resolved: Resolved,
@@ -945,8 +948,7 @@ impl Default for Recall {
     fn default() -> Self {
         Self {
             slots: [Recalled {
-                name: [0; RECALLED_NAME],
-                len: 0,
+                key: [0; RECALLED_WORDS],
                 local: 0,
                 scope: 0,
                 resolved: Resolved {
@@ -960,14 +962,29 @@ impl Default for Recall {
 }
 
 impl Recall {
-    fn slot(name: &str) -> Option<usize> {
-        if name.is_empty() || name.len() > RECALLED_NAME {
+    fn key(name: &str) -> Option<RecalledKey> {
+        if name.is_empty() {
             return None;
         }
-        let hash = name.bytes().fold(0x811C_9DC5_u32, |hash, byte| {
-            (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
-        });
-        Some((hash ^ (hash >> 15)) as usize % RECALLED)
+        let mut held = [0; 8 * RECALLED_WORDS];
+        held.get_mut(..name.len())
+            .filter(|_| name.len() <= RECALLED_NAME)?
+            .copy_from_slice(name.as_bytes());
+        held[RECALLED_NAME] = name.len() as u8;
+        let (words, _) = held.as_chunks::<8>();
+        let mut key = [0; RECALLED_WORDS];
+        for (word, bytes) in key.iter_mut().zip(words) {
+            *word = u64::from_le_bytes(*bytes);
+        }
+        Some(key)
+    }
+
+    fn slot(key: &RecalledKey) -> usize {
+        let mixed = key
+            .iter()
+            .fold(0_u64, |mixed, word| mixed.rotate_left(23) ^ word)
+            .wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        (mixed >> (u64::BITS - RECALLED_BITS)) as usize
     }
 
     fn named<'a>(
@@ -977,7 +994,9 @@ impl Recall {
         resolve: impl FnOnce(Option<usize>) -> Resolved,
     ) -> Named<'a> {
         let mut free = None;
-        if let Some(first) = Self::slot(name) {
+        let key = Self::key(name);
+        if let Some(key) = &key {
+            let first = Self::slot(key);
             for probe in 0..RECALL_PROBES {
                 let slot = (first + probe) % RECALLED;
                 let Some(known) = self.slots.get(slot) else {
@@ -988,7 +1007,7 @@ impl Recall {
                     if known.scope == 0 {
                         break;
                     }
-                } else if known.name.get(..usize::from(known.len)) == Some(name.as_bytes()) {
+                } else if known.key == *key {
                     return Named {
                         resolved: known.resolved,
                         local: name.get(usize::from(known.local)..).unwrap_or_default(),
@@ -1001,14 +1020,9 @@ impl Recall {
         let colon = name.find(':');
         let local = colon.map_or(0, |colon| colon + 1);
         let resolved = resolve(colon);
-        if let Some(known) = free.and_then(|slot| self.slots.get_mut(slot)) {
-            let mut held = [0; RECALLED_NAME];
-            if let Some(head) = held.get_mut(..name.len()) {
-                head.copy_from_slice(name.as_bytes());
-            }
+        if let Some((known, key)) = free.and_then(|slot| self.slots.get_mut(slot)).zip(key) {
             *known = Recalled {
-                name: held,
-                len: name.len() as u8,
+                key,
                 local: local as u8,
                 scope,
                 resolved,
