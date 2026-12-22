@@ -80,7 +80,26 @@ fn zip64_archive(offset_saturated: bool) -> Vec<u8> {
 
 cases! {
     crc32;
-    crc32_matches_the_known_check_value: b"123456789" => 0xCBF4_3926, b"" => 0;
+    crc32_matches_the_known_check_value:
+        b"123456789" => 0xCBF4_3926,
+        b"" => 0,
+        b"The quick brown fox jumps over the lazy dog" => 0x414F_A339;
+}
+
+#[test]
+fn crc32_matches_the_bitwise_definition_at_every_length() {
+    let data: Vec<u8> = (0..70u32).map(|index| (index * 37 + 11) as u8).collect();
+    for length in 0..=data.len() {
+        let mut crc = u32::MAX;
+        for byte in &data[..length] {
+            crc ^= u32::from(*byte);
+            for _ in 0..8 {
+                crc = (crc >> 1) ^ (0xEDB8_8320 & 0u32.wrapping_sub(crc & 1));
+            }
+        }
+
+        assert_eq!(crc32(&data[..length]), !crc, "{length}");
+    }
 }
 
 #[test]
