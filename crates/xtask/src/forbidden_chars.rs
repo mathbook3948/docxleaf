@@ -2,7 +2,7 @@ use std::error::Error;
 use std::path::Path;
 use std::process::Command;
 
-const VENDORED_PREFIXES: [&str; 1] = [".claude/skills/"];
+const VENDORED_PREFIXES: [&str; 1] = [".agents/skills/"];
 
 const FORBIDDEN: [(char, &str); 13] = [
     ('\u{2013}', "en dash"),
