@@ -16,7 +16,7 @@ include = ["src/**/*", "!src/**/*.test.rs", "!src/fixture.rs", "examples/**/*", 
 workspace = true
 
 [dependencies]
-quick-xml = "0.42.0"
+quick-xml = "0.43.0"
 miniz_oxide = "0.9.1"
 
 [package.metadata.docs.rs]
